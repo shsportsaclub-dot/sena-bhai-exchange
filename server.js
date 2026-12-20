@@ -186,7 +186,21 @@ R['POST /api/admin/settings'] = admin((me, b) => {   // limits only — the same
   if (b.match) { const v = b.limit === '' || b.limit == null ? null : n(b.limit, 10, 1000000); if (v === null) delete db.matchLimits[b.match]; else db.matchLimits[b.match] = v; }
   save(); return [200, { settings: S, matchLimits: db.matchLimits }];
 });
-R['GET /api/admin/bets'] = admin((me, b) => [200, { bets: db.bets.filter(x => !b.mid || x.mid === b.mid).slice(-500).reverse() }]);
+R['GET /api/admin/bets'] = admin((me, b) => {
+  if (me.role !== 'super') return [403, { error: 'Super Admin only' }];
+  const uid = String(b.uid || '').trim().toLowerCase();
+  if (uid && !okId(uid)) return [400, { error: 'Invalid Player ID' }];
+  const limit = Math.min(100, Math.max(1, Math.trunc(Number(b.limit)) || 50));
+  const index = b.before ? db.bets.findIndex(x => x.id === b.before) : db.bets.length;
+  if (index < 0) return [400, { error: 'History changed; refresh to start again' }];
+  const found = [];
+  for (let i = index - 1; i >= 0 && found.length <= limit; i--) {
+    const x = db.bets[i];
+    if ((!uid || x.uid === uid) && (!b.mid || x.mid === b.mid)) found.push(x);
+  }
+  const bets = found.slice(0, limit).map(({id,uid,mid,match,mkName,runner,kind,type,rate,line,stake,risk,at,st}) => ({id,uid,mid,match,mkName,runner,kind,type,rate,line,stake,risk,at,st}));
+  return [200, { bets, nextBefore: found.length > limit ? bets.at(-1).id : null }];
+});
 
 /* ---------- http ---------- */
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };

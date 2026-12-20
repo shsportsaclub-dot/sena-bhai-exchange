@@ -26,7 +26,7 @@ async function boot() {
   };
   $('#pw').onkeydown = e => { if (e.key === 'Enter') $('#go').click(); };
 }
-function logout() { TOKEN = null; ME = null; ls.set('tok', null); $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(); }
+function logout() { historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; TOKEN = null; ME = null; ls.set('tok', null); $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(); }
 function start() { $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = false; loadList(); render(); }
 
 /* ---------- data ---------- */
@@ -120,14 +120,46 @@ function rulesV() { return `<div class="lock"><div>🔒</div><div><b>Free points
   <li>Limits are the same for everyone: ${fmt(SET.minBet)}–${fmt(SET.maxBet)} points per bet and ${fmt(SET.matchLimit)} points per match (the admin may set a different limit for a big match).</li></ul>
   <p>A free prediction game for friends. Nothing here has cash value.</p></div></div>`; }
 /* ---------- admin ---------- */
-async function admin() { try { ADM = await api('/api/admin/users'); render(); } catch (e) { toast(e.message); } }
+let HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }, historyRequest = 0;
+async function loadHistory(uid = '', older = false) {
+  if (ME?.role !== 'super') return;
+  const seq = ++historyRequest, current = older && uid === HISTORY.uid ? HISTORY : { uid, bets: [], next: null, loaded: false };
+  HISTORY = { ...current, busy: true, error: '' }; render();
+  try {
+    const params = new URLSearchParams({ limit: '50' });
+    if (uid) params.set('uid', uid);
+    if (older && current.next) params.set('before', current.next);
+    const j = await api('/api/admin/bets?' + params);
+    if (seq !== historyRequest || ME?.role !== 'super') return;
+    HISTORY = { uid, bets: [...current.bets, ...j.bets], next: j.nextBefore, busy: false, loaded: true, error: '' };
+  } catch (e) {
+    if (seq !== historyRequest || ME?.role !== 'super') return;
+    HISTORY = { ...current, busy: false, error: e.message };
+  }
+  render();
+}
+function historyV() {
+  if (ME?.role !== 'super') return '';
+  const {uid, bets, next, busy, loaded, error} = HISTORY;
+  return `<h2>Player Bet History</h2><div class="form"><div class="two">
+  <div><label for="history-id">Player ID</label><select id="history-id" onchange="S.adm.history(this.value)"><option value="">All player IDs</option>${ADM.users.map(u => `<option value="${esc(u.id)}"${u.id === uid ? ' selected' : ''}>${esc(u.id)} · ${esc(u.name)}</option>`).join('')}</select></div>
+  <div><button class="btn ghost" onclick="S.adm.history(document.getElementById('history-id').value)" ${busy ? 'disabled' : ''}>${busy ? 'Loading…' : 'Refresh history'}</button></div></div>
+  ${error ? `<div class="err" role="alert">${esc(error)}</div>` : ''}
+  ${bets.length ? `<div style="overflow-x:auto"><table><thead><tr><th>Player / Selection</th><th>Placed odds / rate</th><th>Points staked</th><th>Status</th></tr></thead><tbody>${bets.map(b => {
+    const price = b.type === 'fancy' ? (b.line == null ? '—' : 'Line ' + b.line + (b.rate === 100 ? ' · 1:1' : '')) : (b.rate == null ? '—' : b.type === 'bm' ? b.rate + ' / 100' : String(b.rate));
+    const time = Number.isFinite(b.at) ? new Date(b.at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}) + ' IST' : '';
+    return `<tr><td><b>${esc(b.uid)}</b> · ${esc(String(b.kind || '').toUpperCase())} ${esc(b.runner)}<div class="sub">${esc(b.match)} · ${esc(b.mkName)}${time ? ' · ' + esc(time) : ''}</div></td><td>${esc(price)}</td><td>${b.stake == null ? '—' : fmt(b.stake)}${b.risk != null && b.risk !== b.stake ? `<div class="sub">Risk ${fmt(b.risk)}</div>` : ''}</td><td>${esc(b.st || 'Open')}</td></tr>`;
+  }).join('')}</tbody></table></div>` : `<div class="empty">${busy ? 'Loading bet history…' : loaded ? 'No bets recorded for this selection' : 'Choose a player or refresh history'}</div>`}
+  ${next ? `<button class="btn ghost" onclick="S.adm.history(document.getElementById('history-id').value, true)" ${busy ? 'disabled' : ''}>Load older bets</button>` : ''}</div>`;
+}
+async function admin() { try { ADM = await api('/api/admin/users'); if (ME?.role === 'super' && !HISTORY.loaded && !HISTORY.busy) { await loadHistory(); } else render(); } catch (e) { toast(e.message); } }
 function adminV() {
   if (!ADM) return '<div class="card empty">Loading…</div>'; const s = ADM.settings, live = LIST.filter(m => !m.ended).slice(0, 30);
   return `<h2>${ME.role === 'super' ? 'Super Admin Panel' : 'Admin Panel'}</h2><h2>Create ID</h2><div class="form">${NEWCRED ? `<div class="cred">ID: ${esc(NEWCRED.id)}<br>Password: ${esc(NEWCRED.pw)}<br><span class="sub">Send this to your friend. Shown only once.</span></div>` : ''}
    <div class="two"><div><label>Name</label><input id="cn" placeholder="Friend's name"></div><div><label>User ID</label><input id="ci" placeholder="e.g. ravi01" autocapitalize="none"></div></div>
    <div class="two"><div><label>Password (empty = auto)</label><input id="cp" placeholder="auto 6 digits"></div><div><label>Type</label><select id="cr"><option value="user">Player</option>${ME.role === 'super' ? '<option value="admin">Admin</option>' : ''}</select></div></div>
    <div class="sub" style="margin:-2px 0 8px">New ID starts with ${fmt(s.welcome)} points, same as everyone.</div><div class="err" id="cerr"></div><button class="btn" onclick="S.adm.create()">Create ID</button></div>
-  <h2>Limits (same for everyone)</h2><div class="form"><div class="two"><div><label>Min per bet</label><input id="smin" value="${s.minBet}"></div><div><label>Max per bet</label><input id="smax" value="${s.maxBet}"></div></div>
+  ${historyV()}<h2>Limits (same for everyone)</h2><div class="form"><div class="two"><div><label>Min per bet</label><input id="smin" value="${s.minBet}"></div><div><label>Max per bet</label><input id="smax" value="${s.maxBet}"></div></div>
    <div class="two"><div><label>Per match limit</label><input id="sml" value="${s.matchLimit}"></div><div><label>Daily free points</label><input id="sd" value="${s.daily}"></div></div>
    <div class="two"><div><label>Starting points for new IDs</label><input id="sw" value="${s.welcome}"></div><div></div></div><div class="err" id="serr"></div><button class="btn" onclick="S.adm.save()">Save limits</button>
    <div style="margin-top:12px"><label>Special limit for one match</label><div class="two"><select id="mm">${live.map(m => `<option value="${m.id}">${esc(m.teams[0].s)} v ${esc(m.teams[1].s)} · ${esc(m.league).slice(0, 24)}${ADM.matchLimits[m.id] ? ' (' + ADM.matchLimits[m.id] + ')' : ''}</option>`).join('')}</select><input id="ml" placeholder="limit (empty = normal)"></div><button class="btn ghost" onclick="S.adm.mlim()">Set match limit</button></div></div>
@@ -136,6 +168,7 @@ function adminV() {
 S.adm.create = async () => { try { const j = await api('/api/admin/create', { name: $('#cn').value, id: $('#ci').value, password: $('#cp').value, role: $('#cr').value }); NEWCRED = { id: j.user.id, pw: j.password }; admin(); } catch (e) { $('#cerr').textContent = e.message; } };
 S.adm.save = async () => { try { await api('/api/admin/settings', { minBet: $('#smin').value, maxBet: $('#smax').value, matchLimit: $('#sml').value, daily: $('#sd').value, welcome: $('#sw').value }); toast('Limits saved'); loadMe(); admin(); } catch (e) { $('#serr').textContent = e.message; } };
 S.adm.mlim = async () => { try { await api('/api/admin/settings', { match: $('#mm').value, limit: $('#ml').value }); toast('Match limit saved'); admin(); } catch (e) { $('#serr').textContent = e.message; } };
+S.adm.history = loadHistory;
 S.adm.grant = async (button, id) => {
   const input = prompt('Add points to ' + id + ' (1–100,000):');
   if (input == null) return;
