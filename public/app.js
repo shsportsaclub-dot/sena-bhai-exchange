@@ -52,6 +52,9 @@ document.addEventListener('visibilitychange', checkIdle);
 window.addEventListener('pageshow', checkIdle);
 
 /* ---------- login / first admin ---------- */
+function androidDownloads() {
+  return '<details class="form" style="margin-top:14px;text-align:left"><summary>Android APK Downloads</summary><p><b>Scoring Heroes</b> · Android test build 9</p><p><a href="https://github.com/shsportsaclub-dot/mename-shs-backend/releases/download/android-9/ScoringHeroes-test.apk">Download Scoring Heroes test APK</a></p><p class="sub"><a href="https://github.com/shsportsaclub-dot/mename-shs-backend/releases/tag/android-9" target="_blank" rel="noopener noreferrer">View official release and checksum</a>. This is a separate app, not a Sena Bhai APK.</p></details>';
+}
 async function boot(notice = '') {
   if (TOKEN) { try { const j = await api('/api/me', undefined, false); ME = j.me; SET = j.settings; setIdleClock(j); return start(); } catch { TOKEN = null; ls.set('tok', null); notice = 'Please log in again.'; } }
   let need = false; try { need = (await api('/api/setup')).needAdmin; } catch { }
@@ -59,7 +62,7 @@ async function boot(notice = '') {
   ${need ? '<input id="nm" placeholder="Your name" autocomplete="name">' : ''}<input id="uid" placeholder="User ID (name or email, no spaces)" autocapitalize="none" autocomplete="username"><input id="pw" type="password" placeholder="Password" autocomplete="${need ? 'new-password' : 'current-password'}">
   <div class="err" id="err" role="status">${esc(notice)}</div><button class="btn" id="go">${need ? 'Create admin' : 'Login'}</button>
   <button type="button" class="btn ghost" id="guest" style="margin-top:8px">Continue as Guest</button>
-  <p class="sub" style="margin-top:12px">Free points game for friends. No money.<br>${need ? 'This first account becomes the main admin.' : 'Ask your admin for an ID and password.'}</p></div>`;
+  <p class="sub" style="margin-top:12px">Free points game for friends. No money.<br>${need ? 'This first account becomes the main admin.' : 'Ask your admin for an ID and password.'}</p>${androidDownloads()}</div>`;
   $('#go').onclick = async () => {
     $('#go').disabled = $('#guest').disabled = true;
     try { const j = need ? await api('/api/setup', { id: $('#uid').value, password: $('#pw').value, name: $('#nm').value }) : await api('/api/login', { id: $('#uid').value, password: $('#pw').value });
@@ -75,7 +78,7 @@ function showGuest() {
   $('#view').innerHTML = `<div class="login"><img src="logo.png" alt=""><h2 style="justify-content:center">Guest Demo</h2>
   <div class="card" style="text-align:center;padding:16px"><strong style="font-size:2rem">1,000</strong><br>Demo points</div>
   <p class="sub">Preview only. These points are not saved, transferable, or connected to a Player ID.</p>
-  <button type="button" class="btn ghost" id="guest-exit">Back to Login</button></div>
+  <button type="button" class="btn ghost" id="guest-exit">Back to Login</button>${androidDownloads()}</div>
   <h2>Cricket preview</h2><div id="demo-matches" aria-live="polite" class="card empty">Loading matches…</div>`;
   const list = $('#demo-matches');
   $('#guest-exit').onclick = boot;
@@ -174,7 +177,7 @@ function boardV() { const net = ME.won - ME.lost;
   return `<h2>My points</h2><div class="card"><table><tr><td>${esc(ME.name)} (${esc(ME.id)})</td><td><b style="color:var(--gold)">${fmt(ME.pts)}</b></td></tr><tr><td>In open bets</td><td>${fmt(ME.exposure)}</td></tr><tr><td>Won / Lost</td><td><span class="pos">+${fmt(ME.won)}</span> / <span class="neg">-${fmt(ME.lost)}</span></td></tr><tr><td>Net</td><td class="${net >= 0 ? 'pos' : 'neg'}">${net >= 0 ? '+' : ''}${fmt(net)}</td></tr></table></div>
   <h2>Leaderboard</h2><div class="card">${BOARD.length ? `<table><tr><th>#</th><th>Player</th><th>Points</th><th>Net</th></tr>${BOARD.map((u, i) => `<tr${u.id === ME.id ? ' style="background:#2b1250"' : ''}><td>${i + 1}</td><td>${esc(u.name)}</td><td>${fmt(u.pts)}</td><td class="${u.net >= 0 ? 'pos' : 'neg'}">${u.net >= 0 ? '+' : ''}${fmt(u.net)}</td></tr>`).join('')}</table>` : '<div class="empty">Loading…</div>'}</div>
   <div class="form"><b>Change my password</b><div class="two" style="margin-top:8px"><input id="op" type="password" placeholder="Old password" autocomplete="current-password"><input id="np" type="password" placeholder="New password" autocomplete="new-password"></div><p class="sub">At least ${ME.role === 'user' ? 6 : 10} characters, including a capital letter and a number.</p><div class="err" id="perr"></div><button class="btn" onclick="S.adm.pw()">Save</button> <button class="btn ghost" onclick="S.logout()">Logout</button></div>`; }
-function rulesV() { return `<div class="lock"><div>🔒</div><div><b>Free points only.</b> Every new ID starts with the same ${fmt(SET.welcome)} points and everyone gets ${fmt(SET.daily)} points each day they log in. The Super Admin can award extra free points. No one can buy, sell, withdraw or transfer points. Points have no cash value.</div></div>
+function rulesV() { return `${androidDownloads()}<div class="lock"><div>🔒</div><div><b>Free points only.</b> Every new ID starts with the same ${fmt(SET.welcome)} points and everyone gets ${fmt(SET.daily)} points each day they log in. The Super Admin can award extra free points. No one can buy, sell, withdraw or transfer points. Points have no cash value.</div></div>
   <div class="card" style="padding:12px 14px"><div class="rules"><h2>How it works</h2><ul>
   <li><b>Back</b> = you think it will happen. Win: points × (odds − 1).</li><li><b>Lay</b> = you think it will not happen. Risk: points × (odds − 1). Win: your points.</li>
   <li><b>Bookmaker</b> rates are per 100 points: back 45 with 100 points wins 45.</li><li><b>Fancy / Session</b>: YES wins if runs reach the line, NO wins if they stay below. Even points (1:1).</li>
