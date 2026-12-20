@@ -2,7 +2,7 @@
 // LOCKED RULES (do not change):
 //  1. Points are free only. A new ID gets the same starting points as everyone; everyone gets the same daily points.
 //     There is no purchase, deposit, payment or top-up anywhere.
-//  2. Nobody (admin included) can add, remove, sell or transfer points to a person. There is no API for it.
+//  2. Only the owner can award non-transferable free game points to a Player ID. No selling, transfers or cash.
 //     1 point = 1 point; it has no money value.
 // The admin can: create IDs + passwords, reset passwords, block/unblock, and set betting limits that apply to everyone.
 import http from 'node:http';
@@ -156,6 +156,20 @@ R['POST /api/admin/create'] = admin((me, b) => {
   if (pw.length < 6) return [400, { error: 'Password: at least 6 characters' }];
   const u = newUser(id, pw, role, String(b.name || '').trim().slice(0, 30) || id); u.by = me.id; save();
   return [200, { user: pub(u), password: pw }];
+});
+R['POST /api/admin/grant-points'] = admin((me, b) => {
+  if (me.role !== 'super') return [403, { error: 'Super Admin only' }];
+  const id = String(b.id || '').trim().toLowerCase();
+  if (!okId(id) || !Object.hasOwn(db.users, id)) return [404, { error: 'No such Player ID' }];
+  const player = db.users[id], amount = b.amount;
+  if (player.role !== 'user' || player.blocked) return [400, { error: 'Choose an active Player ID' }];
+  if (!Number.isSafeInteger(amount) || amount < 1 || amount > 100000) return [400, { error: 'Enter 1–100,000 whole free points' }];
+  if (!Number.isSafeInteger(player.pts + amount)) return [400, { error: 'Balance is too high' }];
+  player.pts += amount;
+  db.pointGrants ??= [];
+  db.pointGrants.push({ playerId: id, grantedBy: me.id, amount, at: Date.now() });
+  save();
+  return [200, { user: pub(player) }];
 });
 R['POST /api/admin/reset'] = admin((me, b) => {
   const u = db.users[b.id]; if (!u) return [404, { error: 'No such ID' }]; if (u.role === 'super' && me.role !== 'super') return [403, { error: 'Not allowed' }];

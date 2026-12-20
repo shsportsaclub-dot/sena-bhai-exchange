@@ -111,7 +111,7 @@ function boardV() { const net = ME.won - ME.lost;
   return `<h2>My points</h2><div class="card"><table><tr><td>${esc(ME.name)} (${esc(ME.id)})</td><td><b style="color:var(--gold)">${fmt(ME.pts)}</b></td></tr><tr><td>In open bets</td><td>${fmt(ME.exposure)}</td></tr><tr><td>Won / Lost</td><td><span class="pos">+${fmt(ME.won)}</span> / <span class="neg">-${fmt(ME.lost)}</span></td></tr><tr><td>Net</td><td class="${net >= 0 ? 'pos' : 'neg'}">${net >= 0 ? '+' : ''}${fmt(net)}</td></tr></table></div>
   <h2>Leaderboard</h2><div class="card">${BOARD.length ? `<table><tr><th>#</th><th>Player</th><th>Points</th><th>Net</th></tr>${BOARD.map((u, i) => `<tr${u.id === ME.id ? ' style="background:#2b1250"' : ''}><td>${i + 1}</td><td>${esc(u.name)}</td><td>${fmt(u.pts)}</td><td class="${u.net >= 0 ? 'pos' : 'neg'}">${u.net >= 0 ? '+' : ''}${fmt(u.net)}</td></tr>`).join('')}</table>` : '<div class="empty">Loading…</div>'}</div>
   <div class="form"><b>Change my password</b><div class="two" style="margin-top:8px"><input id="op" type="password" placeholder="Old password"><input id="np" type="password" placeholder="New password"></div><div class="err" id="perr"></div><button class="btn" onclick="S.adm.pw()">Save</button> <button class="btn ghost" onclick="S.logout()">Logout</button></div>`; }
-function rulesV() { return `<div class="lock"><div>🔒</div><div><b>Free points only.</b> Every new ID starts with the same ${fmt(SET.welcome)} points and everyone gets ${fmt(SET.daily)} points each day they log in. No one can buy, sell, withdraw or send points, not even the admin. 1 point is just 1 point, it is not money.</div></div>
+function rulesV() { return `<div class="lock"><div>🔒</div><div><b>Free points only.</b> Every new ID starts with the same ${fmt(SET.welcome)} points and everyone gets ${fmt(SET.daily)} points each day they log in. The Super Admin can award extra free points. No one can buy, sell, withdraw or transfer points. Points have no cash value.</div></div>
   <div class="card" style="padding:12px 14px"><div class="rules"><h2>How it works</h2><ul>
   <li><b>Back</b> = you think it will happen. Win: points × (odds − 1).</li><li><b>Lay</b> = you think it will not happen. Risk: points × (odds − 1). Win: your points.</li>
   <li><b>Bookmaker</b> rates are per 100 points: back 45 with 100 points wins 45.</li><li><b>Fancy / Session</b>: YES wins if runs reach the line, NO wins if they stay below. Even points (1:1).</li>
@@ -131,11 +131,24 @@ function adminV() {
    <div class="two"><div><label>Per match limit</label><input id="sml" value="${s.matchLimit}"></div><div><label>Daily free points</label><input id="sd" value="${s.daily}"></div></div>
    <div class="two"><div><label>Starting points for new IDs</label><input id="sw" value="${s.welcome}"></div><div></div></div><div class="err" id="serr"></div><button class="btn" onclick="S.adm.save()">Save limits</button>
    <div style="margin-top:12px"><label>Special limit for one match</label><div class="two"><select id="mm">${live.map(m => `<option value="${m.id}">${esc(m.teams[0].s)} v ${esc(m.teams[1].s)} · ${esc(m.league).slice(0, 24)}${ADM.matchLimits[m.id] ? ' (' + ADM.matchLimits[m.id] + ')' : ''}</option>`).join('')}</select><input id="ml" placeholder="limit (empty = normal)"></div><button class="btn ghost" onclick="S.adm.mlim()">Set match limit</button></div></div>
-  <h2>Players (${ADM.users.length})</h2><div class="card"><table><tr><th>Player</th><th>Points</th><th></th></tr>${ADM.users.map(u => `<tr><td><b>${esc(u.name)}</b> <span class="sub">${esc(u.id)} · ${u.role}${u.blocked ? ' · BLOCKED' : ''}</span><div class="sub">bets ${u.n} · net ${fmt(u.won - u.lost)}</div></td><td>${fmt(u.pts)}<div class="sub">exp ${fmt(u.exposure)}</div></td><td style="white-space:nowrap">${u.role === 'super' ? '' : `<button class="mini-btn" onclick="S.adm.reset('${u.id}')">New password</button> <button class="mini-btn ${u.blocked ? '' : 'red'}" onclick="S.adm.block('${u.id}',${!u.blocked})">${u.blocked ? 'Unblock' : 'Block'}</button>`}</td></tr>`).join('')}</table></div>`;
+  <h2>Players (${ADM.users.length})</h2><div class="card"><table><tr><th>Player</th><th>Points</th><th></th></tr>${ADM.users.map(u => `<tr><td><b>${esc(u.name)}</b> <span class="sub">${esc(u.id)} · ${u.role}${u.blocked ? ' · BLOCKED' : ''}</span><div class="sub">bets ${u.n} · net ${fmt(u.won - u.lost)}</div></td><td>${fmt(u.pts)}<div class="sub">exp ${fmt(u.exposure)}</div></td><td style="white-space:nowrap">${u.role === 'super' ? '' : `<button class="mini-btn" onclick="S.adm.reset('${u.id}')">New password</button>${ME.role === 'super' && u.role === 'user' && !u.blocked ? ` <button class="mini-btn" onclick="S.adm.grant(this, '${u.id}')">Add Free Points</button>` : ''} <button class="mini-btn ${u.blocked ? '' : 'red'}" onclick="S.adm.block('${u.id}',${!u.blocked})">${u.blocked ? 'Unblock' : 'Block'}</button>`}</td></tr>`).join('')}</table></div>`;
 }
 S.adm.create = async () => { try { const j = await api('/api/admin/create', { name: $('#cn').value, id: $('#ci').value, password: $('#cp').value, role: $('#cr').value }); NEWCRED = { id: j.user.id, pw: j.password }; admin(); } catch (e) { $('#cerr').textContent = e.message; } };
 S.adm.save = async () => { try { await api('/api/admin/settings', { minBet: $('#smin').value, maxBet: $('#smax').value, matchLimit: $('#sml').value, daily: $('#sd').value, welcome: $('#sw').value }); toast('Limits saved'); loadMe(); admin(); } catch (e) { $('#serr').textContent = e.message; } };
 S.adm.mlim = async () => { try { await api('/api/admin/settings', { match: $('#mm').value, limit: $('#ml').value }); toast('Match limit saved'); admin(); } catch (e) { $('#serr').textContent = e.message; } };
+S.adm.grant = async (button, id) => {
+  const input = prompt('Add free game points to ' + id + ' (1–100,000):');
+  if (input == null) return;
+  const amount = Number(input);
+  if (!/^\d{1,6}$/.test(input.trim()) || amount < 1 || amount > 100000) return toast('Enter 1–100,000 whole free points');
+  button.disabled = true;
+  try {
+    await api('/api/admin/grant-points', { id, amount });
+    await admin();
+    toast(fmt(amount) + ' free points added to ' + id);
+  } catch (e) { toast(e.message); }
+  finally { button.disabled = false; }
+};
 S.adm.reset = async id => { if (!confirm('Make a new password for ' + id + '?')) return; try { const j = await api('/api/admin/reset', { id }); NEWCRED = { id, pw: j.password }; admin(); scrollTo(0, 0); } catch (e) { toast(e.message); } };
 S.adm.block = async (id, b) => { try { await api('/api/admin/block', { id, blocked: b }); admin(); } catch (e) { toast(e.message); } };
 S.adm.pw = async () => { try { const j = await api('/api/password', { old: $('#op').value, password: $('#np').value }); TOKEN = j.token; ls.set('tok', TOKEN); toast('Password changed'); $('#op').value = $('#np').value = ''; } catch (e) { $('#perr').textContent = e.message; } };
