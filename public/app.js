@@ -17,7 +17,7 @@ async function boot() {
   if (TOKEN) { try { const j = await api('/api/me'); ME = j.me; SET = j.settings; return start(); } catch { TOKEN = null; ls.set('tok', null); } }
   let need = false; try { need = (await api('/api/setup')).needAdmin; } catch { }
   $('#view').innerHTML = `<div class="login"><img src="logo.png" alt=""><h2 style="justify-content:center">${need ? 'Create the main admin' : 'Login'}</h2>
-  ${need ? '<input id="nm" placeholder="Your name" autocomplete="name">' : ''}<input id="uid" placeholder="User ID" autocapitalize="none" autocomplete="username"><input id="pw" type="password" placeholder="Password" autocomplete="${need ? 'new-password' : 'current-password'}">
+  ${need ? '<input id="nm" placeholder="Your name" autocomplete="name">' : ''}<input id="uid" placeholder="User ID (name or email, no spaces)" autocapitalize="none" autocomplete="username"><input id="pw" type="password" placeholder="Password" autocomplete="${need ? 'new-password' : 'current-password'}">
   <div class="err" id="err"></div><button class="btn" id="go">${need ? 'Create admin' : 'Login'}</button>
   <p class="sub" style="margin-top:12px">Free points game for friends. No money.<br>${need ? 'This first account becomes the main admin.' : 'Ask your admin for an ID and password.'}</p></div>`;
   $('#go').onclick = async () => {

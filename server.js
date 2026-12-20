@@ -58,7 +58,7 @@ const pub = u => ({ id: u.id, name: u.name, role: u.role, pts: Math.round(u.pts)
 const exposure = id => db.bets.filter(b => b.uid === id && !b.st).reduce((a, b) => a + b.risk, 0);
 const isAdmin = u => u && (u.role === 'admin' || u.role === 'super');
 const randPw = () => String(100000 + crypto.randomInt(900000));
-const okId = s => /^[a-z0-9_.]{3,20}$/.test(s);
+const okId = s => /^[a-z0-9_.@-]{3,40}$/.test(s);
 
 /* ---------- matches ---------- */
 const suspended = m => m.ended || (m.susp && m.susp > Date.now());
@@ -96,7 +96,7 @@ const R = {};
 R['GET /api/setup'] = () => [200, { needAdmin: !Object.values(db.users).some(u => u.role === 'super') }];
 R['POST /api/setup'] = (req, b) => {
   if (Object.values(db.users).some(u => u.role === 'super')) return [403, { error: 'Admin already exists' }];
-  const id = String(b.id || '').trim().toLowerCase(); if (!okId(id)) return [400, { error: 'ID: 3-20 letters/numbers' }];
+  const id = String(b.id || '').trim().toLowerCase(); if (!okId(id)) return [400, { error: 'User ID: 3-40 characters, no spaces (letters, numbers, email is OK)' }];
   if (String(b.password || '').length < 6) return [400, { error: 'Password: at least 6 characters' }];
   const u = newUser(id, b.password, 'super', b.name); save(); return [200, { token: sign(u.id), me: pub(u) }];
 };
@@ -150,7 +150,7 @@ R['GET /api/leaderboard'] = () => [200, { top: Object.values(db.users).filter(u 
 const admin = (fn) => (req, b) => { const u = who(req); if (!isAdmin(u)) return [403, { error: 'Admin only' }]; return fn(u, b, req); };
 R['GET /api/admin/users'] = admin(() => [200, { users: Object.values(db.users).map(pub).sort((a, b) => b.created - a.created), settings: db.settings, matchLimits: db.matchLimits }]);
 R['POST /api/admin/create'] = admin((me, b) => {
-  const id = String(b.id || '').trim().toLowerCase(); if (!okId(id)) return [400, { error: 'ID: 3-20 small letters/numbers' }];
+  const id = String(b.id || '').trim().toLowerCase(); if (!okId(id)) return [400, { error: 'User ID: 3-40 characters, no spaces (letters, numbers, email is OK)' }];
   if (db.users[id]) return [409, { error: 'This ID already exists' }];
   const role = b.role === 'admin' && me.role === 'super' ? 'admin' : 'user', pw = String(b.password || '') || randPw();
   if (pw.length < 6) return [400, { error: 'Password: at least 6 characters' }];
