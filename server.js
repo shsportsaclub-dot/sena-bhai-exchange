@@ -82,7 +82,7 @@ function view(m, full) {
   const o = { id: m.id, demo: !!m.demo, league: m.league, teams: m.teams, fmt: m.fmt, balls: m.balls, started: m.started, ended: m.ended, inn: m.inn, sc: m.sc, batFirst: m.batFirst, status: m.statusText, time: m.time, susp: suspended(m), rank: m.rank };
   const mk = buildMarkets({ ...m, plines: m.plines });
   o.mo = mk[0];
-  if (full) Object.assign(o, { markets: mk, batters: m.batters || [], bowler: m.bowler, strip: m.strip || [], target: m.target, venue: m.venue, ev: m.evAt && Date.now() - m.evAt < 9000 ? { t: m.ev, at: m.evAt } : null, limit: limitFor(m.id), live: !!m.live });
+  if (full) Object.assign(o, { markets: mk, batters: m.batters || [], bowler: m.bowler, strip: m.strip || [], target: m.target, venue: m.venue, ev: m.evAt && Date.now() - m.evAt < 9000 ? { t: m.ev, at: m.evAt } : null, limit: limitFor(m.id), live: !!m.live, tvVideoId: !m.demo && Object.hasOwn(db.tvStreams ?? {}, m.id) ? db.tvStreams[m.id].videoId : null });
   return o;
 }
 function settleAll() {
@@ -174,6 +174,34 @@ R['GET /api/leaderboard'] = () => [200, { top: Object.values(db.users).filter(u 
 /* admin */
 const admin = (fn) => (req, b) => { const u = who(req); if (!isAdmin(u)) return [403, { error: 'Admin only' }]; return fn(u, b, req); };
 R['GET /api/admin/users'] = admin(() => [200, { users: Object.values(db.users).map(pub).sort((a, b) => b.created - a.created), settings: db.settings, matchLimits: db.matchLimits }]);
+function youtubeVideoId(input) {
+  if (typeof input !== 'string' || input.length > 2048) return null;
+  let u;
+  try { u = new URL(input.trim()); } catch { return null; }
+  if (u.protocol !== 'https:' || u.username || u.password || u.port) return null;
+  let id;
+  if (u.hostname === 'youtu.be') id = u.pathname.match(/^\/([\w-]{11})\/?$/)?.[1];
+  else if (['www.youtube.com','youtube.com','m.youtube.com','www.youtube-nocookie.com'].includes(u.hostname)) {
+    id = u.pathname === '/watch' ? u.searchParams.get('v') : u.pathname.match(/^\/(?:live|embed)\/([\w-]{11})\/?$/)?.[1];
+  }
+  return /^[\w-]{11}$/.test(id || '') ? id : null;
+}
+R['POST /api/admin/live-tv'] = admin((me, b) => {
+  if (me.role !== 'super') return [403, { error: 'Super Admin only' }];
+  const mid = String(b.mid || '');
+  const m = matches.get(mid);
+  if (!m || m.demo || ['__proto__','prototype','constructor'].includes(mid)) return [404, { error: 'Choose a real match' }];
+  const url = typeof b.url === 'string' ? b.url.trim() : null;
+  if (url === null) return [400, { error: 'A YouTube link is required' }];
+  db.tvStreams ??= {};
+  if (!url) { delete db.tvStreams[mid]; save(); return [200, { tvVideoId: null }]; }
+  if (b.authorized !== true) return [400, { error: 'Confirm this broadcast is authorized for embedding' }];
+  const videoId = youtubeVideoId(url);
+  if (!videoId) return [400, { error: 'Enter a supported HTTPS YouTube watch or live link' }];
+  db.tvStreams[mid] = { videoId, setBy: me.id, at: Date.now() };
+  save();
+  return [200, { tvVideoId: videoId }];
+});
 R['POST /api/admin/create'] = admin((me, b) => {
   const id = String(b.id || '').trim().toLowerCase(); if (!okId(id)) return [400, { error: 'User ID: 3-40 characters, no spaces (letters, numbers, email is OK)' }];
   if (db.users[id]) return [409, { error: 'This ID already exists' }];

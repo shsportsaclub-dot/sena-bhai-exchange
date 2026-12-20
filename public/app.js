@@ -14,7 +14,7 @@ async function api(p, body, autoLogout = true) {
   if (!r.ok) throw new Error(j.error || 'Error'); return j;
 }
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('on'), 2600); }
-window.S = { go, open, claimTv, slipOpen, slipClose, place, setStake, logout, adm: {} };
+window.S = { go, open, claimTv, showVirtual: () => { st.virtual = true; render(); }, slipOpen, slipClose, place, setStake, logout, adm: {} };
 
 /* ---------- idle session ---------- */
 const SESSION_PACE_MS = 5000;
@@ -101,7 +101,7 @@ function flash(t) { const sb = $('#sb'); if (!sb) return; sb.classList.remove('f
 
 /* ---------- navigation ---------- */
 function go(tab, f) { st.tab = tab; if (f) st.filter = f; if (tab !== 'match') { st.mid = null; CUR = null; } slipClose(); render(); scrollTo(0, 0); if (tab === 'home') loadList(); if (tab === 'bets') bets(); if (tab === 'board') board(); if (tab === 'admin') admin(); }
-function open(id) { st.tab = 'match'; st.mid = id; CUR = LIST.find(x => x.id === id) ? null : null; lastEv = 0; render(); scrollTo(0, 0); loadMatch(); }
+function open(id) { st.virtual = false; st.tab = 'match'; st.mid = id; CUR = LIST.find(x => x.id === id) ? null : null; lastEv = 0; render(); scrollTo(0, 0); loadMatch(); }
 function claimTv() { st.tv = !st.tv; ls.set('tv', st.tv ? '1' : '0'); render(); }
 function nav() {
   $('#sports').innerHTML = [['inplay', '🔴 In-Play'], ['upcoming', '📅 Upcoming'], ['all', '🏏 Cricket'], ['done', '✅ Results']].map(([k, n]) => `<button class="${st.filter === k && st.tab === 'home' ? 'on' : ''}" onclick="S.go('home','${k}')">${n}</button>`).join('');
@@ -144,7 +144,12 @@ function match() {
   let h = `<button class="back" onclick="S.go('home')">‹ ${esc(m.league)}</button><div class="mtitle">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</div>` + sbar(m) + `<div class="status">${esc(m.status)}</div>`;
   h += `<div class="lim">Match limit <b>${fmt(m.limit)}</b> points · used <b>${fmt(USED)}</b> · left <b>${fmt(Math.max(0, m.limit - USED))}</b> · per bet ${fmt(SET.minBet)}–${fmt(SET.maxBet)}</div>`;
   h += `<div class="tvbar"><span>📺 Live TV</span><button class="sw ${st.tv ? 'on' : ''}" onclick="S.claimTv()"><i></i></button></div>`;
-  if (st.tv) h += m.live && m.started && !m.ended ? `<div class="tvbox"><iframe src="https://scoring-heroes-api.onrender.com/virtual-live.html?id=${encodeURIComponent(m.id)}&lang=en" allow="autoplay; fullscreen" allowfullscreen></iframe></div>` : `<div class="tvbox"><div class="empty">Live TV starts when the match is live.</div></div>`;
+  if (st.tv) {
+    const vid = /^[\w-]{11}$/.test(m.tvVideoId || '') ? m.tvVideoId : null;
+    if (vid) h += `<div class="tvbox"><iframe title="Official match broadcast" src="https://www.youtube-nocookie.com/embed/${vid}" allow="encrypted-media; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div><p class="sub">Official video · <a href="https://www.youtube.com/watch?v=${vid}" target="_blank" rel="noopener noreferrer">Watch on YouTube</a></p>`;
+    else if (m.live && m.started && !m.ended && st.virtual) h += `<div class="tvbox"><iframe title="Scoring Heroes Virtual Live" src="https://scoring-heroes-api.onrender.com/virtual-live.html?id=${encodeURIComponent(m.id)}&lang=en" allow="autoplay; fullscreen" allowfullscreen></iframe></div><p class="sub">Virtual Live · simulation, not match footage.</p>`;
+    else h += `<div class="tvbox"><div class="empty">No authorized TV stream is attached to this match.${m.live && m.started && !m.ended ? '<br><button class="btn ghost" onclick="S.showVirtual()">Open Virtual Live</button>' : ''}</div></div>`;
+  }
   if (m.ended) h += `<div class="card empty">Match finished. Bets are settled automatically.</div>`;
   for (const mk of m.ended ? [] : m.markets) {
     const off = m.susp;
@@ -211,13 +216,23 @@ function historyV() {
   ${next ? `<button class="btn ghost" onclick="S.adm.history(document.getElementById('history-id').value, true)" ${busy ? 'disabled' : ''}>Load older bets</button>` : ''}</div>`;
 }
 async function admin() { try { ADM = await api('/api/admin/users'); if (ME?.role === 'super' && !HISTORY.loaded && !HISTORY.busy) { await loadHistory(); } else render(); } catch (e) { toast(e.message); } }
+function liveTvAdminV() {
+  if (ME?.role !== 'super') return '';
+  const options = LIST.filter(m => !m.demo).map(m => `<option value="${esc(m.id)}">${esc(m.teams[0].n)} vs ${esc(m.teams[1].n)} · ${esc(m.league)}</option>`).join('');
+  return `<h2>Live TV</h2><div class="form"><label for="tv-match">Match</label><select id="tv-match"><option value="">Select a real match</option>${options}</select>
+  <label for="tv-url">Official YouTube video or livestream URL</label><input id="tv-url" type="url" placeholder="https://www.youtube.com/live/…" autocomplete="off">
+  <label><input id="tv-authorized" type="checkbox" style="width:auto"> I own this broadcast or have permission to embed it here.</label>
+  <p class="sub">Displayed only on the selected match. Embedding must be enabled on YouTube.</p>
+  <div id="tv-message" class="err" role="status"></div>
+  <button class="btn" onclick="S.adm.setTv(this)">Save Live TV</button> <button class="btn ghost" onclick="S.adm.setTv(this, true)">Remove link</button></div>`;
+}
 function adminV() {
   if (!ADM) return '<div class="card empty">Loading…</div>'; const s = ADM.settings, live = LIST.filter(m => !m.ended).slice(0, 30);
   return `<h2>${ME.role === 'super' ? 'Super Admin Panel' : 'Admin Panel'}</h2><h2>Create ID</h2><div class="form">${NEWCRED ? `<div class="cred">ID: ${esc(NEWCRED.id)}<br>Temporary password: ${esc(NEWCRED.pw)}<br><span class="sub">Share privately with this player. They will be prompted to change it.</span> <button class="mini-btn" onclick="S.adm.hideCredential()">Hide</button></div>` : ''}
    <div class="two"><div><label>Name</label><input id="cn" placeholder="Friend's name"></div><div><label>User ID</label><input id="ci" placeholder="e.g. ravi01" autocapitalize="none"></div></div>
    <div class="two"><div><label>Temporary password (optional)</label><input id="cp" type="password" autocomplete="new-password" placeholder="Leave blank to generate a unique code"><div class="sub">Player: 6+ characters. Admin: 10+. Both need a capital letter and a number.</div></div><div><label>Type</label><select id="cr"><option value="user">Player</option>${ME.role === 'super' ? '<option value="admin">Admin</option>' : ''}</select></div></div>
    <div class="sub" style="margin:-2px 0 8px">New ID starts with ${fmt(s.welcome)} points, same as everyone.</div><div class="err" id="cerr"></div><button class="btn" onclick="S.adm.create()">Create ID</button></div>
-  ${historyV()}<h2>Limits (same for everyone)</h2><div class="form"><div class="two"><div><label>Min per bet</label><input id="smin" value="${s.minBet}"></div><div><label>Max per bet</label><input id="smax" value="${s.maxBet}"></div></div>
+  ${liveTvAdminV()}${historyV()}<h2>Limits (same for everyone)</h2><div class="form"><div class="two"><div><label>Min per bet</label><input id="smin" value="${s.minBet}"></div><div><label>Max per bet</label><input id="smax" value="${s.maxBet}"></div></div>
    <div class="two"><div><label>Per match limit</label><input id="sml" value="${s.matchLimit}"></div><div><label>Daily free points</label><input id="sd" value="${s.daily}"></div></div>
    <div class="two"><div><label>Starting points for new IDs</label><input id="sw" value="${s.welcome}"></div><div></div></div><div class="err" id="serr"></div><button class="btn" onclick="S.adm.save()">Save limits</button>
    <div style="margin-top:12px"><label>Special limit for one match</label><div class="two"><select id="mm">${live.map(m => `<option value="${m.id}">${esc(m.teams[0].s)} v ${esc(m.teams[1].s)} · ${esc(m.league).slice(0, 24)}${ADM.matchLimits[m.id] ? ' (' + ADM.matchLimits[m.id] + ')' : ''}</option>`).join('')}</select><input id="ml" placeholder="limit (empty = normal)"></div><button class="btn ghost" onclick="S.adm.mlim()">Set match limit</button></div></div>
@@ -227,6 +242,19 @@ S.adm.create = async () => { try { const j = await api('/api/admin/create', { na
 S.adm.save = async () => { try { await api('/api/admin/settings', { minBet: $('#smin').value, maxBet: $('#smax').value, matchLimit: $('#sml').value, daily: $('#sd').value, welcome: $('#sw').value }); toast('Limits saved'); loadMe(); admin(); } catch (e) { $('#serr').textContent = e.message; } };
 S.adm.mlim = async () => { try { await api('/api/admin/settings', { match: $('#mm').value, limit: $('#ml').value }); toast('Match limit saved'); admin(); } catch (e) { $('#serr').textContent = e.message; } };
 S.adm.history = loadHistory;
+S.adm.setTv = async (button, remove = false) => {
+  const msg = $('#tv-message'), mid = $('#tv-match').value, url = $('#tv-url').value.trim();
+  if (!mid) { msg.textContent = 'Select a real match'; return; }
+  if (!remove && !url) { msg.textContent = 'Enter the official YouTube link'; return; }
+  if (remove && !confirm('Remove the Live TV link for this match?')) return;
+  button.disabled = true;
+  try {
+    await api('/api/admin/live-tv', { mid, url: remove ? '' : url, authorized: $('#tv-authorized').checked });
+    msg.textContent = remove ? 'Live TV link removed' : 'Live TV link saved for this match';
+    if (remove) $('#tv-url').value = '';
+  } catch (e) { msg.textContent = e.message; }
+  finally { button.disabled = false; }
+};
 S.adm.grant = async (button, id) => {
   const input = prompt('Add points to ' + id + ' (1–100,000):');
   if (input == null) return;
