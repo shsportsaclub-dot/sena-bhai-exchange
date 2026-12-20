@@ -1,0 +1,76 @@
+// Shared by the server and the browser: the same rates everywhere.
+// Rates are worked out from the real live score (no outside bookmaker).
+export const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const r2 = x => +x.toFixed(2);
+export function ladder(p) {
+  p = clamp(p, .015, .985);
+  let b = 1 / p * 0.985;
+  b = b < 2 ? Math.round(b * 100) / 100 : b < 4 ? Math.round(b * 50) / 50 : b < 10 ? Math.round(b * 10) / 10 : Math.round(b);
+  b = Math.max(1.01, b);
+  const t = b < 2 ? .01 : b < 4 ? .02 : b < 10 ? .1 : 1;
+  return { b: [r2(b), r2(Math.max(1.01, b - t)), r2(Math.max(1.01, b - 2 * t))], l: [r2(b + t), r2(b + 2 * t), r2(b + 3 * t)] };
+}
+export const parOf = balls => balls >= 300 ? 285 : balls >= 120 ? 165 : balls >= 60 ? 95 : balls * 1.4;
+export const ov = b => Math.floor(b / 6) + '.' + b % 6;
+// st: {balls, inn, sc:[{r,w,b},{r,w,b}], target, started}
+export function winProb(st) {
+  const s = st.sc, N = st.balls, par = parOf(N);
+  if (st.inn === 0) {
+    const x = s[0], rr = x.b >= 12 ? x.r / x.b * 6 : par / N * 6, res = (N - x.b) / N;
+    const proj = x.r + rr * (N - x.b) / 6 * (1 - x.w * 0.04) - x.w * res * 4;
+    return 1 / (1 + Math.exp(-(proj - par) / (N >= 300 ? 26 : 18)));
+  }
+  const tgt = st.target || s[0].r + 1, need = tgt - s[1].r, bl = N - s[1].b, wk = 10 - s[1].w;
+  if (need <= 0) return 0; if (bl <= 0 || wk <= 0) return 1;
+  const cap = bl / 6 * (N >= 300 ? 5.4 + wk * 0.22 : 7.4 + wk * 0.38) * (wk < 3 ? 0.72 : 1);
+  return 1 / (1 + Math.exp((cap - need) / (9 + bl / 10)));
+}
+// Player run lines: stored on the match so every viewer sees the same line.
+export function buildMarkets(st) {
+  const m = [], t = st.teams;
+  if (!st.started || (!st.inn && !st.sc[0].b)) {
+    m.push({ key: 'mo', name: 'Match Odds', type: 'odds', run: [{ n: t[0].n, ...ladder(.5) }, { n: t[1].n, ...ladder(.5) }] });
+    return m;
+  }
+  const p = winProb(st), pf = i => i === st.batFirst ? p : 1 - p;   // p = chance the team that batted first wins
+  m.push({ key: 'mo', name: 'Match Odds', type: 'odds', run: [0, 1].map(i => ({ n: t[i].n, ...ladder(pf(i)) })) });
+  const bm = x => Math.max(1, Math.round((1 / clamp(x, .02, .98) * 0.97 - 1) * 100));
+  m.push({ key: 'bm', name: 'Bookmaker', type: 'bm', run: [0, 1].map(i => ({ n: t[i].n, b: [bm(pf(i))], l: [bm(pf(i)) + 2] })) });
+  const s = st.sc[st.inn], rr = s.b >= 12 ? s.r / s.b * 6 : parOf(st.balls) / st.balls * 6, bt = t[st.inn === 0 ? st.batFirst : 1 - st.batFirst], fancy = [];
+  const marks = st.balls >= 300 ? [10, 20, 30, 40, 50] : st.balls >= 120 ? [6, 10, 15, 20] : [3, 6, 10];
+  for (const o of marks) if (s.b / 6 < o && o * 6 <= st.balls && s.w < 10) {
+    const line = Math.round(s.r + rr * (o * 6 - s.b) / 6 * (1 - s.w * 0.015));
+    fancy.push({ key: `f${st.inn}_${o}`, n: `${o} over runs ${bt.s}`, no: line, yes: line + 1, o, inn: st.inn });
+  }
+  for (const x of st.batters || []) { const line = (st.plines || {})[x.name + '_' + st.inn]; if (line) fancy.push({ key: `p${st.inn}_${x.name}`, n: `${x.name} runs`, no: line, yes: line, player: x.name, inn: st.inn }); }
+  if (fancy.length) m.push({ key: 'fancy', name: 'Fancy · Session', type: 'fancy', run: fancy });
+  return m;
+}
+export function riskOf(b) { return b.kind === 'lay' ? (b.type === 'bm' ? b.stake * b.rate / 100 : b.stake * (b.rate - 1)) : b.stake; }
+export function profitIf(b, winName) {
+  const won = b.runner === winName, back = b.kind === 'back';
+  if (b.type === 'odds') return back ? (won ? b.stake * (b.rate - 1) : -b.stake) : (won ? -b.stake * (b.rate - 1) : b.stake);
+  if (b.type === 'bm') return back ? (won ? b.stake * b.rate / 100 : -b.stake) : (won ? -b.stake * b.rate / 100 : b.stake);
+  return 0;
+}
+// Returns profit/loss if the bet can be settled now, else null. Tie/abandon (winner -1) = void (0).
+export function settleOutcome(b, m) {
+  if (b.type === 'fancy') {
+    if (b.o) {
+      const s = m.sc[b.inn]; if (!s) return null;
+      const done = s.b >= b.o * 6 || m.inn > b.inn || m.ended || s.w >= 10;
+      if (!done) return null; const runs = (m.overRuns || {})[b.inn + '_' + b.o] ?? s.r;
+      return (b.kind === 'yes') === (runs >= b.line) ? b.stake : -b.stake;
+    }
+    if (b.player) {
+      const p = m.inn === b.inn ? (m.allBat || []).find(x => x.name === b.player) : null;
+      if (p && p.r >= b.line) return b.kind === 'yes' ? b.stake : -b.stake;
+      if (m.inn > b.inn || m.ended || (p && p.out)) return b.kind === 'no' ? b.stake : -b.stake;
+      return null;
+    }
+    return null;
+  }
+  if (!m.ended || m.winner == null) return null;
+  if (m.winner === -1) return 0;
+  return profitIf(b, m.teams[m.winner].n);
+}

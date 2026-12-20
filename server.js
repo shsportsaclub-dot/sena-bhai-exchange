@@ -1,0 +1,196 @@
+// Sena Bhai · Free Points Exchange — server.
+// LOCKED RULES (do not change):
+//  1. Points are free only. A new ID gets the same starting points as everyone; everyone gets the same daily points.
+//     There is no purchase, deposit, payment or top-up anywhere.
+//  2. Nobody (admin included) can add, remove, sell or transfer points to a person. There is no API for it.
+//     1 point = 1 point; it has no money value.
+// The admin can: create IDs + passwords, reset passwords, block/unblock, and set betting limits that apply to everyone.
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { buildMarkets, riskOf, settleOutcome, ov } from './public/rates.mjs';
+import { matches, refreshList, refreshDetail, demoStep } from './feed.mjs';
+import * as feed from './feed.mjs';
+
+const DIR = path.dirname(fileURLToPath(import.meta.url));
+const PORT = +process.env.PORT || 8090;
+const DATA = process.env.DATA_FILE || path.join(DIR, 'data', 'sb.json');
+const DB_URL = process.env.DATABASE_URL || '';
+
+/* ---------- storage: JSON file, or Postgres (Neon) when DATABASE_URL is set ---------- */
+let db = { users: {}, bets: [], settings: { welcome: 1000, daily: 100, maxBet: 500, matchLimit: 2000, minBet: 10 }, matchLimits: {}, secret: '', lines: {} };
+let pg = null;
+async function load() {
+  if (DB_URL) {
+    try { const { neon } = await import('@neondatabase/serverless'); pg = neon(DB_URL); await pg`create table if not exists sb_kv(k text primary key, v text)`; const r = await pg`select v from sb_kv where k='db'`; if (r[0]) db = { ...db, ...JSON.parse(r[0].v) }; console.log('storage: postgres'); }
+    catch (e) { console.log('postgres unavailable, using file:', e.message); pg = null; }
+  }
+  if (!pg) { try { db = { ...db, ...JSON.parse(fs.readFileSync(DATA, 'utf8')) }; } catch { } console.log('storage: file ' + DATA); }
+  if (!db.secret) { db.secret = crypto.randomBytes(32).toString('hex'); save(); }
+}
+let saveT = null;
+function save() {
+  clearTimeout(saveT); saveT = setTimeout(async () => {
+    const s = JSON.stringify(db);
+    if (pg) { try { await pg`insert into sb_kv(k,v) values('db',${s}) on conflict(k) do update set v=excluded.v`; return; } catch (e) { console.log('pg save failed', e.message); } }
+    try { fs.mkdirSync(path.dirname(DATA), { recursive: true }); fs.writeFileSync(DATA + '.tmp', s); fs.renameSync(DATA + '.tmp', DATA); } catch (e) { console.log('save failed', e.message); }
+  }, 300);
+}
+
+/* ---------- accounts ---------- */
+const hashPw = (pw, salt) => crypto.scryptSync(String(pw), salt, 32).toString('hex');
+const sign = id => { const p = Buffer.from(JSON.stringify({ id, t: Date.now() })).toString('base64url'); return p + '.' + crypto.createHmac('sha256', db.secret).update(p).digest('base64url'); };
+function who(req) {
+  const tok = (req.headers.authorization || '').replace(/^Bearer /, ''); const [p, s] = tok.split('.'); if (!p || !s) return null;
+  const good = crypto.createHmac('sha256', db.secret).update(p).digest('base64url'); if (s.length !== good.length || !crypto.timingSafeEqual(Buffer.from(s), Buffer.from(good))) return null;
+  let o; try { o = JSON.parse(Buffer.from(p, 'base64url').toString()); } catch { return null; }
+  const u = db.users[o.id]; if (!u || u.blocked || (u.pwAt && o.t < u.pwAt)) return null; return u;
+}
+const today = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);   // India day
+function daily(u) { const d = today(); if (u.day !== d) { if (u.day) u.pts += db.settings.daily; u.day = d; save(); } }
+function newUser(id, pw, role, name) {
+  const salt = crypto.randomBytes(12).toString('hex');
+  return db.users[id] = { id, name: name || id, role, salt, hash: hashPw(pw, salt), pts: db.settings.welcome, day: today(), won: 0, lost: 0, n: 0, blocked: false, created: Date.now() };
+}
+const pub = u => ({ id: u.id, name: u.name, role: u.role, pts: Math.round(u.pts), exposure: Math.round(exposure(u.id)), won: Math.round(u.won), lost: Math.round(u.lost), n: u.n, blocked: u.blocked, created: u.created });
+const exposure = id => db.bets.filter(b => b.uid === id && !b.st).reduce((a, b) => a + b.risk, 0);
+const isAdmin = u => u && (u.role === 'admin' || u.role === 'super');
+const randPw = () => String(100000 + crypto.randomInt(900000));
+const okId = s => /^[a-z0-9_.]{3,20}$/.test(s);
+
+/* ---------- matches ---------- */
+const suspended = m => m.ended || (m.susp && m.susp > Date.now());
+const limitFor = mid => db.matchLimits[mid] ?? db.settings.matchLimit;
+function view(m, full) {
+  const o = { id: m.id, demo: !!m.demo, league: m.league, teams: m.teams, fmt: m.fmt, balls: m.balls, started: m.started, ended: m.ended, inn: m.inn, sc: m.sc, batFirst: m.batFirst, status: m.statusText, time: m.time, susp: suspended(m), rank: m.rank };
+  const mk = buildMarkets({ ...m, plines: m.plines });
+  o.mo = mk[0];
+  if (full) Object.assign(o, { markets: mk, batters: m.batters || [], bowler: m.bowler, strip: m.strip || [], target: m.target, venue: m.venue, ev: m.evAt && Date.now() - m.evAt < 9000 ? { t: m.ev, at: m.evAt } : null, limit: limitFor(m.id), live: !!m.live });
+  return o;
+}
+function settleAll() {
+  let ch = false;
+  for (const b of db.bets) {
+    if (b.st) continue; const m = matches.get(b.mid); if (!m) continue;
+    const pl = settleOutcome(b, m); if (pl === null) continue;
+    const u = db.users[b.uid]; b.st = pl > 0 ? 'won' : pl < 0 ? 'lost' : 'void'; b.pl = Math.round(pl); b.at2 = Date.now();
+    if (u) { u.pts += b.risk + b.pl; if (pl > 0) u.won += b.pl; if (pl < 0) u.lost -= b.pl; }
+    ch = true;
+  }
+  if (ch) save();
+}
+const watching = new Map();   // match id -> last time someone opened it
+async function loop() {
+  await refreshList();
+  const need = new Set([...watching].filter(([, t]) => Date.now() - t < 60e3).map(([id]) => id));
+  for (const b of db.bets) if (!b.st) need.add(b.mid);
+  for (const id of need) { const m = matches.get(id); if (m && m.live && !m.ended || m && m.live && db.bets.some(b => !b.st && b.mid === id)) await refreshDetail(m); }
+  settleAll();
+}
+setInterval(() => { for (const m of matches.values()) if (m.demo) demoStep(m); settleAll(); }, 4000).unref();
+
+/* ---------- API ---------- */
+const R = {};
+R['GET /api/setup'] = () => [200, { needAdmin: !Object.values(db.users).some(u => u.role === 'super') }];
+R['POST /api/setup'] = (req, b) => {
+  if (Object.values(db.users).some(u => u.role === 'super')) return [403, { error: 'Admin already exists' }];
+  const id = String(b.id || '').trim().toLowerCase(); if (!okId(id)) return [400, { error: 'ID: 3-20 letters/numbers' }];
+  if (String(b.password || '').length < 6) return [400, { error: 'Password: at least 6 characters' }];
+  const u = newUser(id, b.password, 'super', b.name); save(); return [200, { token: sign(u.id), me: pub(u) }];
+};
+R['POST /api/login'] = (req, b) => {
+  const u = db.users[String(b.id || '').trim().toLowerCase()];
+  if (!u || hashPw(b.password, u.salt) !== u.hash) return [401, { error: 'Wrong ID or password' }];
+  if (u.blocked) return [403, { error: 'This ID is blocked. Contact the admin.' }];
+  daily(u); return [200, { token: sign(u.id), me: pub(u) }];
+};
+R['GET /api/me'] = (req) => { const u = who(req); if (!u) return [401, { error: 'Login' }]; daily(u); return [200, { me: pub(u), settings: db.settings }]; };
+R['POST /api/password'] = (req, b) => {
+  const u = who(req); if (!u) return [401, { error: 'Login' }];
+  if (hashPw(b.old, u.salt) !== u.hash) return [400, { error: 'Old password is wrong' }];
+  if (String(b.password || '').length < 6) return [400, { error: 'New password: at least 6 characters' }];
+  u.salt = crypto.randomBytes(12).toString('hex'); u.hash = hashPw(b.password, u.salt); u.pwAt = Date.now() - 1000; save(); return [200, { token: sign(u.id) }];
+};
+R['GET /api/matches'] = (req) => [200, { source: feed.source, matches: [...matches.values()].map(m => view(m)).sort((a, b) => (b.started && !b.ended) - (a.started && !a.ended) || a.rank - b.rank) }];
+R['GET /api/match'] = async (req, b) => {
+  const m = matches.get(String(b.id || '')); if (!m) return [404, { error: 'Match not found' }];
+  const first = !watching.has(m.id); watching.set(m.id, Date.now());
+  if (m.live && (first || Date.now() - (m.detailAt || 0) > 12e3)) await refreshDetail(m);
+  settleAll();
+  const u = who(req), mine = u ? db.bets.filter(x => x.uid === u.id && x.mid === m.id) : [];
+  return [200, { match: view(m, true), mine, used: mine.filter(x => !x.st).reduce((a, x) => a + x.risk, 0) + mine.filter(x => x.st === 'lost').reduce((a, x) => a + x.risk, 0) }];
+};
+R['POST /api/bet'] = (req, b) => {
+  const u = who(req); if (!u) return [401, { error: 'Login' }]; daily(u);
+  const m = matches.get(String(b.mid || '')); if (!m) return [404, { error: 'Match not found' }];
+  if (suspended(m)) return [409, { error: 'Market suspended, try again' }];
+  const S = db.settings, stake = Math.floor(+b.stake);
+  if (!(stake >= S.minBet && stake <= S.maxBet)) return [400, { error: `Stake ${S.minBet} to ${S.maxBet} points` }];
+  const mk = buildMarkets(m), kind = String(b.kind);
+  let sel = null;
+  for (const x of mk) {
+    if (x.type === 'fancy') { const r = x.run.find(r => r.key === b.mk); if (r && (kind === 'no' || kind === 'yes')) sel = { type: 'fancy', mk: r.key, mkName: r.n, kind, line: kind === 'no' ? r.no : r.yes, rate: 100, o: r.o, inn: r.inn, player: r.player, runner: `${r.n} ${kind.toUpperCase()} ${kind === 'no' ? r.no : r.yes}` }; }
+    else if (x.key === b.mk) { const r = x.run.find(r => r.n === b.runner); if (r && (kind === 'back' || kind === 'lay')) { const prices = kind === 'back' ? r.b : r.l; if (prices.includes(+b.rate)) sel = { type: x.type, mk: x.key, mkName: x.name, kind, rate: +b.rate, runner: r.n }; else return [409, { error: 'Rate changed, check the new rate' }]; } }
+  }
+  if (!sel) return [409, { error: 'This market is closed now' }];
+  if (sel.type === 'fancy' && b.line != null && +b.line !== sel.line) return [409, { error: 'Line changed, check the new line' }];
+  const bet = { ...sel, stake, id: crypto.randomBytes(5).toString('hex'), uid: u.id, mid: m.id, match: `${m.teams[0].n} v ${m.teams[1].n}`, at: Date.now(), st: null, pl: 0 };
+  bet.risk = Math.round(riskOf(bet));
+  const mine = db.bets.filter(x => x.uid === u.id && x.mid === m.id), used = mine.filter(x => !x.st || x.st === 'lost').reduce((a, x) => a + x.risk, 0), lim = limitFor(m.id);
+  if (used + bet.risk > lim) return [400, { error: `Match limit ${lim} points. You can still use ${Math.max(0, lim - used)}.` }];
+  if (bet.risk > u.pts) return [400, { error: 'Not enough points' }];
+  u.pts -= bet.risk; u.n++; db.bets.push(bet); save();
+  return [200, { bet, me: pub(u) }];
+};
+R['GET /api/mybets'] = (req) => { const u = who(req); if (!u) return [401, { error: 'Login' }]; return [200, { bets: db.bets.filter(b => b.uid === u.id).slice(-300).reverse(), me: pub(u) }]; };
+R['GET /api/leaderboard'] = () => [200, { top: Object.values(db.users).filter(u => !u.blocked).map(u => ({ name: u.name, id: u.id, pts: Math.round(u.pts + exposure(u.id)), net: Math.round(u.won - u.lost), n: u.n })).sort((a, b) => b.pts - a.pts).slice(0, 50) }];
+/* admin */
+const admin = (fn) => (req, b) => { const u = who(req); if (!isAdmin(u)) return [403, { error: 'Admin only' }]; return fn(u, b, req); };
+R['GET /api/admin/users'] = admin(() => [200, { users: Object.values(db.users).map(pub).sort((a, b) => b.created - a.created), settings: db.settings, matchLimits: db.matchLimits }]);
+R['POST /api/admin/create'] = admin((me, b) => {
+  const id = String(b.id || '').trim().toLowerCase(); if (!okId(id)) return [400, { error: 'ID: 3-20 small letters/numbers' }];
+  if (db.users[id]) return [409, { error: 'This ID already exists' }];
+  const role = b.role === 'admin' && me.role === 'super' ? 'admin' : 'user', pw = String(b.password || '') || randPw();
+  if (pw.length < 6) return [400, { error: 'Password: at least 6 characters' }];
+  const u = newUser(id, pw, role, String(b.name || '').trim().slice(0, 30) || id); u.by = me.id; save();
+  return [200, { user: pub(u), password: pw }];
+});
+R['POST /api/admin/reset'] = admin((me, b) => {
+  const u = db.users[b.id]; if (!u) return [404, { error: 'No such ID' }]; if (u.role === 'super' && me.role !== 'super') return [403, { error: 'Not allowed' }];
+  const pw = randPw(); u.salt = crypto.randomBytes(12).toString('hex'); u.hash = hashPw(pw, u.salt); u.pwAt = Date.now(); save(); return [200, { password: pw }];
+});
+R['POST /api/admin/block'] = admin((me, b) => {
+  const u = db.users[b.id]; if (!u) return [404, { error: 'No such ID' }]; if (u.role === 'super' || (u.role === 'admin' && me.role !== 'super')) return [403, { error: 'Not allowed' }];
+  u.blocked = !!b.blocked; save(); return [200, { user: pub(u) }];
+});
+R['POST /api/admin/settings'] = admin((me, b) => {   // limits only — the same for everyone
+  const S = db.settings, n = (v, lo, hi) => { v = Math.floor(+v); return v >= lo && v <= hi ? v : null; };
+  for (const [k, lo, hi] of [['maxBet', 10, 100000], ['matchLimit', 10, 1000000], ['minBet', 1, 1000], ['welcome', 0, 1000000], ['daily', 0, 100000]]) if (b[k] != null) { const v = n(b[k], lo, hi); if (v === null) return [400, { error: k + ' is out of range' }]; S[k] = v; }
+  if (S.minBet > S.maxBet) return [400, { error: 'Min bet is above max bet' }];
+  if (b.match) { const v = b.limit === '' || b.limit == null ? null : n(b.limit, 10, 1000000); if (v === null) delete db.matchLimits[b.match]; else db.matchLimits[b.match] = v; }
+  save(); return [200, { settings: S, matchLimits: db.matchLimits }];
+});
+R['GET /api/admin/bets'] = admin((me, b) => [200, { bets: db.bets.filter(x => !b.mid || x.mid === b.mid).slice(-500).reverse() }]);
+
+/* ---------- http ---------- */
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
+const hits = new Map();
+const limited = (k, n, ms) => { const now = Date.now(), a = (hits.get(k) || []).filter(t => now - t < ms); a.push(now); hits.set(k, a); return a.length > n; };
+http.createServer(async (req, res) => {
+  const u = new URL(req.url, 'http://x'), key = req.method + ' ' + u.pathname, ip = req.headers['x-forwarded-for']?.split(',')[0] || req.socket.remoteAddress;
+  const send = (code, obj) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj)); };
+  if (R[key]) {
+    if (/login|setup/.test(key) && req.method === 'POST' && limited('l' + ip, 20, 6e5)) return send(429, { error: 'Too many tries, wait 10 minutes' });
+    let body = Object.fromEntries(u.searchParams);
+    if (req.method === 'POST') { let s = ''; for await (const c of req) { s += c; if (s.length > 1e5) return send(413, { error: 'Too big' }); } try { body = { ...body, ...JSON.parse(s || '{}') }; } catch { return send(400, { error: 'Bad JSON' }); } }
+    try { const [c, o] = await R[key](req, body); return send(c, o); } catch (e) { console.error(e); return send(500, { error: 'Server error' }); }
+  }
+  if (u.pathname.startsWith('/api/')) return send(404, { error: 'Not found' });
+  if (u.pathname === '/health') return send(200, { ok: true, source: feed.source, matches: matches.size });
+  let f = path.normalize(path.join(DIR, 'public', u.pathname === '/' ? 'index.html' : u.pathname));
+  if (!f.startsWith(path.join(DIR, 'public'))) { res.writeHead(403); return res.end(); }
+  fs.readFile(f, (e, d) => { if (e) { fs.readFile(path.join(DIR, 'public', 'index.html'), (e2, d2) => { res.writeHead(e2 ? 404 : 200, { 'content-type': TYPES['.html'] }); res.end(d2 || 'Not found'); }); return; }
+    res.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream', 'cache-control': /\.(png)$/.test(f) ? 'max-age=86400' : 'no-cache' }); res.end(d); });
+}).listen(PORT, async () => { await load(); console.log('Sena Bhai on :' + PORT); loop(); setInterval(loop, 15000); });
