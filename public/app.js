@@ -84,7 +84,7 @@ function showGuest() {
     list.innerHTML = matches.length ? matches.map(m => `<div class="mrow" style="text-align:left;padding:10px"><div><b>${esc(m.teams[0].n)} vs ${esc(m.teams[1].n)}</b><div class="sub">${m.demo || j.source === 'demo' ? 'DEMO · ' : ''}${esc(m.status || '')}</div></div></div>`).join('') : 'No matches to preview right now.';
   }).catch(() => { list.textContent = 'Match preview unavailable.'; });
 }
-function logout(notice = '') { sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; NEWCRED = null; BETS = []; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; TOKEN = null; ME = null; ls.set('tok', null); $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
+function logout(notice = '') { sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; PW_LATER = false; NEWCRED = null; BETS = []; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; TOKEN = null; ME = null; ls.set('tok', null); $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
 function start() { $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = false; loadList(); render(); }
 
 /* ---------- data ---------- */
@@ -158,7 +158,7 @@ function match() {
   return h;
 }
 function side() { const open = MINE.filter(b => !b.st); return `<div class="sideh">Matched Bets</div>${st.tab === 'match' && open.length ? `<table><tr><th>Selection</th><th>Rate</th><th>Pts</th></tr>${open.map(b => `<tr><td><span class="tag ${b.kind === 'back' || b.kind === 'yes' ? 'b' : 'l'}">${b.kind[0].toUpperCase()}</span> ${esc(b.runner)}</td><td>${b.type === 'fancy' ? b.line : b.rate}</td><td>${fmt(b.stake)}</td></tr>`).join('')}</table>` : '<div class="empty">No bets on this match</div>'}`; }
-let BETS = [], BOARD = [], ADM = null, NEWCRED = null;
+let BETS = [], BOARD = [], ADM = null, NEWCRED = null, PW_LATER = false;
 async function bets() { try { const j = await api('/api/mybets'); BETS = j.bets; ME = j.me; render(); } catch { } }
 async function board() { try { BOARD = (await api('/api/leaderboard')).top; render(); } catch { } }
 const row = b => `<tr><td><span class="tag ${b.kind === 'back' || b.kind === 'yes' ? 'b' : 'l'}">${b.kind.toUpperCase()}</span> ${esc(b.runner)}<div class="sub">${esc(b.match)} · ${esc(b.mkName)}${b.uid && ADM ? ' · ' + esc(b.uid) : ''}</div></td><td>${b.type === 'fancy' ? b.line : b.rate}</td><td>${fmt(b.stake)}</td><td class="${b.st === 'won' ? 'pos' : b.st === 'lost' ? 'neg' : ''}">${b.st ? (b.pl > 0 ? '+' : '') + fmt(b.pl) : fmt(b.risk)}</td></tr>`;
@@ -168,7 +168,7 @@ function betsV() { const o = BETS.filter(b => !b.st), d = BETS.filter(b => b.st)
 function boardV() { const net = ME.won - ME.lost;
   return `<h2>My points</h2><div class="card"><table><tr><td>${esc(ME.name)} (${esc(ME.id)})</td><td><b style="color:var(--gold)">${fmt(ME.pts)}</b></td></tr><tr><td>In open bets</td><td>${fmt(ME.exposure)}</td></tr><tr><td>Won / Lost</td><td><span class="pos">+${fmt(ME.won)}</span> / <span class="neg">-${fmt(ME.lost)}</span></td></tr><tr><td>Net</td><td class="${net >= 0 ? 'pos' : 'neg'}">${net >= 0 ? '+' : ''}${fmt(net)}</td></tr></table></div>
   <h2>Leaderboard</h2><div class="card">${BOARD.length ? `<table><tr><th>#</th><th>Player</th><th>Points</th><th>Net</th></tr>${BOARD.map((u, i) => `<tr${u.id === ME.id ? ' style="background:#2b1250"' : ''}><td>${i + 1}</td><td>${esc(u.name)}</td><td>${fmt(u.pts)}</td><td class="${u.net >= 0 ? 'pos' : 'neg'}">${u.net >= 0 ? '+' : ''}${fmt(u.net)}</td></tr>`).join('')}</table>` : '<div class="empty">Loading…</div>'}</div>
-  <div class="form"><b>Change my password</b><div class="two" style="margin-top:8px"><input id="op" type="password" placeholder="Old password"><input id="np" type="password" placeholder="New password"></div><div class="err" id="perr"></div><button class="btn" onclick="S.adm.pw()">Save</button> <button class="btn ghost" onclick="S.logout()">Logout</button></div>`; }
+  <div class="form"><b>Change my password</b><div class="two" style="margin-top:8px"><input id="op" type="password" placeholder="Old password" autocomplete="current-password"><input id="np" type="password" placeholder="New password" autocomplete="new-password"></div><p class="sub">At least ${ME.role === 'user' ? 6 : 10} characters, including a capital letter and a number.</p><div class="err" id="perr"></div><button class="btn" onclick="S.adm.pw()">Save</button> <button class="btn ghost" onclick="S.logout()">Logout</button></div>`; }
 function rulesV() { return `<div class="lock"><div>🔒</div><div><b>Free points only.</b> Every new ID starts with the same ${fmt(SET.welcome)} points and everyone gets ${fmt(SET.daily)} points each day they log in. The Super Admin can award extra free points. No one can buy, sell, withdraw or transfer points. Points have no cash value.</div></div>
   <div class="card" style="padding:12px 14px"><div class="rules"><h2>How it works</h2><ul>
   <li><b>Back</b> = you think it will happen. Win: points × (odds − 1).</li><li><b>Lay</b> = you think it will not happen. Risk: points × (odds − 1). Win: your points.</li>
@@ -213,9 +213,9 @@ function historyV() {
 async function admin() { try { ADM = await api('/api/admin/users'); if (ME?.role === 'super' && !HISTORY.loaded && !HISTORY.busy) { await loadHistory(); } else render(); } catch (e) { toast(e.message); } }
 function adminV() {
   if (!ADM) return '<div class="card empty">Loading…</div>'; const s = ADM.settings, live = LIST.filter(m => !m.ended).slice(0, 30);
-  return `<h2>${ME.role === 'super' ? 'Super Admin Panel' : 'Admin Panel'}</h2><h2>Create ID</h2><div class="form">${NEWCRED ? `<div class="cred">ID: ${esc(NEWCRED.id)}<br>Password: ${esc(NEWCRED.pw)}<br><span class="sub">Send this to your friend. Shown only once.</span></div>` : ''}
+  return `<h2>${ME.role === 'super' ? 'Super Admin Panel' : 'Admin Panel'}</h2><h2>Create ID</h2><div class="form">${NEWCRED ? `<div class="cred">ID: ${esc(NEWCRED.id)}<br>Temporary password: ${esc(NEWCRED.pw)}<br><span class="sub">Share privately with this player. They will be prompted to change it.</span> <button class="mini-btn" onclick="S.adm.hideCredential()">Hide</button></div>` : ''}
    <div class="two"><div><label>Name</label><input id="cn" placeholder="Friend's name"></div><div><label>User ID</label><input id="ci" placeholder="e.g. ravi01" autocapitalize="none"></div></div>
-   <div class="two"><div><label>Password (empty = auto)</label><input id="cp" placeholder="auto 6 digits"></div><div><label>Type</label><select id="cr"><option value="user">Player</option>${ME.role === 'super' ? '<option value="admin">Admin</option>' : ''}</select></div></div>
+   <div class="two"><div><label>Temporary password (optional)</label><input id="cp" type="password" autocomplete="new-password" placeholder="Leave blank to generate a unique code"><div class="sub">Player: 6+ characters. Admin: 10+. Both need a capital letter and a number.</div></div><div><label>Type</label><select id="cr"><option value="user">Player</option>${ME.role === 'super' ? '<option value="admin">Admin</option>' : ''}</select></div></div>
    <div class="sub" style="margin:-2px 0 8px">New ID starts with ${fmt(s.welcome)} points, same as everyone.</div><div class="err" id="cerr"></div><button class="btn" onclick="S.adm.create()">Create ID</button></div>
   ${historyV()}<h2>Limits (same for everyone)</h2><div class="form"><div class="two"><div><label>Min per bet</label><input id="smin" value="${s.minBet}"></div><div><label>Max per bet</label><input id="smax" value="${s.maxBet}"></div></div>
    <div class="two"><div><label>Per match limit</label><input id="sml" value="${s.matchLimit}"></div><div><label>Daily free points</label><input id="sd" value="${s.daily}"></div></div>
@@ -242,7 +242,10 @@ S.adm.grant = async (button, id) => {
 };
 S.adm.reset = async id => { if (!confirm('Make a new password for ' + id + '?')) return; try { const j = await api('/api/admin/reset', { id }); NEWCRED = { id, pw: j.password }; admin(); scrollTo(0, 0); } catch (e) { toast(e.message); } };
 S.adm.block = async (id, b) => { try { await api('/api/admin/block', { id, blocked: b }); admin(); } catch (e) { toast(e.message); } };
-S.adm.pw = async () => { try { const j = await api('/api/password', { old: $('#op').value, password: $('#np').value }); TOKEN = j.token; ls.set('tok', TOKEN); await loadMe(); toast('Password changed'); $('#op').value = $('#np').value = ''; } catch (e) { $('#perr').textContent = e.message; } };
+S.adm.hideCredential = () => { NEWCRED = null; render(); };
+S.adm.pwLater = () => { PW_LATER = true; render(); };
+S.adm.pwNow = () => { go('board'); $('#op')?.focus(); };
+S.adm.pw = async () => { try { const j = await api('/api/password', { old: $('#op').value, password: $('#np').value }); TOKEN = j.token; ls.set('tok', TOKEN); await loadMe(); toast('Password changed'); $('#op').value = $('#np').value = ''; render(); } catch (e) { $('#perr').textContent = e.message; } };
 
 /* ---------- bet slip ---------- */
 function slipOpen(mkKey, ri, kind, lv) {
@@ -268,7 +271,8 @@ function slipClose() { $('#slip').className = 'slip'; slip = null; }
 /* ---------- render loop ---------- */
 function render() {
   if (!ME) return; nav(); wallet();
-  const html = { home, match, bets: betsV, board: boardV, rules: rulesV, admin: adminV }[st.tab]();
+  const reminder = ME.needsPasswordChange && !PW_LATER ? '<div class="form" role="status"><b>You signed in with a temporary password.</b><p class="sub">Choose your own password, or continue and change it later.</p><button class="btn" onclick="S.adm.pwNow()">Change password</button> <button class="btn ghost" onclick="S.adm.pwLater()">Later</button></div>' : '';
+  const html = reminder + { home, match, bets: betsV, board: boardV, rules: rulesV, admin: adminV }[st.tab]();
   const fr = st.tab === 'match' && st.tv && $('#view .tvbox iframe');
   if (fr) { const t = document.createElement('div'); t.innerHTML = html; const nb = t.querySelector('.tvbox'); if (nb && nb.querySelector('iframe')?.getAttribute('src') === fr.getAttribute('src')) nb.replaceWith(fr.parentNode); $('#view').replaceChildren(...t.childNodes); }
   else $('#view').innerHTML = html;

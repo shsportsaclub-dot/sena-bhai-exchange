@@ -42,7 +42,7 @@ function save() {
 /* ---------- accounts ---------- */
 const hashPw = (pw, salt) => crypto.scryptSync(String(pw), salt, 32).toString('hex');
 const SESSION_IDLE_MS = 60 * 60 * 1000;
-const sign = (id, issuedAt = Date.now(), activeAt = Date.now()) => { const p = Buffer.from(JSON.stringify({ id, t: issuedAt, a: activeAt })).toString('base64url'); return p + '.' + crypto.createHmac('sha256', db.secret).update(p).digest('base64url'); };
+const sign = (id, issuedAt = Date.now(), activeAt = Date.now()) => { const p = Buffer.from(JSON.stringify({ id, t: issuedAt, a: activeAt, v: db.users[id]?.pwVersion ?? 0 })).toString('base64url'); return p + '.' + crypto.createHmac('sha256', db.secret).update(p).digest('base64url'); };
 function session(req) {
   const tok = (req.headers.authorization || '').replace(/^Bearer /, ''); const [p, s] = tok.split('.'); if (!p || !s) return null;
   const good = crypto.createHmac('sha256', db.secret).update(p).digest('base64url'); if (s.length !== good.length || !crypto.timingSafeEqual(Buffer.from(s), Buffer.from(good))) return null;
@@ -50,7 +50,7 @@ function session(req) {
   if (!o || !Number.isSafeInteger(o.t) || typeof o.id !== 'string' || !Object.hasOwn(db.users, o.id)) return null;
   const lastActive = o.a ?? o.t, now = Date.now();
   if (!Number.isSafeInteger(lastActive) || lastActive < o.t || lastActive > now + 30000 || now >= lastActive + SESSION_IDLE_MS) return null;
-  const u = db.users[o.id]; if (!u || u.blocked || (u.pwAt && o.t < u.pwAt)) return null;
+  const u = db.users[o.id]; if (!u || u.blocked || (o.v ?? 0) !== (u.pwVersion ?? 0) || (u.pwAt && o.t < u.pwAt)) return null;
   return { u, issuedAt: o.t, expiresAt: lastActive + SESSION_IDLE_MS };
 }
 const who = req => session(req)?.u ?? null;
@@ -60,10 +60,19 @@ function newUser(id, pw, role, name) {
   const salt = crypto.randomBytes(12).toString('hex');
   return db.users[id] = { id, name: name || id, role, salt, hash: hashPw(pw, salt), pts: db.settings.welcome, day: today(), won: 0, lost: 0, n: 0, blocked: false, created: Date.now() };
 }
-const pub = u => ({ id: u.id, name: u.name, role: u.role, pts: Math.round(u.pts), exposure: Math.round(exposure(u.id)), won: Math.round(u.won), lost: Math.round(u.lost), n: u.n, blocked: u.blocked, created: u.created });
+const pub = u => ({ id: u.id, name: u.name, role: u.role, pts: Math.round(u.pts), exposure: Math.round(exposure(u.id)), won: Math.round(u.won), lost: Math.round(u.lost), n: u.n, blocked: u.blocked, created: u.created, needsPasswordChange: !!u.needsPasswordChange });
 const exposure = id => db.bets.filter(b => b.uid === id && !b.st).reduce((a, b) => a + b.risk, 0);
 const isAdmin = u => u && (u.role === 'admin' || u.role === 'super');
-const randPw = () => String(100000 + crypto.randomInt(900000));
+const randPw = () => String.fromCharCode(65 + crypto.randomInt(26)) + crypto.randomBytes(6).toString('base64url') + '@' + crypto.randomInt(10);
+const validPassword = (pw, role) => typeof pw === 'string' && pw.length >= (role === 'user' ? 6 : 10) && pw.length <= 128 && /[A-Z]/.test(pw) && /[0-9]/.test(pw) && !/^abcd@?0+$/i.test(pw);
+const passwordRule = role => 'Use at least ' + (role === 'user' ? 6 : 10) + ' characters, a capital letter and a number. Avoid shared passwords.';
+function replacePassword(u, pw, temporary) {
+  u.salt = crypto.randomBytes(12).toString('hex');
+  u.hash = hashPw(pw, u.salt);
+  u.pwAt = Date.now();
+  u.pwVersion = (u.pwVersion || 0) + 1;
+  u.needsPasswordChange = temporary;
+}
 const okId = s => /^[a-z0-9_.@-]{3,40}$/.test(s);
 
 /* ---------- matches ---------- */
@@ -103,7 +112,7 @@ R['GET /api/setup'] = () => [200, { needAdmin: !Object.values(db.users).some(u =
 R['POST /api/setup'] = (req, b) => {
   if (Object.values(db.users).some(u => u.role === 'super')) return [403, { error: 'Admin already exists' }];
   const id = String(b.id || '').trim().toLowerCase(); if (!okId(id)) return [400, { error: 'User ID: 3-40 characters, no spaces (letters, numbers, email is OK)' }];
-  if (String(b.password || '').length < 6) return [400, { error: 'Password: at least 6 characters' }];
+  if (!validPassword(b.password, 'super')) return [400, { error: passwordRule('super') }];
   const u = newUser(id, b.password, 'super', b.name); save(); return [200, { token: sign(u.id), me: pub(u) }];
 };
 R['POST /api/login'] = (req, b) => {
@@ -125,8 +134,9 @@ R['POST /api/session/activity'] = (req) => {
 R['POST /api/password'] = (req, b) => {
   const u = who(req); if (!u) return [401, { error: 'Login' }];
   if (hashPw(b.old, u.salt) !== u.hash) return [400, { error: 'Old password is wrong' }];
-  if (String(b.password || '').length < 6) return [400, { error: 'New password: at least 6 characters' }];
-  u.salt = crypto.randomBytes(12).toString('hex'); u.hash = hashPw(b.password, u.salt); u.pwAt = Date.now() - 1000; save(); return [200, { token: sign(u.id) }];
+  if (!validPassword(b.password, u.role)) return [400, { error: passwordRule(u.role) }];
+  if (b.old === b.password) return [400, { error: 'Choose a password different from your current one' }];
+  replacePassword(u, b.password, false); save(); return [200, { token: sign(u.id) }];
 };
 R['GET /api/matches'] = (req) => [200, { source: feed.source, matches: [...matches.values()].map(m => view(m)).sort((a, b) => (b.started && !b.ended) - (a.started && !a.ended) || a.rank - b.rank) }];
 R['GET /api/match'] = async (req, b) => {
@@ -168,8 +178,8 @@ R['POST /api/admin/create'] = admin((me, b) => {
   const id = String(b.id || '').trim().toLowerCase(); if (!okId(id)) return [400, { error: 'User ID: 3-40 characters, no spaces (letters, numbers, email is OK)' }];
   if (db.users[id]) return [409, { error: 'This ID already exists' }];
   const role = b.role === 'admin' && me.role === 'super' ? 'admin' : 'user', pw = String(b.password || '') || randPw();
-  if (pw.length < 6) return [400, { error: 'Password: at least 6 characters' }];
-  const u = newUser(id, pw, role, String(b.name || '').trim().slice(0, 30) || id); u.by = me.id; save();
+  if (!validPassword(pw, role)) return [400, { error: passwordRule(role) }];
+  const u = newUser(id, pw, role, String(b.name || '').trim().slice(0, 30) || id); u.by = me.id; u.needsPasswordChange = true; save();
   return [200, { user: pub(u), password: pw }];
 });
 R['POST /api/admin/grant-points'] = admin((me, b) => {
@@ -188,7 +198,7 @@ R['POST /api/admin/grant-points'] = admin((me, b) => {
 });
 R['POST /api/admin/reset'] = admin((me, b) => {
   const u = db.users[b.id]; if (!u) return [404, { error: 'No such ID' }]; if (u.role === 'super' && me.role !== 'super') return [403, { error: 'Not allowed' }];
-  const pw = randPw(); u.salt = crypto.randomBytes(12).toString('hex'); u.hash = hashPw(pw, u.salt); u.pwAt = Date.now(); save(); return [200, { password: pw }];
+  const pw = randPw(); replacePassword(u, pw, true); save(); return [200, { password: pw }];
 });
 R['POST /api/admin/block'] = admin((me, b) => {
   const u = db.users[b.id]; if (!u) return [404, { error: 'No such ID' }]; if (u.role === 'super' || (u.role === 'admin' && me.role !== 'super')) return [403, { error: 'Not allowed' }];
