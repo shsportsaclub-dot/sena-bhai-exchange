@@ -48,7 +48,7 @@ function claimTv() { st.tv = !st.tv; ls.set('tv', st.tv ? '1' : '0'); render(); 
 function nav() {
   $('#sports').innerHTML = [['inplay', '🔴 In-Play'], ['upcoming', '📅 Upcoming'], ['all', '🏏 Cricket'], ['done', '✅ Results']].map(([k, n]) => `<button class="${st.filter === k && st.tab === 'home' ? 'on' : ''}" onclick="S.go('home','${k}')">${n}</button>`).join('');
   const I = { home: '<path d="M3 11l9-8 9 8v10h-6v-6H9v6H3z"/>', bets: '<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/>', board: '<path d="M4 21V10h4v11zm6 0V4h4v17zm6 0v-7h4v7z"/>', rules: '<path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/>', admin: '<path d="M12 12a4 4 0 100-8 4 4 0 000 8zm-8 9c0-4 4-6 8-6s8 2 8 6z"/>' };
-  const tabs = [['home', 'Home'], ['bets', 'My Bets'], ['board', 'Leaders'], ['rules', 'Rules']]; if (ME && /admin|super/.test(ME.role)) tabs.push(['admin', 'Admin']);
+  const tabs = [['home', 'Home'], ['bets', 'My Bets'], ['board', 'Leaders'], ['rules', 'Rules']]; if (ME && /admin|super/.test(ME.role)) tabs.push(['admin', ME.role === 'super' ? 'Super Admin' : 'Admin']);
   $('#tabs').innerHTML = tabs.map(([k, n]) => `<button class="${st.tab === k || (k === 'home' && st.tab === 'match') ? 'on' : ''}" onclick="S.go('${k}')"><svg viewBox="0 0 24 24" fill="currentColor">${I[k]}</svg>${n}</button>`).join('');
 }
 
@@ -123,7 +123,7 @@ function rulesV() { return `<div class="lock"><div>🔒</div><div><b>Free points
 async function admin() { try { ADM = await api('/api/admin/users'); render(); } catch (e) { toast(e.message); } }
 function adminV() {
   if (!ADM) return '<div class="card empty">Loading…</div>'; const s = ADM.settings, live = LIST.filter(m => !m.ended).slice(0, 30);
-  return `<h2>Create ID</h2><div class="form">${NEWCRED ? `<div class="cred">ID: ${esc(NEWCRED.id)}<br>Password: ${esc(NEWCRED.pw)}<br><span class="sub">Send this to your friend. Shown only once.</span></div>` : ''}
+  return `<h2>${ME.role === 'super' ? 'Super Admin Panel' : 'Admin Panel'}</h2><h2>Create ID</h2><div class="form">${NEWCRED ? `<div class="cred">ID: ${esc(NEWCRED.id)}<br>Password: ${esc(NEWCRED.pw)}<br><span class="sub">Send this to your friend. Shown only once.</span></div>` : ''}
    <div class="two"><div><label>Name</label><input id="cn" placeholder="Friend's name"></div><div><label>User ID</label><input id="ci" placeholder="e.g. ravi01" autocapitalize="none"></div></div>
    <div class="two"><div><label>Password (empty = auto)</label><input id="cp" placeholder="auto 6 digits"></div><div><label>Type</label><select id="cr"><option value="user">Player</option>${ME.role === 'super' ? '<option value="admin">Admin</option>' : ''}</select></div></div>
    <div class="sub" style="margin:-2px 0 8px">New ID starts with ${fmt(s.welcome)} points, same as everyone.</div><div class="err" id="cerr"></div><button class="btn" onclick="S.adm.create()">Create ID</button></div>
