@@ -168,7 +168,7 @@ function render() {
   const fr = st.tab === 'match' && st.tv && $('#view .tvbox iframe');
   if (fr) { const t = document.createElement('div'); t.innerHTML = html; const nb = t.querySelector('.tvbox'); if (nb && nb.querySelector('iframe')?.getAttribute('src') === fr.getAttribute('src')) nb.replaceWith(fr.parentNode); $('#view').replaceChildren(...t.childNodes); }
   else $('#view').innerHTML = html;
-  $('#side').innerHTML = side();
+  $('#side').innerHTML = st.tab === 'match' ? side() : '';
 }
 setInterval(() => { if (!ME) return; if (st.tab === 'match') loadMatch(); }, 4000);
 setInterval(() => { if (!ME) return; loadMe(); if (st.tab === 'home') loadList(); }, 15000);
