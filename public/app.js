@@ -131,21 +131,21 @@ function adminV() {
    <div class="two"><div><label>Per match limit</label><input id="sml" value="${s.matchLimit}"></div><div><label>Daily free points</label><input id="sd" value="${s.daily}"></div></div>
    <div class="two"><div><label>Starting points for new IDs</label><input id="sw" value="${s.welcome}"></div><div></div></div><div class="err" id="serr"></div><button class="btn" onclick="S.adm.save()">Save limits</button>
    <div style="margin-top:12px"><label>Special limit for one match</label><div class="two"><select id="mm">${live.map(m => `<option value="${m.id}">${esc(m.teams[0].s)} v ${esc(m.teams[1].s)} · ${esc(m.league).slice(0, 24)}${ADM.matchLimits[m.id] ? ' (' + ADM.matchLimits[m.id] + ')' : ''}</option>`).join('')}</select><input id="ml" placeholder="limit (empty = normal)"></div><button class="btn ghost" onclick="S.adm.mlim()">Set match limit</button></div></div>
-  <h2>Players (${ADM.users.length})</h2><div class="card"><table><tr><th>Player</th><th>Points</th><th></th></tr>${ADM.users.map(u => `<tr><td><b>${esc(u.name)}</b> <span class="sub">${esc(u.id)} · ${u.role}${u.blocked ? ' · BLOCKED' : ''}</span><div class="sub">bets ${u.n} · net ${fmt(u.won - u.lost)}</div></td><td>${fmt(u.pts)}<div class="sub">exp ${fmt(u.exposure)}</div></td><td style="white-space:nowrap">${u.role === 'super' ? '' : `<button class="mini-btn" onclick="S.adm.reset('${u.id}')">New password</button>${ME.role === 'super' && u.role === 'user' && !u.blocked ? ` <button class="mini-btn" onclick="S.adm.grant(this, '${u.id}')">Add Free Points</button>` : ''} <button class="mini-btn ${u.blocked ? '' : 'red'}" onclick="S.adm.block('${u.id}',${!u.blocked})">${u.blocked ? 'Unblock' : 'Block'}</button>`}</td></tr>`).join('')}</table></div>`;
+  <h2>Players (${ADM.users.length})</h2><div class="card"><table><tr><th>Player</th><th>Points</th><th></th></tr>${ADM.users.map(u => `<tr><td><b>${esc(u.name)}</b> <span class="sub">${esc(u.id)} · ${u.role}${u.blocked ? ' · BLOCKED' : ''}</span><div class="sub">bets ${u.n} · net ${fmt(u.won - u.lost)}</div></td><td>${fmt(u.pts)}<div class="sub">exp ${fmt(u.exposure)}</div></td><td style="white-space:nowrap">${u.role === 'super' ? '' : `<button class="mini-btn" onclick="S.adm.reset('${u.id}')">New password</button>${ME.role === 'super' && u.role === 'user' && !u.blocked ? ` <button class="mini-btn" onclick="S.adm.grant(this, '${u.id}')">Add Points</button>` : ''} <button class="mini-btn ${u.blocked ? '' : 'red'}" onclick="S.adm.block('${u.id}',${!u.blocked})">${u.blocked ? 'Unblock' : 'Block'}</button>`}</td></tr>`).join('')}</table></div>`;
 }
 S.adm.create = async () => { try { const j = await api('/api/admin/create', { name: $('#cn').value, id: $('#ci').value, password: $('#cp').value, role: $('#cr').value }); NEWCRED = { id: j.user.id, pw: j.password }; admin(); } catch (e) { $('#cerr').textContent = e.message; } };
 S.adm.save = async () => { try { await api('/api/admin/settings', { minBet: $('#smin').value, maxBet: $('#smax').value, matchLimit: $('#sml').value, daily: $('#sd').value, welcome: $('#sw').value }); toast('Limits saved'); loadMe(); admin(); } catch (e) { $('#serr').textContent = e.message; } };
 S.adm.mlim = async () => { try { await api('/api/admin/settings', { match: $('#mm').value, limit: $('#ml').value }); toast('Match limit saved'); admin(); } catch (e) { $('#serr').textContent = e.message; } };
 S.adm.grant = async (button, id) => {
-  const input = prompt('Add free game points to ' + id + ' (1–100,000):');
+  const input = prompt('Add points to ' + id + ' (1–100,000):');
   if (input == null) return;
   const amount = Number(input);
-  if (!/^\d{1,6}$/.test(input.trim()) || amount < 1 || amount > 100000) return toast('Enter 1–100,000 whole free points');
+  if (!/^\d{1,6}$/.test(input.trim()) || amount < 1 || amount > 100000) return toast('Enter 1–100,000 whole points');
   button.disabled = true;
   try {
     await api('/api/admin/grant-points', { id, amount });
     await admin();
-    toast(fmt(amount) + ' free points added to ' + id);
+    toast(fmt(amount) + ' points added to ' + id);
   } catch (e) { toast(e.message); }
   finally { button.disabled = false; }
 };
