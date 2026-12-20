@@ -5,26 +5,65 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const ls = { get(k) { try { return localStorage.getItem('sb_' + k) } catch { return null } }, set(k, v) { try { v == null ? localStorage.removeItem('sb_' + k) : localStorage.setItem('sb_' + k, v) } catch { } } };
 let TOKEN = ls.get('tok'), ME = null, SET = {}, LIST = [], SOURCE = '', CUR = null, MINE = [], USED = 0, slip = null, lastPx = {}, lastEv = 0;
 const st = { tab: 'home', filter: 'inplay', mid: null, tv: ls.get('tv') === '1' };
-async function api(p, body) {
+async function api(p, body, autoLogout = true) {
+  const requestToken = TOKEN;
   const r = await fetch(p, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', ...(TOKEN ? { authorization: 'Bearer ' + TOKEN } : {}) }, body: body ? JSON.stringify(body) : undefined });
-  const j = await r.json().catch(() => ({ error: 'Network error' })); if (r.status === 401 && TOKEN && !/login/.test(p)) { logout(); } if (!r.ok) throw new Error(j.error || 'Error'); return j;
+  const j = await r.json().catch(() => ({ error: 'Network error' }));
+  if (requestToken && !TOKEN) throw new Error('Session ended');
+  if (r.status === 401 && autoLogout && requestToken && requestToken === TOKEN && p !== '/api/login') logout('Session expired. Please log in again.');
+  if (!r.ok) throw new Error(j.error || 'Error'); return j;
 }
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('on'), 2600); }
 window.S = { go, open, claimTv, slipOpen, slipClose, place, setStake, logout, adm: {} };
 
+/* ---------- idle session ---------- */
+const SESSION_PACE_MS = 5000;
+let idleEnd = 0, idleTimer, touchTimer, lastTouchSent = 0, touching = false, sessionEpoch = 0;
+function setIdleClock(result) {
+  if (!Number.isFinite(result?.expiresAt) || !Number.isFinite(result?.serverNow)) return;
+  const end = Date.now() + Math.max(0, result.expiresAt - result.serverNow);
+  idleEnd = Math.max(idleEnd, end);
+  clearTimeout(idleTimer); idleTimer = setTimeout(checkIdle, Math.max(0, idleEnd - Date.now()));
+}
+function checkIdle() {
+  if (TOKEN && idleEnd && Date.now() >= idleEnd) {
+    logout('Signed out after 1 hour of inactivity.'); return true;
+  }
+  return false;
+}
+async function renewOnActivity() {
+  touchTimer = null;
+  if (!TOKEN || !ME || checkIdle() || document.hidden || touching) return;
+  const epoch = sessionEpoch, old = TOKEN;
+  touching = true; lastTouchSent = Date.now();
+  try {
+    const j = await api('/api/session/activity', {});
+    if (epoch !== sessionEpoch || TOKEN !== old) return;
+    TOKEN = j.token; ls.set('tok', TOKEN); setIdleClock(j);
+  } catch { /* Existing deadline remains in effect when offline. */ }
+  finally { if (epoch === sessionEpoch) touching = false; }
+}
+function recordInteraction(event) {
+  if (!event.isTrusted || document.hidden || !TOKEN || !ME || checkIdle()) return;
+  if (!touchTimer && !touching) touchTimer = setTimeout(renewOnActivity, Math.max(0, lastTouchSent + SESSION_PACE_MS - Date.now()));
+}
+for (const event of ['pointerdown', 'keydown', 'wheel']) document.addEventListener(event, recordInteraction, { passive: true, capture: true });
+document.addEventListener('visibilitychange', checkIdle);
+window.addEventListener('pageshow', checkIdle);
+
 /* ---------- login / first admin ---------- */
-async function boot() {
-  if (TOKEN) { try { const j = await api('/api/me'); ME = j.me; SET = j.settings; return start(); } catch { TOKEN = null; ls.set('tok', null); } }
+async function boot(notice = '') {
+  if (TOKEN) { try { const j = await api('/api/me', undefined, false); ME = j.me; SET = j.settings; setIdleClock(j); return start(); } catch { TOKEN = null; ls.set('tok', null); notice = 'Please log in again.'; } }
   let need = false; try { need = (await api('/api/setup')).needAdmin; } catch { }
   $('#view').innerHTML = `<div class="login"><img src="logo.png" alt=""><h2 style="justify-content:center">${need ? 'Create the main admin' : 'Login'}</h2>
   ${need ? '<input id="nm" placeholder="Your name" autocomplete="name">' : ''}<input id="uid" placeholder="User ID (name or email, no spaces)" autocapitalize="none" autocomplete="username"><input id="pw" type="password" placeholder="Password" autocomplete="${need ? 'new-password' : 'current-password'}">
-  <div class="err" id="err"></div><button class="btn" id="go">${need ? 'Create admin' : 'Login'}</button>
+  <div class="err" id="err" role="status">${esc(notice)}</div><button class="btn" id="go">${need ? 'Create admin' : 'Login'}</button>
   <button type="button" class="btn ghost" id="guest" style="margin-top:8px">Continue as Guest</button>
   <p class="sub" style="margin-top:12px">Free points game for friends. No money.<br>${need ? 'This first account becomes the main admin.' : 'Ask your admin for an ID and password.'}</p></div>`;
   $('#go').onclick = async () => {
     $('#go').disabled = $('#guest').disabled = true;
     try { const j = need ? await api('/api/setup', { id: $('#uid').value, password: $('#pw').value, name: $('#nm').value }) : await api('/api/login', { id: $('#uid').value, password: $('#pw').value });
-      TOKEN = j.token; ls.set('tok', TOKEN); ME = j.me; const m = await api('/api/me'); SET = m.settings; start(); } catch (e) { $('#err').textContent = e.message; $('#go').disabled = $('#guest').disabled = false; }
+      TOKEN = j.token; ls.set('tok', TOKEN); ME = j.me; const m = await api('/api/me'); SET = m.settings; setIdleClock(m); start(); } catch (e) { $('#err').textContent = e.message; $('#go').disabled = $('#guest').disabled = false; }
   };
   $('#guest').onclick = showGuest;
   $('#pw').onkeydown = e => { if (e.key === 'Enter') $('#go').click(); };
@@ -45,7 +84,7 @@ function showGuest() {
     list.innerHTML = matches.length ? matches.map(m => `<div class="mrow" style="text-align:left;padding:10px"><div><b>${esc(m.teams[0].n)} vs ${esc(m.teams[1].n)}</b><div class="sub">${m.demo || j.source === 'demo' ? 'DEMO · ' : ''}${esc(m.status || '')}</div></div></div>`).join('') : 'No matches to preview right now.';
   }).catch(() => { list.textContent = 'Match preview unavailable.'; });
 }
-function logout() { historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; TOKEN = null; ME = null; ls.set('tok', null); $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(); }
+function logout(notice = '') { sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; NEWCRED = null; BETS = []; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; TOKEN = null; ME = null; ls.set('tok', null); $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
 function start() { $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = false; loadList(); render(); }
 
 /* ---------- data ---------- */
@@ -56,7 +95,7 @@ async function loadMatch() {
     if (slip && CUR.susp) { slipClose(); toast('Market suspended, bet not placed'); }
   } catch { }
 }
-async function loadMe() { try { const j = await api('/api/me'); ME = j.me; SET = j.settings; wallet(); } catch { } }
+async function loadMe() { if (checkIdle()) return; try { const j = await api('/api/me'); ME = j.me; SET = j.settings; setIdleClock(j); wallet(); } catch { } }
 function wallet() { if (!ME) return; $('#uname').textContent = ME.name; $('#pts').textContent = fmt(ME.pts); $('#exp').textContent = 'Exp ' + fmt(ME.exposure); }
 function flash(t) { const sb = $('#sb'); if (!sb) return; sb.classList.remove('flash'); void sb.offsetWidth; sb.dataset.ev = t; sb.classList.add('flash'); }
 
@@ -203,7 +242,7 @@ S.adm.grant = async (button, id) => {
 };
 S.adm.reset = async id => { if (!confirm('Make a new password for ' + id + '?')) return; try { const j = await api('/api/admin/reset', { id }); NEWCRED = { id, pw: j.password }; admin(); scrollTo(0, 0); } catch (e) { toast(e.message); } };
 S.adm.block = async (id, b) => { try { await api('/api/admin/block', { id, blocked: b }); admin(); } catch (e) { toast(e.message); } };
-S.adm.pw = async () => { try { const j = await api('/api/password', { old: $('#op').value, password: $('#np').value }); TOKEN = j.token; ls.set('tok', TOKEN); toast('Password changed'); $('#op').value = $('#np').value = ''; } catch (e) { $('#perr').textContent = e.message; } };
+S.adm.pw = async () => { try { const j = await api('/api/password', { old: $('#op').value, password: $('#np').value }); TOKEN = j.token; ls.set('tok', TOKEN); await loadMe(); toast('Password changed'); $('#op').value = $('#np').value = ''; } catch (e) { $('#perr').textContent = e.message; } };
 
 /* ---------- bet slip ---------- */
 function slipOpen(mkKey, ri, kind, lv) {

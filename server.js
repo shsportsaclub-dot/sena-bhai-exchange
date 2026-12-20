@@ -41,13 +41,19 @@ function save() {
 
 /* ---------- accounts ---------- */
 const hashPw = (pw, salt) => crypto.scryptSync(String(pw), salt, 32).toString('hex');
-const sign = id => { const p = Buffer.from(JSON.stringify({ id, t: Date.now() })).toString('base64url'); return p + '.' + crypto.createHmac('sha256', db.secret).update(p).digest('base64url'); };
-function who(req) {
+const SESSION_IDLE_MS = 60 * 60 * 1000;
+const sign = (id, issuedAt = Date.now(), activeAt = Date.now()) => { const p = Buffer.from(JSON.stringify({ id, t: issuedAt, a: activeAt })).toString('base64url'); return p + '.' + crypto.createHmac('sha256', db.secret).update(p).digest('base64url'); };
+function session(req) {
   const tok = (req.headers.authorization || '').replace(/^Bearer /, ''); const [p, s] = tok.split('.'); if (!p || !s) return null;
   const good = crypto.createHmac('sha256', db.secret).update(p).digest('base64url'); if (s.length !== good.length || !crypto.timingSafeEqual(Buffer.from(s), Buffer.from(good))) return null;
   let o; try { o = JSON.parse(Buffer.from(p, 'base64url').toString()); } catch { return null; }
-  const u = db.users[o.id]; if (!u || u.blocked || (u.pwAt && o.t < u.pwAt)) return null; return u;
+  if (!o || !Number.isSafeInteger(o.t) || typeof o.id !== 'string' || !Object.hasOwn(db.users, o.id)) return null;
+  const lastActive = o.a ?? o.t, now = Date.now();
+  if (!Number.isSafeInteger(lastActive) || lastActive < o.t || lastActive > now + 30000 || now >= lastActive + SESSION_IDLE_MS) return null;
+  const u = db.users[o.id]; if (!u || u.blocked || (u.pwAt && o.t < u.pwAt)) return null;
+  return { u, issuedAt: o.t, expiresAt: lastActive + SESSION_IDLE_MS };
 }
+const who = req => session(req)?.u ?? null;
 const today = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);   // India day
 function daily(u) { const d = today(); if (u.day !== d) { if (u.day) u.pts += db.settings.daily; u.day = d; save(); } }
 function newUser(id, pw, role, name) {
@@ -106,7 +112,16 @@ R['POST /api/login'] = (req, b) => {
   if (u.blocked) return [403, { error: 'This ID is blocked. Contact the admin.' }];
   daily(u); return [200, { token: sign(u.id), me: pub(u) }];
 };
-R['GET /api/me'] = (req) => { const u = who(req); if (!u) return [401, { error: 'Login' }]; daily(u); return [200, { me: pub(u), settings: db.settings }]; };
+R['GET /api/me'] = (req) => {
+  const current = session(req); if (!current) return [401, { error: 'Please log in again' }];
+  daily(current.u);
+  return [200, { me: pub(current.u), settings: db.settings, expiresAt: current.expiresAt, serverNow: Date.now() }];
+};
+R['POST /api/session/activity'] = (req) => {
+  const current = session(req); if (!current) return [401, { error: 'Please log in again' }];
+  const now = Date.now();
+  return [200, { token: sign(current.u.id, current.issuedAt, now), expiresAt: now + SESSION_IDLE_MS, serverNow: now }];
+};
 R['POST /api/password'] = (req, b) => {
   const u = who(req); if (!u) return [401, { error: 'Login' }];
   if (hashPw(b.old, u.salt) !== u.hash) return [400, { error: 'Old password is wrong' }];
