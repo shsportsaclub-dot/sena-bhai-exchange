@@ -19,12 +19,31 @@ async function boot() {
   $('#view').innerHTML = `<div class="login"><img src="logo.png" alt=""><h2 style="justify-content:center">${need ? 'Create the main admin' : 'Login'}</h2>
   ${need ? '<input id="nm" placeholder="Your name" autocomplete="name">' : ''}<input id="uid" placeholder="User ID (name or email, no spaces)" autocapitalize="none" autocomplete="username"><input id="pw" type="password" placeholder="Password" autocomplete="${need ? 'new-password' : 'current-password'}">
   <div class="err" id="err"></div><button class="btn" id="go">${need ? 'Create admin' : 'Login'}</button>
+  <button type="button" class="btn ghost" id="guest" style="margin-top:8px">Continue as Guest</button>
   <p class="sub" style="margin-top:12px">Free points game for friends. No money.<br>${need ? 'This first account becomes the main admin.' : 'Ask your admin for an ID and password.'}</p></div>`;
   $('#go').onclick = async () => {
+    $('#go').disabled = $('#guest').disabled = true;
     try { const j = need ? await api('/api/setup', { id: $('#uid').value, password: $('#pw').value, name: $('#nm').value }) : await api('/api/login', { id: $('#uid').value, password: $('#pw').value });
-      TOKEN = j.token; ls.set('tok', TOKEN); ME = j.me; const m = await api('/api/me'); SET = m.settings; start(); } catch (e) { $('#err').textContent = e.message; }
+      TOKEN = j.token; ls.set('tok', TOKEN); ME = j.me; const m = await api('/api/me'); SET = m.settings; start(); } catch (e) { $('#err').textContent = e.message; $('#go').disabled = $('#guest').disabled = false; }
   };
+  $('#guest').onclick = showGuest;
   $('#pw').onkeydown = e => { if (e.key === 'Enter') $('#go').click(); };
+}
+function showGuest() {
+  if (TOKEN || ME) return;
+  $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true;
+  $('#side').innerHTML = '';
+  $('#view').innerHTML = `<div class="login"><img src="logo.png" alt=""><h2 style="justify-content:center">Guest Demo</h2>
+  <div class="card" style="text-align:center;padding:16px"><strong style="font-size:2rem">1,000</strong><br>Demo points</div>
+  <p class="sub">Preview only. These points are not saved, transferable, or connected to a Player ID.</p>
+  <button type="button" class="btn ghost" id="guest-exit">Back to Login</button></div>
+  <h2>Cricket preview</h2><div id="demo-matches" aria-live="polite" class="card empty">Loading matches…</div>`;
+  const list = $('#demo-matches');
+  $('#guest-exit').onclick = boot;
+  api('/api/matches').then(j => {
+    const matches = (Array.isArray(j.matches) ? j.matches : []).filter(m => m.teams?.length === 2).slice(0, 8);
+    list.innerHTML = matches.length ? matches.map(m => `<div class="mrow" style="text-align:left;padding:10px"><div><b>${esc(m.teams[0].n)} vs ${esc(m.teams[1].n)}</b><div class="sub">${m.demo || j.source === 'demo' ? 'DEMO · ' : ''}${esc(m.status || '')}</div></div></div>`).join('') : 'No matches to preview right now.';
+  }).catch(() => { list.textContent = 'Match preview unavailable.'; });
 }
 function logout() { historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; TOKEN = null; ME = null; ls.set('tok', null); $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(); }
 function start() { $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = false; loadList(); render(); }
