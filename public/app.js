@@ -55,6 +55,33 @@ window.addEventListener('pageshow', checkIdle);
 function androidDownloads() {
   return '<details class="form" style="margin-top:14px;text-align:left"><summary>Android APK Downloads</summary><p><b>Scoring Heroes</b> · Android test build 9</p><p><a href="https://github.com/shsportsaclub-dot/mename-shs-backend/releases/download/android-9/ScoringHeroes-test.apk">Download Scoring Heroes test APK</a></p><p class="sub"><a href="https://github.com/shsportsaclub-dot/mename-shs-backend/releases/tag/android-9" target="_blank" rel="noopener noreferrer">View official release and checksum</a>. This is a separate app, not a Sena Bhai APK.</p></details>';
 }
+function ownerSetup(ticket) {
+  $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true;
+  $('#view').innerHTML = `<form class="login" id="owner-setup"><img src="logo.png" alt=""><h2>Set up Super Admin</h2>
+    <p>New login ID: <b>superadmin</b></p>
+    <p>This resets Sena Bhai Exchange’s old accounts, points, history and saved settings. It does not reset Scoring Heroes.</p>
+    <label for="new-owner-password">New password</label><input id="new-owner-password" type="password" autocomplete="new-password" minlength="10" maxlength="128" required placeholder="10+ characters, capital letter, number">
+    <label for="confirm-owner-password">Confirm password</label><input id="confirm-owner-password" type="password" autocomplete="new-password" required>
+    <div id="owner-setup-status" class="err" role="status">Checking private setup link…</div>
+    <button id="owner-submit" class="btn" type="submit" disabled>Reset &amp; Create Super Admin</button>
+    <a href="/">Back to Login</a></form>`;
+  const status = $('#owner-setup-status'), button = $('#owner-submit');
+  api('/api/owner-setup', {ticket, check:true}, false).then(() => {
+    status.textContent = ''; button.disabled = false;
+  }).catch(e => { status.textContent = e.message; });
+  $('#owner-setup').onsubmit = async e => {
+    e.preventDefault();
+    if (button.disabled) return;
+    const password = $('#new-owner-password').value;
+    if (password !== $('#confirm-owner-password').value) { status.textContent = 'Passwords do not match'; return; }
+    button.disabled = true;
+    try {
+      await api('/api/owner-setup', {ticket, password}, false);
+      TOKEN = null; ME = null; ls.set('tok', null);
+      boot('Reset complete. Log in as superadmin with your new password.');
+    } catch (e) { status.textContent = e.message; button.disabled = false; }
+  };
+}
 async function boot(notice = '') {
   if (TOKEN) { try { const j = await api('/api/me', undefined, false); ME = j.me; SET = j.settings; setIdleClock(j); return start(); } catch { TOKEN = null; ls.set('tok', null); notice = 'Please log in again.'; } }
   let need = false; try { need = (await api('/api/setup')).needAdmin; } catch { }
@@ -312,4 +339,8 @@ function render() {
 setInterval(() => { if (!ME) return; if (st.tab === 'match') loadMatch(); }, 4000);
 setInterval(() => { if (!ME) return; loadMe(); if (st.tab === 'home') loadList(); }, 15000);
 setInterval(() => { if (ME && LIST.length === 0) loadList(); }, 3000);
-boot();
+const setupTicket = new URLSearchParams(location.hash.slice(1)).get('owner-setup');
+if (/^[a-f0-9]{64}$/.test(setupTicket || '')) {
+  history.replaceState(null, '', location.pathname + location.search);
+  ownerSetup(setupTicket);
+} else boot();

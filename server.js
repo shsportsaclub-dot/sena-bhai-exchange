@@ -18,9 +18,13 @@ const DIR = path.dirname(fileURLToPath(import.meta.url));
 const PORT = +process.env.PORT || 8090;
 const DATA = process.env.DATA_FILE || path.join(DIR, 'data', 'sb.json');
 const DB_URL = process.env.DATABASE_URL || '';
+const ownerSetupHash = process.env.SENA_OWNER_SETUP_HASH || '';
+const ownerSetupExpiry = Date.parse(process.env.SENA_OWNER_SETUP_EXPIRES || '');
+let ownerResetInFlight = false;
 
 /* ---------- storage: JSON file, or Postgres (Neon) when DATABASE_URL is set ---------- */
-let db = { users: {}, bets: [], settings: { welcome: 1000, daily: 100, maxBet: 500, matchLimit: 2000, minBet: 10 }, matchLimits: {}, secret: '', lines: {} };
+const freshState = () => ({ users: {}, bets: [], settings: { welcome: 1000, daily: 100, maxBet: 500, matchLimit: 2000, minBet: 10 }, matchLimits: {}, secret: '', lines: {} });
+let db = freshState();
 let pg = null;
 async function load() {
   if (DB_URL) {
@@ -33,8 +37,8 @@ async function load() {
 let saveT = null;
 function save() {
   clearTimeout(saveT); saveT = setTimeout(async () => {
-    const s = JSON.stringify(db);
-    if (pg) { try { await pg`insert into sb_kv(k,v) values('db',${s}) on conflict(k) do update set v=excluded.v`; return; } catch (e) { console.log('pg save failed', e.message); } }
+    const s = JSON.stringify(db), generation = db.ownerGeneration || '';
+    if (pg) { try { await pg`insert into sb_kv(k,v) values('db',${s}) on conflict(k) do update set v=excluded.v where coalesce(sb_kv.v::jsonb->>'ownerGeneration','') = ${generation}`; return; } catch (e) { console.log('pg save failed', e.message); } }
     try { fs.mkdirSync(path.dirname(DATA), { recursive: true }); fs.writeFileSync(DATA + '.tmp', s); fs.renameSync(DATA + '.tmp', DATA); } catch (e) { console.log('save failed', e.message); }
   }, 300);
 }
@@ -110,10 +114,38 @@ setInterval(() => { for (const m of matches.values()) if (m.demo) demoStep(m); s
 const R = {};
 R['GET /api/setup'] = () => [200, { needAdmin: !Object.values(db.users).some(u => u.role === 'super') }];
 R['POST /api/setup'] = (req, b) => {
+  if (DB_URL && !pg) return [503, { error: 'Primary storage unavailable' }];
   if (Object.values(db.users).some(u => u.role === 'super')) return [403, { error: 'Admin already exists' }];
   const id = String(b.id || '').trim().toLowerCase(); if (!okId(id)) return [400, { error: 'User ID: 3-40 characters, no spaces (letters, numbers, email is OK)' }];
   if (!validPassword(b.password, 'super')) return [400, { error: passwordRule('super') }];
   const u = newUser(id, b.password, 'super', b.name); save(); return [200, { token: sign(u.id), me: pub(u) }];
+};
+R['POST /api/owner-setup'] = async (req, b) => {
+  if (!/^[a-f0-9]{64}$/.test(ownerSetupHash) || !Number.isFinite(ownerSetupExpiry) || Date.now() >= ownerSetupExpiry || typeof b.ticket !== 'string' || !/^[a-f0-9]{64}$/.test(b.ticket)) return [403, { error: 'Invalid or expired setup link' }];
+  const digest = crypto.createHash('sha256').update(b.ticket).digest();
+  if (!crypto.timingSafeEqual(digest, Buffer.from(ownerSetupHash, 'hex'))) return [403, { error: 'Invalid or expired setup link' }];
+  if (db.ownerGeneration === ownerSetupHash) return [410, { error: 'Setup link already used. Log in instead.' }];
+  if (!pg) return [503, { error: 'Primary storage unavailable; nothing was reset' }];
+  const previous = db.ownerGeneration || '';
+  if (b.check === true) {
+    const ready = await pg`select 1 from sb_kv where k='db' and coalesce(v::jsonb->>'ownerGeneration','') = ${previous}`;
+    return ready.length === 1 ? [200, { ready: true }] : [503, { error: 'Setup storage unavailable' }];
+  }
+  if (ownerResetInFlight) return [409, { error: 'Setup is already in progress' }];
+  if (!validPassword(b.password, 'super')) return [400, { error: passwordRule('super') }];
+  ownerResetInFlight = true;
+  try {
+    const next = freshState();
+    next.secret = crypto.randomBytes(32).toString('hex');
+    next.ownerGeneration = ownerSetupHash;
+    const salt = crypto.randomBytes(12).toString('hex');
+    next.users.superadmin = { id:'superadmin', name:'Super Admin', role:'super', salt, hash:hashPw(b.password,salt), pts:next.settings.welcome, day:today(), won:0, lost:0, n:0, blocked:false, created:Date.now() };
+    const replacement = JSON.stringify(next);
+    const changed = await pg`update sb_kv set v=${replacement} where k='db' and coalesce(v::jsonb->>'ownerGeneration','') = ${previous} returning k`;
+    if (changed.length !== 1) return [409, { error: 'Setup data changed. Refresh and try again.' }];
+    clearTimeout(saveT); db = next;
+    return [200, { ok: true, id: 'superadmin' }];
+  } finally { ownerResetInFlight = false; }
 };
 R['POST /api/login'] = (req, b) => {
   const u = db.users[String(b.id || '').trim().toLowerCase()];
@@ -259,9 +291,11 @@ R['GET /api/admin/bets'] = admin((me, b) => {
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
 const hits = new Map();
 const limited = (k, n, ms) => { const now = Date.now(), a = (hits.get(k) || []).filter(t => now - t < ms); a.push(now); hits.set(k, a); return a.length > n; };
+await load();
 http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x'), key = req.method + ' ' + u.pathname, ip = req.headers['x-forwarded-for']?.split(',')[0] || req.socket.remoteAddress;
   const send = (code, obj) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj)); };
+  if (ownerResetInFlight && u.pathname.startsWith('/api/') && key !== 'POST /api/owner-setup') return send(503, { error: 'Owner setup in progress; retry shortly' });
   if (R[key]) {
     if (/login|setup/.test(key) && req.method === 'POST' && limited('l' + ip, 20, 6e5)) return send(429, { error: 'Too many tries, wait 10 minutes' });
     let body = Object.fromEntries(u.searchParams);
@@ -274,4 +308,4 @@ http.createServer(async (req, res) => {
   if (!f.startsWith(path.join(DIR, 'public'))) { res.writeHead(403); return res.end(); }
   fs.readFile(f, (e, d) => { if (e) { fs.readFile(path.join(DIR, 'public', 'index.html'), (e2, d2) => { res.writeHead(e2 ? 404 : 200, { 'content-type': TYPES['.html'] }); res.end(d2 || 'Not found'); }); return; }
     res.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream', 'cache-control': /\.(png)$/.test(f) ? 'max-age=86400' : 'no-cache' }); res.end(d); });
-}).listen(PORT, async () => { await load(); console.log('Sena Bhai on :' + PORT); loop(); setInterval(loop, 15000); });
+}).listen(PORT, () => { console.log('Sena Bhai on :' + PORT); loop(); setInterval(loop, 15000); });
