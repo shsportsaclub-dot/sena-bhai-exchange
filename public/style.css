@@ -136,3 +136,5 @@ header .logo{height:62px;margin:-4px 0 -2px;filter:drop-shadow(0 2px 4px #0008)}
 @media (min-width:1000px){main{max-width:1280px}.layout{display:grid;grid-template-columns:1fr 340px;gap:12px;align-items:start}#side{display:block;position:sticky;top:80px;background:var(--pn);border:1px solid var(--ln);border-radius:12px;overflow:hidden}.sideh{background:linear-gradient(90deg,#2b1250,#1b1236);padding:9px 12px;font-weight:800}}
 @media (max-width:420px){.mkhd.d,.run.d{grid-template-columns:1fr repeat(2,52px)}.run.d .px.dim,.mkhd.d span:nth-child(2),.mkhd.d span:nth-child(3),.mkhd.d span:nth-child(6),.mkhd.d span:nth-child(7){display:none}}
 [hidden]{display:none!important}
+#side:empty{display:none!important}
+.layout:has(#side:empty){display:block}
