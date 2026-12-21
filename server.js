@@ -228,13 +228,14 @@ R['GET /api/market-odds'] = async (req, q) => {
   if (!who(req)) return [401, {error:'Sign in to view market odds'}];
   return [200, await marketOddsTab.read(() => [...matches.values()], q.refresh==='1')];
 };
-async function cachedQuotes(actor){
+async function cachedQuotes(actor,refresh=false){
   if(!actor||!marketOddsTab.configured)return new Map();
-  const {matches:list}=await marketOddsTab.read(()=>[...matches.values()]);
+  const {matches:list}=await marketOddsTab.read(()=>[...matches.values()],refresh);
   return new Map(list.filter(q=>q.runners).map(q=>[q.id,q]));
 }
 R['GET /api/matches'] = async req => {
-  const quotes=await cachedQuotes(who(req)), actor=who(req);
+  const first=who(req);
+  const quotes=await cachedQuotes(first,first?.role==='user'?'auto':false), actor=who(req);
   const current=[...matches.values()].map(m=>view(m,false,actor?quotes.get(m.id):null,actor));
   const history=recentResults(db.results);
   const archivedTimes=new Map(history.map(m=>[m.id,m.finishedAt]));

@@ -2,7 +2,7 @@ import {marketClosed} from './market-close.mjs';
 import {makeExchangeOdds} from './exchange-odds.mjs';
 
 const URL=key=>'https://api.the-odds-api.com/v4/sports/'+key+'/odds?bookmakers=betfair_ex_uk&markets=h2h&oddsFormat=decimal';
-const MIN=300_000, MAX=12, FRESH=60_000;
+const MIN=300_000, MAX=12, FRESH=60_000, AUTO_INTERVAL=1800_000, AUTO_MAX=6, DAY=86400_000;
 const competitions=[
   [/^big bash league(?:\s|$)/i,'cricket_big_bash'],
   [/^(?:indian premier league|ipl)(?:\s|$)/i,'cricket_ipl'],
@@ -45,18 +45,30 @@ export function createOddsTab({enabled=false,key,now=Date.now,fetchImpl=fetch}={
     }));
     return engines.get(keyName);
   }
-  let count=0,last=-Infinity,day='',pending=null;
+  let count=0,last=-Infinity,day='',pending=null,automaticCount=0,lastAuto=-Infinity;
+  const lastByKey=new Map();
   const date=at=>new Date(at).toISOString().slice(0,10);
   const next=at=>Math.max(0,last+MIN,count>=MAX?Date.parse(date(at)+'T00:00:00Z')+86400_000:0);
-  const resetDay=at=>{if(day!==date(at)){day=date(at);count=0;}};
+  const resetDay=at=>{if(day!==date(at)){day=date(at);count=0;automaticCount=0;}};
   async function read(getMatches,refresh=false){
     let at=now();resetDay(at);
-    if(configured && refresh){
+    const automatic=refresh==='auto';
+    if(configured&&(refresh===true||automatic)){
       if(pending)await pending;
-      else if(at>=next(at)){
-        const slots=[...new Set(liveFixtures(getMatches(),at).filter(m=>open(m,at)).map(cricketOddsKey))].slice(0,MAX-count);
+      else if(at>=next(at)&&(!automatic||(automaticCount<AUTO_MAX&&at-lastAuto>=AUTO_INTERVAL))){
+        let candidates=liveFixtures(getMatches(),at).filter(m=>open(m,at));
+        if(automatic){
+          candidates=candidates.filter(m=>{
+            const time=Date.parse(m.time.endsWith('Z')||/[+-]\d\d:\d\d$/.test(m.time)?m.time:m.time+'Z');
+            return m.started||Number.isFinite(time)&&time>=at&&time-at<=DAY;
+          }).sort((a,b)=>(lastByKey.get(cricketOddsKey(a))??0)-(lastByKey.get(cricketOddsKey(b))??0)||
+              Number(!!b.started)-Number(!!a.started)||a.time.localeCompare(b.time));
+        }
+        const slots=[...new Set(candidates.map(cricketOddsKey))].slice(0,Math.min(MAX-count,automatic?1:MAX));
         if(slots.length){
           last=at;count+=slots.length;
+          if(automatic){lastAuto=at;automaticCount+=slots.length;}
+          for(const k of slots)lastByKey.set(k,at);
           pending=Promise.all(slots.map(k=>engine(k).refresh())).finally(()=>{pending=null;});
           await pending;
         }
