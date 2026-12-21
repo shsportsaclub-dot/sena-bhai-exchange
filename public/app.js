@@ -5,7 +5,7 @@ import { ov, pointPlacementCheck, pointsQuote } from './rates.mjs';
 import { createGuestSlots, GUEST_SYMBOLS, SPIN_POINTS, MATCH_POINTS } from './guest-slots.mjs';
 import { createBlackjack, DEAL_POINTS } from './blackjack-demo.mjs';
 import { nextWebUrl, validWebRevision } from './web-update.mjs';
-import {scoreMetrics} from './compact-score.mjs';
+import {scoreMetrics,selectCompactPrices,formatCompactPrice} from './compact-score.mjs';
 import {pointReceipt, matchPointScenarios, matchOutcomePreview} from './points-receipt.mjs';
 const $ = s => document.querySelector(s), fmt = n => Math.round(n || 0).toLocaleString('en-IN');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -764,6 +764,21 @@ function mcQuoteMarkup(prices,ticker=false){
     '<span class="'+style+'"'+(ticker?' title="'+label+' '+price+'"':'')+'>'+(ticker?'':label+' ')+price+'</span>').join('')+'</span>';
 }
 
+const compactOddsFormat='decimal';
+function compactMarketQuotes(m,now){
+  if(!freshExchange(m))return [];
+  return selectCompactPrices((m.teams??[]).map(t=>{
+    const q=mcQuote(m,t.n,now);
+    return {team:t.n,back:q?.find(x=>x.label==='Back')?.price,lay:q?.find(x=>x.label==='Lay')?.price};
+  }));
+}
+function compactMarketBadge(quote){
+  if(!quote)return '';
+  const shown=formatCompactPrice(quote.price,compactOddsFormat);
+  const binding=compactOddsFormat==='profit'? ` title="${esc(quote.label+' decimal '+formatCompactPrice(quote.price))}"`:'';
+  return `<span class="mc-rates score-single-quote"><span class="${quote.style}"${binding}>${quote.label} ${esc(shown)}</span></span>`;
+}
+
 function mcTeamPair(m,now){
   const teams=(m.teams??[]).slice(0,2).map(t=>{
     const q=mcQuote(m,t.n,now);
@@ -865,12 +880,13 @@ function sbar(m) {
   const s=m.sc?.[m.inn], underway=!!(m.started||s?.b>0);
   const inactive=/\b(?:innings break|rain delay|stumps|lunch|tea break|match suspended)\b/i.test(m.status??'');
   const current=underway&&!isClosed(m)&&!inactive&&[0,1].includes(m.batFirst)&&[0,1].includes(m.inn)?(m.inn===0?m.batFirst:1-m.batFirst):-1;
+  const quotes=compactMarketQuotes(m,Date.now());
   const sides=m.teams.map((team,index)=>{
-    const prices=freshExchange(m)?mcQuote(m,team.n,Date.now()):null;
+    const quote=quotes.find(r=>r.team===team.n);
     const label=team.n;
     return `<div class="compact-side" aria-label="${esc(label)}">${index===current?'<span class="score-batting-dot" role="img" aria-label="Batting now" title="Batting now"></span>':''}
       ${mcLogo(mcKey(label),team,m)}
-      ${mcQuoteMarkup(prices)}${!prices&&!GUEST&&!isClosed(m)?'<small class="score-no-price" aria-label="Odds unavailable">—</small>':''}</div>`;
+      ${compactMarketBadge(quote)}${!quote&&!GUEST&&!isClosed(m)?'<small class="score-no-price" aria-label="Odds unavailable">—</small>':''}</div>`;
   });
   const {crr,projection,chase,comparison}=scoreMetrics(m);
   const scoreText=r=>Number.isSafeInteger(r?.r)&&Number.isSafeInteger(r?.w)?`${r.r}-${r.w}`:'—';
@@ -1436,10 +1452,10 @@ function teamOutcomePanel(rows,managementView,m){
   if(!hasNet&&!managementView)return '';
   if(!hasNet)rows=(m?.teams??[]).slice(0,2).map(t=>({team:t.n}));
   if(rows.length!==2)return '';
-  const now=Date.now();
+  const quotes=managementView?compactMarketQuotes(m,Date.now()):[];
   return `<section class="team-outcomes" aria-label="${managementView?'Admin net if a team wins':'Your net if a team wins'}"><h3>${hasNet?(managementView?'Admin net if a team wins':'Your net if a team wins'):'Team odds'}</h3><div class="team-outcome-grid">${rows.map(row=>`
     <div class="team-outcome"><strong${managementView?' class="review-team-name"':''}>${esc(row.team)}</strong>
-    ${managementView?(mcQuoteMarkup(freshExchange(m)?mcQuote(m,row.team,now):null)||'<small class="sub">Odds unavailable</small>'):''}
+    ${managementView?(compactMarketBadge(quotes.find(r=>r.team===row.team))||'<small class="sub">Odds unavailable</small>'):''}
     ${hasNet?`<small>${managementView?'User points placed':'Your points placed'}: <b class="pos">${fmt(row.placed)}</b></small>
     <b class="${pointTone(row.net)}">${pointSign(row.net)}</b><small>If this team wins</small>`:''}</div>`).join('')}</div>
     ${hasNet?'<p class="sub">Open match placements at saved rates · Fancy / Session not included.</p>':''}</section>`;

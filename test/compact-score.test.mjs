@@ -28,3 +28,16 @@ test('compares only at the exact same legal-ball count in the first innings',()=
  ]);
  assert.deepEqual(complete,{r:1,w:0,b:1});
 });
+
+test('picks the favourite Back and the other team Lay, with unchanged market odds',async()=>{
+ const {selectCompactPrices,formatCompactPrice}=await import('../public/compact-score.mjs');
+ const rows=[{team:'Sydney',back:1.65,lay:1.66},{team:'Melbourne',back:2.50,lay:2.54}];
+ assert.deepEqual(selectCompactPrices(rows),[{team:'Sydney',label:'Back',style:'bk',price:1.65},{team:'Melbourne',label:'Lay',style:'ly',price:2.54}]);
+ assert.deepEqual(selectCompactPrices(rows.slice().reverse()).map(x=>x.label),['Lay','Back']);
+ assert.deepEqual(selectCompactPrices([{...rows[0]},{...rows[1],back:1.65}]),[]);
+ assert.deepEqual(selectCompactPrices([{...rows[0]},{...rows[1],lay:null}]),[]);
+ assert.equal(formatCompactPrice(1.01,'profit'),'0.01');
+ assert.equal(formatCompactPrice(1.99,'profit'),'0.99');
+ assert.equal(formatCompactPrice(2,'profit'),'1.00');
+ assert.equal(formatCompactPrice(2,'decimal'),'2.00');
+});
