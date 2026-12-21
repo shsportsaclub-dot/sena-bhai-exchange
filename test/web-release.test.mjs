@@ -34,6 +34,10 @@ test('login shell installs as a web app and preserves the old signed APK endpoin
   const app=await (await fetch(base+'/app.js')).text();
   assert.doesNotMatch(app,/Download Sena Bhai Android APK/);
   assert.match(app,/Install Sena Bhai/);
+  assert.match(html,/<button[^>]+id="header-install-logo"[^>]+S\.installWebApp/);
+  assert.match(app,/event\.prompt\(\)/);
+  assert.match(app,/installInstructions\(/);
+  assert.doesNotMatch(app,/Some versions show Add to Home screen/);
   assert.match(html,/<link rel="manifest" href="\/manifest.webmanifest\?v=[^"]+"/);
   assert.match(html,/<link rel="apple-touch-icon"[^>]+sena-touch-180\.png/);
   assert.match(html,/<link rel="icon"[^>]+sena-tab-32\.png/);

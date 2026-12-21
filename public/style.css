@@ -534,3 +534,13 @@ html:has(.match-tv-dock .tvbox.is-theater){overflow:hidden}
 .credential-actions a{display:inline-flex;align-items:center;text-decoration:none}
 #credential-copy-text{width:100%;padding:8px;border:1px solid #68bf84;border-radius:7px;background:#153823;color:#fff}
 #credential-feedback:empty{display:none}
+
+.header-install-logo{min-width:0;display:flex;align-items:center;position:relative;flex:0 1 auto}
+.header-install-logo .logo{display:block;object-fit:contain;max-width:100%}
+#hdr .header-install-logo>.logo{max-width:100%}
+.header-install-symbol{position:absolute;right:-4px;bottom:3px;width:18px;height:18px;display:grid;place-items:center;border:1px solid #e8b94a;border-radius:50%;color:#ffe094;background:#1a0d38;font-size:12px;font-weight:800}
+.header-install-logo:disabled{cursor:default}
+.header-install-logo:disabled .header-install-symbol,.header-install-help[hidden]{display:none}
+.header-install-help{position:absolute;top:calc(100% + 4px);left:8px;right:8px;display:flex;align-items:center;gap:8px;max-width:390px;padding:8px 10px;background:var(--pn);border:1px solid var(--ln);border-radius:8px;font-size:13px;box-shadow:0 8px 24px #0007}
+.header-install-help p{flex:1}
+@media(max-width:420px){#hdr .header-install-logo{max-width:calc(100% - 155px)}}
