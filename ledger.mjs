@@ -11,7 +11,7 @@ const order = (a,b) => b.at-a.at || (a.key < b.key ? 1 : a.key > b.key ? -1 : 0)
 export function accountLedger(db,viewer,input={},now=Date.now()) {
   if (!viewer) return [401,{error:'Please log in to open the account ledger'}];
   const permitted = u => u.id===viewer.id || viewer.role==='super' ||
-    (viewer.role==='admin' && u.role==='user');
+    (viewer.role==='admin' && u.role==='user' && u.by===viewer.id);
   const visible = new Map(Object.values(db.users).filter(permitted).map(u=>[u.id,u]));
   const selected=input.id || (viewer.role==='user' ? viewer.id : '');
   if (selected && !visible.has(selected)) return [404,{error:'No such ledger account'}];

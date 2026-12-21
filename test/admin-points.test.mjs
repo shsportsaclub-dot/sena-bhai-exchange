@@ -55,7 +55,8 @@ test('noncash point budgets and account privacy are enforced by the server', asy
     await call('/api/ledger?id=player2',u,null,404);
     assert.equal((await call('/api/ledger',u)).entries[0].amount,1_000_000);
     assert.equal((await call('/api/ledger',u)).entries[0].fromAccount,null);
-    assert.ok((await call('/api/ledger',a)).accounts.some(x=>x.id==='player2'));
+    assert.equal(await call('/api/ledger?id=player2',a,null,404).then(x=>x.error),'No such ledger account');
+    assert.ok(!(await call('/api/ledger',a)).accounts.some(x=>x.id==='player2'));
     assert.ok(!(await call('/api/ledger',a)).accounts.some(x=>x.id==='admin2'));
     await call('/api/admin/grant-points',a,{id:'player2',amount:1},404);
     assert.deepEqual((await call('/api/leaderboard',u)).top,[]);

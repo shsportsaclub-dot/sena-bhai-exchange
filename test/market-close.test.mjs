@@ -19,3 +19,15 @@ test('only listed team result, explicit terminal states or verified chase target
  assert.equal(marketClosed({...fixture,fmt:'test',target:150}),false);
  assert.equal(marketClosed({...fixture,target:150,started:false}),false);
 });
+
+test('verified offline result closes the exact stale feed listing without changing settlement inputs',async()=>{
+ const {fromList}=await import('../feed.mjs');
+ const {marketClosed}=await import('../market-close.mjs');
+ const {settleOutcome}=await import('../public/rates.mjs');
+ const feed={id:'ykmc6e7055356',teams:[{name:'Tamil Nadu'},{name:'Andhra'}],series:'Vijay Hazare Trophy Elite 2026-27',type:'odi',dateTimeGMT:'2026-12-21T03:30:00',started:true,ended:false,status:'Tamil Nadu opt to bat'};
+ const r=fromList(feed);
+ assert.equal(r.marketFinal,'Tamil Nadu won by 119 runs');assert.equal(marketClosed(r),true);
+ assert.equal(r.ended,false);assert.equal(r.winner,undefined);
+ assert.equal(settleOutcome({type:'odds',kind:'back',runner:'Tamil Nadu',stake:100,rate:1.97},r),null);
+ assert.equal(marketClosed(fromList({...feed,dateTimeGMT:'2026-12-22T03:30:00'})),false);
+});
