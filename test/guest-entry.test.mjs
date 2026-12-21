@@ -322,12 +322,13 @@ test('external exchange mode labels verified rates and removes stale rates and a
   const good=vm.runInNewContext(`
     const market={type:'odds',key:'mo',name:'Match Odds',run:[{n:'Nepal',b:[1.91],l:[1.96]}]};
     CUR={id:'fixture-x',teams:[{n:'Nepal'},{n:'Kuwait'}],inn:0,sc:[{b:0}],batFirst:0,
-      oddsSource:'exchange',oddsAvailable:true,oddsExpiresAt:Date.now()+10_000,markets:[market],mo:market};
+      oddsSource:'exchange',oddsAvailable:true,oddsExpiresAt:Date.now()+10_000,markets:[market],mo:market,
+      marketOdds:{updatedAt:Date.now()-100,expiresAt:Date.now()+10_000,runners:[{name:'Nepal',back:1.91,lay:1.96}]}};
     match();
   `,context);
   assert.match(good,/Exchange odds[\s\S]*1\.91[\s\S]*1\.96/);
   assert.doesNotMatch(good,/Demo odds|slipOpen|Place bet/);
-  assert.match(vm.runInNewContext('reviewMatchCard(CUR)',context),/Exchange odds/);
+  assert.match(vm.runInNewContext("GUEST=false; ME={role:'admin'}; reviewMatchCard(CUR)",context),/Nepal[\s\S]*Back 1\.91[\s\S]*Lay 1\.96/);
   const stale=vm.runInNewContext('CUR.oddsExpiresAt=Date.now()-1; match()+reviewMatchCard(CUR)',context);
   assert.match(stale,/Odds unavailable/);
   assert.doesNotMatch(stale,/1\.91|1\.96|Demo odds|slipOpen/);
@@ -402,7 +403,7 @@ test('Odds is a separate read-only signed-in tab; it does not fetch on Home or G
   assert.match(get('#tabs').innerHTML,/S\.go\('odds'\)/);
   assert.equal(calls.some(([p])=>p.includes('market-odds')),false);
   context.S.go('odds');await tick();
-  assert.match(get('#view').innerHTML,/Betfair Exchange[\s\S]*Back[\s\S]*Lay[\s\S]*1\.72[\s\S]*1\.74/);
+  assert.match(get('#view').innerHTML,/Betfair Exchange[\s\S]*Team One[\s\S]*Back 1\.72[\s\S]*Lay 1\.74[\s\S]*Team Two[\s\S]*Back 2\.01/);
   assert.doesNotMatch(get('#view').innerHTML,/onclick="S\.(place|slipOpen|openHomeQuote)|id="stk"/);
   assert.equal(vm.runInNewContext("ODDS.data.matches[0].expiresAt=Date.now()-1; oddsV().includes('1.72')",context),false);
   await context.S.loadOdds(true);
@@ -444,6 +445,20 @@ test('point receipts are private, separate Fancy and distinguish conditional fro
  assert.match(result,/Cash Out preview[\s\S]*If Blue wins[\s\S]*If Red wins/);
  assert.doesNotMatch(result,/Wrong|onclick="S.cashOut/);
  assert.doesNotMatch(vm.runInNewContext("GUEST=true;match()",context),/Your points on this match|6 overs YES/);
+});
+
+test('management dashboard renders exact-team odds with no separate quotation table',()=>{
+ const {context}=openApp('',null,()=>new Promise(()=>{}));
+ const result=vm.runInNewContext(`
+   GUEST=false; ME={role:'admin'}; const now=Date.now();
+   const f={id:'admin-fx',league:'Big Bash',oddsSource:'exchange',oddsAvailable:true,oddsExpiresAt:now+60000,
+     teams:[{n:'Adelaide Strikers'},{n:'Sydney Thunder'}],
+     marketOdds:{updatedAt:now-100,expiresAt:now+60000,runners:[
+       {name:'Sydney Thunder',back:null,lay:2.32},{name:'Other Club',back:9.99,lay:10},{name:'Adelaide Strikers',back:1.76,lay:null}]}};
+   reviewMatchCard(f)
+ `,context);
+ assert.match(result,/Adelaide Strikers[^]*?Back 1\.76[^]*?class="mc-vs"[^]*?Sydney Thunder[^]*?Lay 2\.32/);
+ assert.doesNotMatch(result,/<table|Other Club|9\.99|Lay null|Back null|S\.place/);
 });
 
 test('compact Match Centre uses only fresh exact-team market quotes and disables closed display',()=>{
