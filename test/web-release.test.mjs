@@ -33,7 +33,7 @@ test('login shell publishes a same-origin direct signed APK and coherent release
   assert.match(html,new RegExp('src="app\\.js\\?v='+rev+'"'));
   const app=await (await fetch(base+'/app.js')).text();
   assert.match(app,/href="\/downloads\/SenaBhai-test\.apk"/);
-  assert.match(app,/href="\/match-centre-preview"/);
+  assert.match(app,/class="mc-duel"/);
   assert.doesNotMatch(app,/mename-shs-backend\/releases\/download\/android-9/);
   const version=await fetch(base+'/api/web-version');
   assert.equal(version.status,200);

@@ -7,14 +7,16 @@
 <meta name="sena-web-revision" content="__SENA_WEB_REVISION__">
 <title>Sena Bhai · Free Points Exchange</title>
 <link rel="stylesheet" href="style.css?v=__SENA_WEB_REVISION__">
+<link rel="stylesheet" href="fixture-logos.css?v=__SENA_WEB_REVISION__">
 <link rel="icon" href="mark.png">
 </head>
 <body>
 <header id="hdr">
   <details id="sport-drawer" class="sport-drawer" hidden>
-    <summary aria-label="All Sports"><span aria-hidden="true">☰</span><span>Sports</span></summary>
+    <summary aria-label="All Sports"><span aria-hidden="true">☰</span></summary>
     <section class="sport-panel" aria-labelledby="sport-directory-title">
       <h2 id="sport-directory-title">All Sports</h2>
+      <button id="mc-theme" class="mc-theme" type="button" aria-label="Switch Day or Night mode" onclick="S.toggleMatchTheme()">☀</button>
       <label for="sport-search">Find a sport</label>
       <input type="search" id="sport-search" placeholder="Search sports" autocomplete="off" oninput="S.filterSports(this.value)">
       <div id="sport-directory"></div>

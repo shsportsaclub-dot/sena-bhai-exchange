@@ -5,7 +5,8 @@ const FEED = (process.env.FEED_URL || 'https://scoring-heroes-api.onrender.com')
 export const matches = new Map();   // id -> match state
 export let source = 'loading';
 const oversToBalls = o => { const [a, b] = String(o ?? 0).split('.'); return (+a || 0) * 6 + (+b || 0); };
-const formatBalls = t => /odi|50/i.test(t) ? 300 : /t10/i.test(t) ? 60 : /test/i.test(t) ? 0 : 120;
+export const isTestFormat = fmt=>/\btest\b/i.test(fmt??'');
+const formatBalls = t => /odi|50/i.test(t) ? 300 : /t10/i.test(t) ? 60 : isTestFormat(t) ? 0 : 120;
 const low = s => String(s || '').toLowerCase();
 export function winnerFrom(m) {
   const s = low(m.statusText).trim().replace(/\s+/g,' ');
@@ -17,9 +18,9 @@ export function winnerFrom(m) {
   return i<0 ? null : i;
 }
 async function getJSON(url, ms = 12000) { const r = await fetch(url, { signal: AbortSignal.timeout(ms), headers: { accept: 'application/json' } }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
-function fromList(r) {
+export function fromList(r) {
   const T = (r.teams || []).map(x => ({ n: x.name, s: x.short || String(x.name).slice(0, 3).toUpperCase(), img: x.img || '' }));
-  const N = formatBalls(r.type); if (T.length < 2 || !N) return null;
+  const N = formatBalls(r.type); if (T.length !== 2) return null;
   const old = matches.get(r.id) || {};
   const rows = (r.score || []).filter(x => x && x.r != null);
   let bf = rows.length ? T.findIndex(t => low(rows[0].inning).startsWith(low(t.n))) : 0; if (bf < 0) bf = old.batFirst ?? 0;
@@ -27,6 +28,7 @@ function fromList(r) {
   const fresh = old.detailAt && Date.now() - old.detailAt < 45e3;   // the per-match journal is fresher than the list
   const m = { ...old, id: r.id, live: true, league: r.series || '', venue: r.venue || '', teams: T, balls: N, fmt: r.type, rank: r.drawRank ?? 999,
     time: r.dateTimeGMT || r.date || '', started: !!r.started, ended: !!r.ended || !!old.ended, seenAt: Date.now() };
+  if (isTestFormat(m.fmt) && (!fresh || !old.testInnings?.length)) m.testInnings=rows.slice(0,4).map(x=>({team:String(x.inning??'').replace(/ innings.*$/i,''),r:+x.r,w:+x.w||0,b:oversToBalls(x.o)}));
   recordFinalStatus(m,r.status);
   if (!fresh) { m.sc = sc; m.inn = rows.length > 1 ? 1 : 0; m.batFirst = bf; m.statusText = r.status || old.statusText || ''; }
   if (m.ended && m.winner == null) { m.statusText = r.status || m.statusText; m.winner = winnerFrom(m); if (m.winner === null) delete m.winner; }
@@ -49,6 +51,13 @@ export async function refreshDetail(m) {
     m = matches.get(m.id) || m;
     for(const status of [J.mi?.status, J.status, sc.status]) recordFinalStatus(m,status);
     const cards = sc.scorecard || []; if (!cards.length) { if (J.ended && J.status) { m.statusText = J.status; m.ended = true; m.winner = winnerFrom(m); } return; }
+    if(isTestFormat(m.fmt)){
+      m.testInnings=cards.slice(0,4).filter(c=>c.totals?.r!=null).map(c=>({team:String(c.inning??'').replace(/ innings.*$/i,''),r:+c.totals.r,w:+c.totals.w||0,b:oversToBalls(c.totals.o)}));
+      if(sc.status||J.status)m.statusText=sc.status||J.status;
+      if(J.ended||sc.live?.state==='complete'){m.ended=true;m.winner=winnerFrom(m);}
+      m.detailAt=Date.now();
+      return;
+    }
     const ix = Math.min(1, cards.length - 1), card = cards[cards.length - 1];
     cards.slice(0, 2).forEach((c, i) => { const t = c.totals || {}; if (t.r != null) m.sc[i] = { r: +t.r, w: +t.w || 0, b: oversToBalls(t.o) }; });
     const prevInn = m.inn; m.inn = ix;

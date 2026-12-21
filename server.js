@@ -13,6 +13,7 @@ import { makeExchangeOdds } from './exchange-odds.mjs';
 import { marketClosed, resultKnown } from './market-close.mjs';
 import { createOddsTab } from './odds-tab.mjs';
 import { rememberResult, recentResults } from './result-archive.mjs';
+import { officialTests, missingOfficialTests } from './official-test-results.mjs';
 import { createWebRelease } from './web-release.mjs';
 const iptvSync = createProgrammeSync({
   config:process.env.SENA_IPTV_PROGRAMMES_JSON,
@@ -127,7 +128,8 @@ function view(m, full) {
   const closed=marketClosed(m);
   const o = { id: m.id, demo: !!m.demo, league: m.league, teams: m.teams, fmt: m.fmt, balls: m.balls, started: m.started, ended: m.ended, inn: m.inn, sc: m.sc, batFirst: m.batFirst, status: m.marketFinal || m.statusText, time: m.time, susp: closed || suspended(m), rank: m.rank, marketClosed: closed, resultKnown: resultKnown(m) };
   const verified = !closed && exchangeOdds.enabled ? exchangeOdds.resolve(m, matches.values()) : null;
-  const mk = closed ? [] : exchangeOdds.enabled ? (verified ? [verified.market] : []) : buildMarkets({ ...m, plines: m.plines });
+  const mk = closed || feed.isTestFormat(m.fmt) ? [] : exchangeOdds.enabled ? (verified ? [verified.market] : []) : buildMarkets({ ...m, plines: m.plines });
+  if(feed.isTestFormat(m.fmt))o.testInnings=m.testInnings??[];
   o.oddsSource = exchangeOdds.enabled ? 'exchange' : 'demo';
   o.oddsAvailable = !m.ended && mk.length > 0;
   if (verified) o.oddsExpiresAt = verified.expiresAt;
@@ -226,12 +228,16 @@ R['GET /api/market-odds'] = async (req, q) => {
   if (!who(req)) return [401, {error:'Sign in to view market odds'}];
   return [200, await marketOddsTab.read(() => [...matches.values()], q.refresh==='1')];
 };
-R['GET /api/matches'] = () => {
+R['GET /api/matches'] = async req => {
   const current=[...matches.values()].map(m=>view(m));
+  const verified=who(req) && marketOddsTab.configured ? await marketOddsTab.read(()=>[...matches.values()]) : null;
+  const quoteById=new Map((verified?.matches??[]).filter(m=>m.runners).map(m=>[m.id,m]));
+  for(const m of current)if(!m.marketClosed && quoteById.has(m.id))m.marketOdds=quoteById.get(m.id);
   const history=recentResults(db.results);
   const archivedTimes=new Map(history.map(m=>[m.id,m.finishedAt]));
   const currentIds=new Set(current.map(m=>m.id));
   const rows=current.map(m=>({...m,finishedAt:archivedTimes.get(m.id)})).concat(history.filter(m=>!currentIds.has(m.id)));
+  rows.push(...missingOfficialTests(rows));
   return [200,{source:feed.source,matches:rows.sort((a,b)=>(b.started&&!b.ended)-(a.started&&!a.ended)||a.rank-b.rank)}];
 };
 R['GET /api/iptv-match'] = (_req, b) => {
@@ -242,7 +248,7 @@ R['GET /api/iptv-match'] = (_req, b) => {
 R['GET /api/match'] = async (req, b) => {
   const id=String(b.id||''), m=matches.get(id);
   if(!m){
-    const archived=Object.hasOwn(db.results,id)?db.results[id]:null;
+    const archived=(Object.hasOwn(db.results,id)?db.results[id]:null)??officialTests.find(m=>m.id===id);
     if(!archived)return [404,{error:'Match not found'}];
     const user=who(req);
     return [200,{match:archived,mine:user?db.bets.filter(x=>x.uid===user.id&&x.mid===id):[]}];
@@ -258,6 +264,7 @@ R['POST /api/bet'] = (req, b) => {
   if (exchangeOdds.enabled) return [409, { error:'Exchange odds are read-only; demo points cannot be placed in this mode' }];
   const u = who(req); if (!u) return [401, { error: 'Login' }]; if (u.role !== 'user') return [403,{error:'Player account required'}]; daily(u);
   const m = matches.get(String(b.mid || '')); if (!m) return [404, { error: 'Match not found' }];
+  if (feed.isTestFormat(m.fmt))return [409,{error:'Test matches are score view only'}];
   if (marketClosed(m)) return [409, { error: 'Odds closed' }];
   if (suspended(m)) return [409, { error: 'Market suspended, try again' }];
   const stake=typeof b.stake==='number' ? b.stake : typeof b.stake==='string' && /^\d+$/.test(b.stake.trim()) ? Number(b.stake) : NaN;

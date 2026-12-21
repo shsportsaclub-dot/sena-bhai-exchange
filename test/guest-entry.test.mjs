@@ -346,6 +346,10 @@ test('signed-in Home opens only the tapped Lay selection, without submitting poi
   await new Promise(resolve=>setImmediate(resolve));
   vm.runInNewContext("GUEST=false; ME={role:'user',pts:1000}; TOKEN='test'; render()",context);
   const html=get('#view').innerHTML;
+  assert.match(html,/class="mc-duel"/);
+  assert.match(html,/Market odds unavailable/);
+  assert.match(html,/<summary>Points rates · not market odds<\/summary>/);
+  assert.doesNotMatch(html,/Open new Match Centre layout/);
   assert.match(html,/<button[^>]+aria-label="Lay Beta 2.2"[^>]*>/);
   assert.match(html,/class="home-quote-head"[\s\S]*Back[\s\S]*Lay/);
   assert.match(html,/class="home-quote-runner">Alpha<\/span>[\s\S]*aria-label="Back Alpha 1.8"/);
@@ -438,4 +442,17 @@ test('point receipts are private, separate Fancy and distinguish conditional fro
  assert.match(result,/Cash Out preview[\s\S]*If Blue wins[\s\S]*If Red wins/);
  assert.doesNotMatch(result,/Wrong|onclick="S.cashOut/);
  assert.doesNotMatch(vm.runInNewContext("GUEST=true;match()",context),/Your points on this match|6 overs YES/);
+});
+
+test('compact Match Centre uses only fresh exact-team market quotes and disables closed display',()=>{
+ const {context}=openApp('?demo=1',null,async()=>response({source:'live',matches:[]}));
+ const render=source=>vm.runInNewContext(source,context);
+ const card=render(`GUEST=false;
+ const tFixture={id:'one',league:'Big Bash League',started:true,oddsSource:'demo',teams:[{n:'Alpha'},{n:'Beta'}],sc:[{b:1,r:1,w:0},{b:0,r:0,w:0}],batFirst:0,inn:0,
+ marketOdds:{updatedAt:Date.now()-50,expiresAt:Date.now()+10000,runners:[{name:'Alpha',back:1.25,lay:1.26},{name:'Other',back:9.01,lay:9.02}]}};
+ mcCard(tFixture)`);
+ assert.match(card,/Alpha[\s\S]*Back 1\.25[\s\S]*Lay 1\.26/);
+ assert.doesNotMatch(card,/9\.01|9\.02/);
+ assert.match(render('tFixture.marketOdds.expiresAt=0; mcCard(tFixture)'),/Market odds unavailable/);
+ assert.doesNotMatch(render('tFixture.ended=true; mcCard(tFixture)'),/Market odds unavailable|Back 1\.25/);
 });
