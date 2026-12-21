@@ -152,21 +152,31 @@ async function boot(notice = '') {
   let need = false; try { need = (await api('/api/setup')).needAdmin; } catch { }
   $('#view').innerHTML = `<div class="login"><img src="logo.png" alt=""><h2 style="justify-content:center">${need ? 'Create the main admin' : 'Login'}</h2>
   ${need ? '<input id="nm" placeholder="Your name" autocomplete="name">' : ''}<input id="uid" placeholder="User ID (name or email, no spaces)" autocapitalize="none" autocomplete="username">${passwordInput('pw','placeholder="Password" autocomplete="'+(need?'new-password':'current-password')+'"')}
-  ${need?'':`<label for="sign-in-code-entry">Enter the code shown below</label><div class="screen-code-row"><output id="sign-in-code-display" aria-live="polite"></output><button type="button" class="mini-btn" id="sign-in-code-refresh">New code</button></div>
-  <input id="sign-in-code-entry" inputmode="numeric" maxlength="6" autocomplete="off" aria-describedby="screen-code-note"><p id="screen-code-note" class="sub">On-screen check. Not an SMS code.</p>`}
+  ${need?'':`<label for="sign-in-code-entry">Enter the code shown below</label><div class="screen-code-row"><output id="sign-in-code-display" aria-live="polite" hidden></output><button type="button" class="mini-btn" id="sign-in-code-refresh">Generate PIN</button></div>
+  <input id="sign-in-code-entry" inputmode="numeric" maxlength="6" autocomplete="off" disabled aria-describedby="screen-code-note"><p id="screen-code-note" class="sub">Generate the on-screen PIN first. Not an SMS code.</p>`}
   <div class="err" id="err" role="status">${esc(notice)}</div><button class="btn" id="go">${need ? 'Create admin' : 'Login'}</button>
   <button type="button" class="btn ghost" id="guest" style="margin-top:8px">Continue as Guest</button>
   <p class="sub" style="margin-top:12px">Free points game for friends. No money.<br>${need ? 'This first account becomes the main admin.' : 'Ask your admin for an ID and password.'}</p>${androidDownloads()}</div>`;
-  let screenCode='',expiresAt=0;
-  const refreshScreenCode=()=>{
-    screenCode=loginScreenCode(screenCode);expiresAt=Date.now()+180000;
-    $('#sign-in-code-display').textContent=screenCode;$('#sign-in-code-entry').value='';
+  let screenCode='',expiresAt=0,previousCode='';
+  const clearScreenCode=()=>{
+    screenCode='';expiresAt=0;
+    $('#sign-in-code-display').hidden=true;$('#sign-in-code-display').textContent='';
+    $('#sign-in-code-entry').disabled=true;$('#sign-in-code-entry').value='';
   };
-  if(!need){refreshScreenCode();$('#sign-in-code-refresh').onclick=refreshScreenCode;}
+  const refreshScreenCode=()=>{
+    screenCode=loginScreenCode(previousCode);previousCode=screenCode;expiresAt=Date.now()+180000;
+    $('#sign-in-code-display').hidden=false;$('#sign-in-code-display').textContent=screenCode;
+    $('#sign-in-code-entry').disabled=false;$('#sign-in-code-entry').value='';$('#sign-in-code-entry').focus();
+  };
+  if(!need)$('#sign-in-code-refresh').onclick=refreshScreenCode;
   $('#go').onclick = async () => {
-    if(!need&&(Date.now()>=expiresAt||$('#sign-in-code-entry').value.trim()!==screenCode)){
-      $('#err').textContent='Enter the code currently shown on this screen.';
-      if(Date.now()>=expiresAt)refreshScreenCode();
+    if(!need&&(!screenCode||Date.now()>=expiresAt)){
+      clearScreenCode();
+      $('#err').textContent='Tap Generate PIN to get a code for this login.';
+      $('#sign-in-code-refresh').focus();return;
+    }
+    if(!need&&$('#sign-in-code-entry').value.trim()!==screenCode){
+      $('#err').textContent='Enter the PIN currently shown on this screen.';
       $('#sign-in-code-entry').focus();return;
     }
     $('#go').disabled = $('#guest').disabled = true;
@@ -177,12 +187,12 @@ async function boot(notice = '') {
     } catch (e) {
       TOKEN = null; ME = null; ls.set('tok', null);
       if ($('#err')) $('#err').textContent = e.message;
-      if(!need)refreshScreenCode();
+      if(!need)clearScreenCode();
       $('#go').disabled = $('#guest').disabled = false;
     }
   };
   $('#guest').onclick = () => showGuest();
-  $('#pw').onkeydown = e => { if(e.key==='Enter'){if(need)$('#go').click();else $('#sign-in-code-entry').focus();} };
+  $('#pw').onkeydown = e => { if(e.key==='Enter'){if(need)$('#go').click();else if(screenCode)$('#sign-in-code-entry').focus();else $('#sign-in-code-refresh').focus();} };
   if(!need)$('#sign-in-code-entry').onkeydown=e=>{if(e.key==='Enter')$('#go').click();};
 }
 function showGuest() {
@@ -216,7 +226,8 @@ function start() {
     go('admin');
     document.getElementById('user-accounts')?.scrollIntoView();
   };
-  $('#mc-theme').hidden = $('#wal').hidden = $('#tabs').hidden = false;
+  $('#mc-theme').hidden = $('#wal').hidden = false;
+  $('#tabs').hidden=!!ME.helplineLocked;
   $('#sport-drawer').hidden = $('#sports').hidden = management();
   if (management()) {
     go('admin');
@@ -275,7 +286,12 @@ async function loadMe() {
   try{
     const j=await api('/api/me');
     if(epoch!==sessionEpoch||!ME)return;
+    const previousLock=!!ME.helplineLocked;
     ME=j.me;SET=j.settings;HELPLINE=safeHelpline(j.helplineUrl);setIdleClock(j);wallet();
+    if(ME.role==='admin'&&previousLock!==!!ME.helplineLocked){
+      $('#tabs').hidden=!!ME.helplineLocked;ADM=null;HISTORY={uid:'',bets:[],next:null,loaded:false,busy:false,error:''};
+      go('admin');toast(ME.helplineLocked?'Admin panel paused. Submit a replacement WhatsApp number.':'Admin panel reactivated.');
+    }
     if(ME.role==='user'&&ledger.id===ME.id&&ledger.summary){
       ledger.summary.balance=ME.pts;
       const field=$('#ledger-current-balance');if(field)field.textContent=showPoint(ME.pts)+' pts';
@@ -360,7 +376,7 @@ function wallet() {
   const managed=$('#profile-managed');
   managed.hidden=!adminMode||!ADM;
   managed.textContent=adminMode&&ADM?fmt(ADM.users.filter(x=>x.role==='user').length)+(ME.role==='super'?' users across all accounts':' users you manage'):'';
-  $('#manage-accounts').hidden = !adminMode;
+  $('#manage-accounts').hidden = !adminMode||!!ME.helplineLocked;
 }
 let noticeController=null, noticeItems=[];
 function stopPointNotices(){
@@ -428,7 +444,7 @@ function scoreBannerHTML(m){
 }
 
 /* ---------- navigation ---------- */
-function go(tab, f) { if (tab === 'arcade' || (['admin','review'].includes(tab) && !management()) || (management() && !['admin','review','ledger','board','odds'].includes(tab)) || (GUEST && !['home','bets','ledger','rules'].includes(tab))) return; st.tab = tab; if (tab === 'odds') ODDS = {busy:true,data:null,error:false,retryReady:false}; if(tab==='bets') {if(f==null)BETS_PAGE={};st.betFilter=['open','settled'].includes(f)?f:'all';} else if (tab === 'home') st.filter = f ?? null; if (tab !== 'match') { st.mid = null; CUR = null; } slipClose(); render(); scrollTo(0, 0); if (tab === 'home' || tab === 'review') loadList(); if (GUEST) return; if (tab === 'bets') bets(); if (tab === 'board') board(); if (tab === 'admin') admin(); if (tab === 'ledger') loadLedger(); if (tab === 'odds') loadOdds(); }
+function go(tab, f) { if (ME?.helplineLocked&&tab!=='admin')return; if (tab === 'arcade' || (['admin','review'].includes(tab) && !management()) || (management() && !['admin','review','ledger','board','odds'].includes(tab)) || (GUEST && !['home','bets','ledger','rules'].includes(tab))) return; st.tab = tab; if (tab === 'odds') ODDS = {busy:true,data:null,error:false,retryReady:false}; if(tab==='bets') {if(f==null)BETS_PAGE={};st.betFilter=['open','settled'].includes(f)?f:'all';} else if (tab === 'home') st.filter = f ?? null; if (tab !== 'match') { st.mid = null; CUR = null; } slipClose(); render(); scrollTo(0, 0); if (tab === 'home' || tab === 'review') loadList(); if (GUEST) return; if (tab === 'bets') bets(); if (tab === 'board') board(); if (tab === 'admin') admin(); if (tab === 'ledger') loadLedger(); if (tab === 'odds') loadOdds(); }
 function open(id) { if (management()) return; if(oddsChangeNoticeId!==id)oddsChangeNoticeId=null; USED=0; slipClose(); matchViewEpoch++; st.virtual = false; st.tv = true; st.tab = 'match'; st.mid = id; CUR = null; activeBallBanner = null; render(); scrollTo(0, 0); return loadMatch(); }
 async function openHomeQuote(event, button) {
   event.stopPropagation();
@@ -1353,6 +1369,7 @@ function historyV() {
 }
 async function admin() {
   if (!management()) return;
+  if(ME.helplineLocked){render();return;}
   const epoch = sessionEpoch;
   accountsError = '';
   try {
@@ -1363,6 +1380,7 @@ async function admin() {
     render();
   } catch (e) {
     if (epoch !== sessionEpoch || !management()) return;
+    if(e.status===423&&ME.role==='admin'){void loadMe();return;}
     accountsError = e.message;
     if (st.tab === 'admin') render();
   }
@@ -1379,7 +1397,22 @@ function liveTvAdminV() {
   <div id="tv-message" class="err" role="status"></div>
   <button class="btn" onclick="S.adm.setTv(this)">Save Live TV</button> <button class="btn ghost" onclick="S.adm.setTv(this, true)">Remove link</button></div>`;
 }
+function helplineRecoveryV(){
+  const pending=ME.helplineRequest;
+  return `<h2>Admin panel paused</h2><div class="form" role="status">
+    <p>The Super Admin marked your registered WhatsApp number unavailable. Ask to activate a different number.</p>
+    ${pending?`<p><b>Pending approval:</b> ${esc(pending.mobile)}<br><small>${esc(ledgerTime(pending.at))}</small></p>`:''}
+    <label for="recovery-whatsapp">New WhatsApp number</label><input id="recovery-whatsapp" type="tel" autocomplete="tel" placeholder="10 Indian digits or + country code">
+    <button class="btn" type="button" onclick="S.adm.requestHelpline(this)">Send request to Super Admin</button></div>`;
+}
+function helplineActions(u){
+  if(u.helplineLocked)return `<p class="sub"><b>Panel paused</b>${u.helplineRequest?' · Requested: '+esc(u.helplineRequest.mobile)+' · '+esc(ledgerTime(u.helplineRequest.at)):' · Waiting for a replacement request'}</p>
+    ${u.helplineRequest?`<button type="button" class="mini-btn" data-helpline-review="${esc(u.id)}" onclick="S.adm.helplineStatus(this,this.dataset.helplineReview,'approve')">Enter number &amp; reactivate</button> `:''}`;
+  return `<button type="button" class="mini-btn" data-helpline-admin="${esc(u.id)}" onclick="S.adm.helpline(this,this.dataset.helplineAdmin)">${u.helplineMobile?'Edit WhatsApp Helpline':'Set WhatsApp Helpline'}</button>
+    <button type="button" class="mini-btn red" data-helpline-review="${esc(u.id)}" onclick="S.adm.helplineStatus(this,this.dataset.helplineReview,'suspend')">WhatsApp unavailable</button> `;
+}
 function adminV() {
+  if(ME.helplineLocked)return helplineRecoveryV();
   const owner = ME.role === 'super';
   const heading = `<h2>${owner ? 'Super Admin Panel' : 'Admin Panel'}</h2>`;
   const retry = `<div class="card" role="alert">${esc(accountsError)} <button type="button" class="mini-btn" onclick="S.go('admin')">Retry</button></div>`;
@@ -1391,20 +1424,20 @@ function adminV() {
   const summary = owner ? `<section class="card" aria-label="Exchange totals" style="padding:12px"><b>Exchange totals</b><p>${stats(ADM.placementTotals)}</p><small class="sub">All recorded placements across users</small></section>` : '';
   const actions = u => `${(u.role==='admin'?u.budget:u.pts)>0 ? `<button class="mini-btn" onclick="S.adm.returnPoints(this,'${u.id}',${u.role==='admin'?u.budget:u.pts})" title="Return points"><span aria-hidden="true">−</span> Return Points</button> ` : ''}<button class="mini-btn" onclick="S.adm.reset('${u.id}')">Reset Password</button> <button class="mini-btn ${u.blocked ? '' : 'red'}" onclick="S.adm.block('${u.id}',${!u.blocked})" aria-label="${u.blocked?'Unblock account':'Block account'}" title="${u.blocked?'Unblock account':'Block account'}"><span aria-hidden="true">${u.blocked?'✓':'⊘'}</span></button> <button type="button" class="mini-btn red" data-delete-account="${esc(u.id)}" onclick="S.adm.deleteAccount(this,this.dataset.deleteAccount)" aria-label="Delete Account" title="Delete Account"><span aria-hidden="true">🗑</span></button>`;
   const rows = (list, kind) => list.length ? list.map(u => `<div class="form" data-account-search="${esc(u.name+' '+u.id+' '+(u.mobile||''))}" data-account-mobile="${esc(u.mobile||'')}" style="margin:8px 0"><b>${esc(u.name)}</b> <span class="sub">${esc(u.id)}${u.blocked ? ' · BLOCKED' : ''}</span>${u.mobile?`<p class="sub">Mobile: ${esc(u.mobile)}</p>`:''}${owner&&kind==='admin'?`<p class="sub">WhatsApp Helpline: ${u.helplineMobile?esc(u.helplineMobile):'Not configured'}</p>`:''}<p>${kind === 'admin' ? 'Remaining allocation: ' + fmt(u.budget) + ' · Users: ' + fmt(u.userCount||0) : owner ? stats(u.placementTotals) : 'Balance: ' + fmt(u.pts) + ' · ' + stats(u.placementTotals)}</p>
-    ${u.blocked ? '' : kind === 'admin' ? `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}',true)"><span aria-hidden="true">+</span> Allocate Points</button> ` : `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}')"><span aria-hidden="true">+</span> Add Points</button> `}${kind==='user'&&!owner?`<button type="button" class="mini-btn" data-history-player="${esc(u.id)}" onclick="S.adm.openPlayerHistory(this.dataset.historyPlayer)">View Bet History</button> `:''}<button class="mini-btn" type="button" data-mobile-account="${esc(u.id)}" onclick="S.adm.mobile(this,this.dataset.mobileAccount)">${u.mobile?'Edit mobile':'Add mobile'}</button> ${owner&&kind==='admin'?`<button class="mini-btn" type="button" data-helpline-admin="${esc(u.id)}" onclick="S.adm.helpline(this,this.dataset.helplineAdmin)">${u.helplineMobile?'Edit WhatsApp Helpline':'Set WhatsApp Helpline'}</button> `:''}${actions(u)}</div>`).join('') : '<p class="sub">No accounts yet.</p>';
+    ${u.blocked ? '' : kind === 'admin' ? `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}',true)"><span aria-hidden="true">+</span> Allocate Points</button> ` : `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}')"><span aria-hidden="true">+</span> Add Points</button> `}${kind==='user'&&!owner?`<button type="button" class="mini-btn" data-history-player="${esc(u.id)}" onclick="S.adm.openPlayerHistory(this.dataset.historyPlayer)">View Bet History</button> `:''}<button class="mini-btn" type="button" data-mobile-account="${esc(u.id)}" onclick="S.adm.mobile(this,this.dataset.mobileAccount)">${u.mobile?'Edit mobile':'Add mobile'}</button> ${owner&&kind==='admin'?helplineActions(u):''}${actions(u)}</div>`).join('') : '<p class="sub">No accounts yet.</p>';
   const group=(label,list,adminAccount)=>`<section class="account-group" data-account-group><h3>${esc(label)} · ${fmt(list.length)} users</h3><p class="sub">${stats(totals(list))}</p>${adminAccount?rows([adminAccount],'admin'):''}${rows(list,'user')}</section>`;
   const grouped=owner?[
     ...admins.map(a=>group(a.name+' ('+a.id+')',users.filter(u=>u.managerId===a.id),a)),
     ...(users.some(u=>u.managerId===ME.id)?[group('Created by Super Admin',users.filter(u=>u.managerId===ME.id))]:[]),
     ...(users.some(u=>!u.managerId)?[group('Manager not recorded',users.filter(u=>!u.managerId))]:[])
   ].join(''):rows(users,'user');
-  const listing = `<section class="account-search-panel" aria-label="Find User"><label for="account-search">Find User</label><div><span aria-hidden="true">⌕</span><input type="search" id="account-search" placeholder="Search by name, Login ID or mobile" oninput="S.adm.filter(this.value)"></div></section>
+  const listing = `${owner?'<div class="mc-shortcuts"><button type="button" onclick="S.adm.refreshHelpline()">Refresh Helpline requests</button></div>':''}<section class="account-search-panel" aria-label="Find User"><label for="account-search">Find User</label><div><span aria-hidden="true">⌕</span><input type="search" id="account-search" placeholder="Search by name, Login ID or mobile" oninput="S.adm.filter(this.value)"></div></section>
     <p id="account-no-match" class="sub" hidden>No matching accounts.</p>
     <h2>${owner ? 'Admins and their users' : 'My Users'} (${users.length})</h2>${grouped||'<p class="sub">No accounts yet.</p>'}`;
   return `${heading}${accountsError ? retry : ''}${summary}${owner?listing:''}
     <h2 id="user-accounts">Create Account</h2><div class="form">${NEWCRED ? `<div class="cred">ID: ${esc(NEWCRED.id)}<br>Temporary password: ${esc(NEWCRED.pw)}<br><span class="sub">Share privately with this account holder. They will be prompted to change it.</span> <button class="mini-btn" onclick="S.adm.hideCredential()">Hide</button></div>` : ''}
     <div class="two"><div><label for="cn">Name</label><input id="cn" placeholder="Account name"></div><div><label for="ci">Login ID</label><input id="ci" placeholder="e.g. ravi01" autocapitalize="none"></div></div>
-    <label for="mobile-number">Mobile number (optional)</label><input id="mobile-number" type="tel" placeholder="10 digits or + country code" autocomplete="tel"><label for="cp">Temporary password (optional)</label>${passwordInput('cp','autocomplete="new-password" placeholder="Leave blank for a unique password"')}<div class="sub">User: 6+ characters. Admin: 10+. Both need a capital letter and a number.</div>
+    <label for="mobile-number">Mobile number (optional)</label><input id="mobile-number" type="tel" placeholder="10 digits or + country code" autocomplete="tel">${owner?'<p class="sub">For Admin accounts, use the WhatsApp number their players may contact.</p>':''}<label for="cp">Temporary password (optional)</label>${passwordInput('cp','autocomplete="new-password" placeholder="Leave blank for a unique password"')}<div class="sub">User: 6+ characters. Admin: 10+. Both need a capital letter and a number.</div>
     <div class="err" id="cerr" role="status"></div><button class="btn" onclick="S.adm.create('user')">Create User</button> ${owner ? `<button class="btn ghost" onclick="S.adm.create('admin')">Create Admin</button>` : ''}</div>
     ${owner?'':listing}
     ${historyV()}${owner ? liveTvAdminV() : ''}`;
@@ -1445,6 +1478,32 @@ S.adm.helpline=async(button,id)=>{
   catch(e){toast(e.message);}
   finally{button.disabled=false;}
 };
+S.adm.requestHelpline=async(button)=>{
+  if(ME?.role!=='admin'||!ME.helplineLocked)return;
+  const mobile=$('#recovery-whatsapp').value.trim();
+  if(!mobile)return toast('Enter the new WhatsApp number');
+  button.disabled=true;
+  try{const j=await api('/api/admin/helpline-recovery',{mobile});ME=j.me;render();toast('Replacement sent to Super Admin for approval');}
+  catch(e){toast(e.message);}
+  finally{button.disabled=false;}
+};
+S.adm.helplineStatus=async(button,id,action)=>{
+  if(ME?.role!=='super')return;
+  const manager=ADM?.users.find(u=>u.id===id&&u.role==='admin');if(!manager)return;
+  let mobile='';
+  if(action==='suspend'){
+    if(!confirm('Pause '+manager.name+'’s Admin panel and WhatsApp link? They can still sign in to request a new number.'))return;
+  }else if(action==='approve'&&manager.helplineRequest){
+    const entry=prompt('After checking their new WhatsApp works, enter the requested number to reactivate '+manager.name+': '+manager.helplineRequest.mobile,'');
+    if(entry===null)return;
+    mobile=entry.trim();if(!mobile)return toast('Enter the approved WhatsApp number');
+  }else return;
+  button.disabled=true;
+  try{await api('/api/admin/whatsapp-status',{id,action,mobile});await admin();toast(action==='approve'?'Admin panel reactivated':'Admin panel and Helpline paused');}
+  catch(e){toast(e.message);}
+  finally{button.disabled=false;}
+};
+S.adm.refreshHelpline=()=>{if(ME?.role==='super')void admin();};
 S.adm.history = loadHistory;
 S.adm.openPlayerHistory = uid => {
   if(ME?.role!=='admin'||!ADM?.users.some(u=>u.role==='user'&&u.id===uid))return;
@@ -1685,7 +1744,7 @@ function smatchV(){
 setInterval(()=>{if(document.hidden||(!ME&&!GUEST))return;if(st.tab==='smatch')loadSportMatch();loadSports();},20000);
 function render() {
   if (!ME && !GUEST) return; nav(); wallet();
-  const reminder = ME?.needsPasswordChange && !PW_LATER ? '<div class="form" role="status"><b>You signed in with a temporary password.</b><p class="sub">Choose your own password, or continue and change it later.</p><button class="btn" onclick="S.adm.pwNow()">Change password</button> <button class="btn ghost" onclick="S.adm.pwLater()">Later</button></div>' : '';
+  const reminder = ME?.needsPasswordChange && !ME.helplineLocked && !PW_LATER ? '<div class="form" role="status"><b>You signed in with a temporary password.</b><p class="sub">Choose your own password, or continue and change it later.</p><button class="btn" onclick="S.adm.pwNow()">Change password</button> <button class="btn ghost" onclick="S.adm.pwLater()">Later</button></div>' : '';
   const guestAccount = GUEST && (st.tab === 'bets' || st.tab === 'ledger');
   const html = guestAccount ? '<div class="card empty">Sign in to view your account.<br><button type="button" class="btn ghost" onclick="S.exitGuest()">Sign in</button></div>' : reminder + { home, match, smatch: smatchV, bets: betsV, ledger: ledgerV, board: boardV, rules: rulesV, admin: adminV, review: reviewV, odds: oddsV }[st.tab]();
   const openPoints=[...document.querySelectorAll?.('.mc-points[open]')??[]].map(x=>x.dataset.pointsId);

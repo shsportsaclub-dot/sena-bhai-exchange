@@ -104,9 +104,12 @@ function newUser(id, pw, role, name) {
   const salt = crypto.randomBytes(12).toString('hex');
   return db.users[id] = { id, name: name || id, role, salt, hash: hashPw(pw, salt), pts: 0, day: today(), won: 0, lost: 0, n: 0, blocked: false, created: Date.now() };
 }
-const pub = u => ({ id: u.id, name: u.name, role: u.role, pts: Math.round(u.pts), exposure: Math.round(exposure(u.id)), won: Math.round(u.won), lost: Math.round(u.lost), n: u.n, blocked: u.blocked, created: u.created, needsPasswordChange: !!u.needsPasswordChange,...(u.mobile?{mobile:u.mobile}:{}) });
+const pub = u => ({ id: u.id, name: u.name, role: u.role, pts: Math.round(u.pts), exposure: Math.round(exposure(u.id)), won: Math.round(u.won), lost: Math.round(u.lost), n: u.n, blocked: u.blocked, created: u.created, needsPasswordChange: !!u.needsPasswordChange,...(u.mobile?{mobile:u.mobile}:{}),...(u.role==='admin'?{helplineLocked:!!u.helplineSuspendedAt,...(u.helplineRequest?{helplineRequest:u.helplineRequest}:{})}:{}) });
 const exposure = id => db.bets.filter(b => b.uid === id && !b.st).reduce((a, b) => a + b.risk, 0);
 const isAdmin = u => u && (u.role === 'admin' || u.role === 'super');
+const helplineLocked=u=>u?.role==='admin'&&!!u.helplineSuspendedAt;
+const helplineNumber=u=>u?.helplineDisabled?'':(u?.mobile||u?.helplineMobile||'');
+const helplineLockReply=()=>[423,{error:'Admin panel paused. Request a new WhatsApp number for Super Admin approval.'}];
 const randPw = () => String.fromCharCode(65 + crypto.randomInt(26)) + crypto.randomBytes(6).toString('base64url') + '@' + crypto.randomInt(10);
 const validPassword = (pw, role) => typeof pw === 'string' && pw.length >= (role === 'user' ? 6 : 10) && pw.length <= 128 && /[A-Z]/.test(pw) && /[0-9]/.test(pw) && !/^abcd@?0+$/i.test(pw);
 const passwordRule = role => 'Use at least ' + (role === 'user' ? 6 : 10) + ' characters, a capital letter and a number. Avoid shared passwords.';
@@ -216,8 +219,8 @@ R['POST /api/login'] = (req, b) => {
 function playerHelpline(user){
   if(user.role!=='user')return null;
   const manager=account(user.by);
-  const mobile=manager?.helplineMobile;
-  if(manager?.role!=='admin'||manager.blocked||manager.deletedAt||!/^\+[1-9]\d{7,14}$/.test(mobile||''))return null;
+  const mobile=helplineNumber(manager);
+  if(manager?.role!=='admin'||manager.blocked||manager.deletedAt||helplineLocked(manager)||!/^\+[1-9]\d{7,14}$/.test(mobile||''))return null;
   return 'https://wa.me/'+mobile.slice(1)+'?text='+encodeURIComponent('Hi, I need help with my Sena Bhai account.');
 }
 R['GET /api/me'] = (req) => {
@@ -349,7 +352,7 @@ R['POST /api/bet'] = async (req, b) => {
   if(!await flush())return [503,{error:'Storage unavailable; placement was not confirmed. Refresh before retrying.'}];
   return [200, { bet, me: pub(u), used:matchAmountUsed(db.bets,u.id,m.id) }];
 };
-R['GET /api/ledger'] = (req,b) => accountLedger(db,who(req),b);
+R['GET /api/ledger'] = (req,b) => {const actor=who(req);return helplineLocked(actor)?helplineLockReply():accountLedger(db,actor,b);};
 R['GET /api/point-notices'] = async (req,b,res) => {
   const u=who(req);
   if(!u)return [401,{error:'Please log in'}];
@@ -393,7 +396,7 @@ R['GET /api/mybets'] = (req,b) => {
 };
 R['GET /api/leaderboard'] = () => [200, { top: [] }];
 /* admin */
-const admin = (fn) => (req, b) => { const u = who(req); if (!isAdmin(u)) return [403, { error: 'Admin only' }]; return fn(u, b, req); };
+const admin = (fn) => (req, b) => { const u = who(req); if (!isAdmin(u)) return [403, { error: 'Admin only' }]; if(helplineLocked(u))return helplineLockReply(); return fn(u, b, req); };
 R['POST /api/admin/match-suspension'] = admin(async (me,b)=>{
   const id=typeof b.id==='string'?b.id:'', match=matches.get(id);
   if(!match||match.demo)return [404,{error:'Match not found'}];
@@ -431,7 +434,7 @@ R['GET /api/admin/users'] = admin(me => {
     placementTotals.count++;placementTotals.points+=row.stake;
   }
   return [200,{users:visible.map(u=>({...pub(u),
-    ...(u.role==='admin'?{budget:budget(u),userCount:counts.get(u.id)||0,...(superUser?{helplineMobile:u.helplineMobile||''}:{})}:{}),
+    ...(u.role==='admin'?{budget:budget(u),userCount:counts.get(u.id)||0,...(superUser?{helplineMobile:helplineNumber(u)}:{})}:{}),
     ...(u.role==='user'?{placementTotals:totalsByPlayer.get(u.id)}:{}),
     ...(superUser&&u.role==='user'?{managerId:u.by===me.id||account(u.by)?.role==='admin'?u.by:null}:{})
   })).sort((a,b)=>b.created-a.created),placementTotals,...fundingStatus(me)}];
@@ -481,14 +484,53 @@ R['POST /api/admin/whatsapp-helpline'] = admin(async(me,b)=>{
   if(me.role!=='super')return [403,{error:'Super Admin only'}];
   const manager=account(b.id);
   if(manager?.role!=='admin'||manager.deletedAt)return [404,{error:'Choose an Admin account'}];
+  if(helplineLocked(manager))return [423,{error:'Approve the Admin’s recovery request to reactivate the Helpline'}];
   if(typeof b.mobile!=='string')return [400,{error:'Enter a WhatsApp number or leave it blank to remove it'}];
   const mobile=normalizeMobile(b.mobile);
   if(mobile===null)return [400,{error:'Enter a 10-digit Indian number or use + and the country code'}];
-  const previous=manager.helplineMobile;
-  if(mobile)manager.helplineMobile=mobile;else delete manager.helplineMobile;
+  if(mobile&&Object.values(db.users).some(u=>u.id!==manager.id&&!u.deletedAt&&u.mobile===mobile))return [409,{error:'This mobile number cannot be assigned'}];
+  const previous={...manager};
+  if(mobile){manager.mobile=mobile;manager.helplineMobile=mobile;delete manager.helplineDisabled;}
+  else{delete manager.helplineMobile;manager.helplineDisabled=true;}
   if(await flush())return [200,{helplineMobile:mobile}];
-  if((manager.helplineMobile||'')===mobile){if(previous)manager.helplineMobile=previous;else delete manager.helplineMobile;}
+  if(db.users[manager.id]===manager)db.users[manager.id]=previous;
   return [503,{error:'Storage unavailable; Helpline update not confirmed'}];
+});
+R['POST /api/admin/helpline-recovery'] = async(req,b)=>{
+  const manager=who(req);
+  if(manager?.role!=='admin')return [403,{error:'Admin only'}];
+  if(!helplineLocked(manager))return [409,{error:'No WhatsApp recovery is needed'}];
+  const mobile=normalizeMobile(b.mobile);
+  if(!mobile||mobile===manager.mobile||mobile===manager.helplineMobile)return [400,{error:'Enter a different valid WhatsApp number'}];
+  if(Object.values(db.users).some(u=>u.id!==manager.id&&!u.deletedAt&&u.mobile===mobile))return [409,{error:'This mobile number cannot be assigned'}];
+  if(manager.helplineRequest?.mobile===mobile)return [200,{me:pub(manager)}];
+  const previous=manager.helplineRequest;
+  const request={mobile,at:Date.now()};
+  manager.helplineRequest=request;
+  if(await flush())return [200,{me:pub(manager)}];
+  if(manager.helplineRequest===request){if(previous)manager.helplineRequest=previous;else delete manager.helplineRequest;}
+  return [503,{error:'Storage unavailable; recovery request not confirmed'}];
+};
+R['POST /api/admin/whatsapp-status'] = admin(async(me,b)=>{
+  if(me.role!=='super')return [403,{error:'Super Admin only'}];
+  const manager=account(b.id);
+  if(manager?.role!=='admin'||manager.deletedAt)return [404,{error:'Choose an Admin account'}];
+  if(!['suspend','approve'].includes(b.action))return [400,{error:'Invalid WhatsApp status action'}];
+  if(b.action==='suspend'&&helplineLocked(manager))return [200,{user:pub(manager)}];
+  const previous={...manager};
+  if(b.action==='suspend'){
+    manager.helplineSuspendedAt=Date.now();manager.helplineStatusBy=me.id;
+    delete manager.helplineRequest;
+  }else{
+    const mobile=normalizeMobile(b.mobile);
+    if(!helplineLocked(manager)||!mobile||manager.helplineRequest?.mobile!==mobile)return [409,{error:'Choose the current replacement request before approving'}];
+    if(Object.values(db.users).some(u=>u.id!==manager.id&&!u.deletedAt&&u.mobile===mobile))return [409,{error:'This mobile number cannot be assigned'}];
+    manager.mobile=mobile;manager.helplineMobile=mobile;manager.helplineStatusBy=me.id;
+    manager.helplineReactivatedAt=Date.now();delete manager.helplineRequest;delete manager.helplineDisabled;delete manager.helplineSuspendedAt;
+  }
+  if(await flush())return [200,{user:pub(manager)}];
+  if(db.users[manager.id]===manager)db.users[manager.id]=previous;
+  return [503,{error:'Storage unavailable; status change not confirmed'}];
 });
 R['POST /api/admin/account-mobile'] = admin(async(me,b)=>{
   const u=account(b.id);
