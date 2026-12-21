@@ -170,7 +170,8 @@ export function createWatchGuide({ fetchImpl = fetch, env = {}, log = () => {} }
   async function refreshIptv() {
     const all = [];
     for (const u of playlists) { try { const r = await fetchImpl(u, { headers: UA, signal: AbortSignal.timeout(20000) }); if (r.ok) all.push(...parseM3U(await r.text())); else st.iptvErr = 'HTTP ' + r.status + ' for ' + u; } catch (e) { st.iptvErr = e.message; } }
-    if (all.length) { st.entries = all.length; st.iptv = screen(all, allowHosts); st.iptvAt = Date.now(); }
+    const seen = new Set(), uniq = all.filter(e => !seen.has(e.url) && seen.add(e.url));   // the same stream listed in two playlists counts once
+    if (uniq.length) { st.entries = uniq.length; st.iptv = screen(uniq, allowHosts); st.iptvAt = Date.now(); }
     return st.iptv;
   }
   async function check(url) { const h = st.health.get(url); if (h && Date.now() - h.t < 10 * 60e3) return h.ok; const ok = await healthy(url, fetchImpl); st.health.set(url, { ok, t: Date.now() }); return ok; }
