@@ -199,7 +199,7 @@ header .logo{height:62px;margin:-4px 0 -2px;filter:drop-shadow(0 2px 4px #0008)}
 #sport-directory small{margin-left:auto;color:#c7cdd6;font-size:10px}
 .fixture-tray{margin:10px 0 13px;background:#121726;border:1px solid #354759;border-radius:9px;padding:7px 8px}
 .fixture-label{color:#a8e1d1;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;margin:1px 0 6px}
-.fixture-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,132px),1fr));gap:6px}
+.fixture-grid{display:grid;grid-template-columns:repeat(var(--fixture-columns,6),minmax(0,1fr));gap:6px}
 .fixture-chip{min-width:0;min-height:44px;text-align:left;background:#1e2b41;color:#fff;border:1px solid #506286;border-radius:6px;padding:4px 5px;cursor:pointer}
 .fixture-chip small{color:#b4eacb;font-size:9px;font-weight:800;display:block;letter-spacing:.06em;margin-bottom:2px}
 .fixture-versus{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:3px}
@@ -341,3 +341,17 @@ html[data-match-theme=night]{color-scheme:dark}
   [data-match-theme=day] .mc-status{margin:0}
   [data-match-theme=day] .mc-match .mc-points,[data-match-theme=day] .mc-status+.mc-status{grid-column:2/-1}
 }
+
+.fixture-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
+.fixture-pager{display:flex;align-items:center;gap:5px;color:#daeff8}
+.fixture-pager button{display:grid;place-items:center;width:29px;height:29px;border:1px solid #506b82;border-radius:6px;background:#203a53;color:#fff;font-size:22px;line-height:1}
+.fixture-pager button:disabled{opacity:.38;cursor:default}
+.fixture-range{font-size:10px;white-space:nowrap}
+.fixture-team{display:grid;gap:2px;align-content:start}
+.fixture-team-head{min-width:0;display:flex;align-items:center;gap:3px}
+.fixture-prices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px;min-width:0}
+.fixture-prices span{font-size:9px;font-weight:800;text-align:center;min-width:0;padding:1px 2px;border-radius:3px;overflow:hidden;text-overflow:ellipsis;color:#142b3b}
+[data-match-theme=day] .fixture-pager{color:#254c5b}
+[data-match-theme=day] .fixture-pager button{background:#d9ecf1;border-color:#9cbcc6;color:#143e50}
+@media(min-width:1050px){.fixture-prices span{font-size:11px}}
+@media(max-width:360px){.fixture-team .mc-logo{width:14px;flex-basis:14px}.fixture-team strong{font-size:9px}.fixture-prices span{padding-inline:0;font-size:8px}}

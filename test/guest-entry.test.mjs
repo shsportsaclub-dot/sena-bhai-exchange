@@ -532,3 +532,22 @@ test('Day and Night persist and apply to the entire document and main surfaces',
  assert.match(css,/\[data-match-theme=day\] \.slip/);
  assert.match(css,/\[data-match-theme=day\] \.bar2/);
 });
+
+test('fixture paging offers previous and next and puts only current verified rates below each team',()=>{
+ const {context}=openApp('?demo=1',null,async()=>response({source:'live',matches:[]}));
+ const render=code=>vm.runInNewContext(code,context);
+ const first=render(`GUEST=false; SOURCE='live'; innerWidth=390; const ftime=Date.now();
+ const f1={id:'m1',started:true,time:'2026-12-21T08:00:00Z',teams:[{n:'India',s:'IND'},{n:'Sri Lanka',s:'SL'}],
+ marketOdds:{updatedAt:ftime-100,expiresAt:ftime+4000,runners:[{name:'India',back:1.5,lay:1.53},{name:'Sri Lanka',back:2.44,lay:2.48}]}};
+ LIST=[f1,{...f1,id:'m2',marketOdds:{...f1.marketOdds,expiresAt:ftime-1}},{...f1,id:'m3',marketOdds:null},{...f1,id:'finished',ended:true}];
+ fixtureStrip()`);
+ assert.match(first,/Previous matches/);assert.match(first,/Next matches/);
+ assert.match(first,/\/flags\/in.svg/);assert.match(first,/\/flags\/lk.svg/);
+ assert.match(first,/IND[\s\S]*Back 1\.5[\s\S]*Lay 1\.53/);
+ assert.match(first,/SL[\s\S]*Back 2\.44[\s\S]*Lay 2\.48/);
+ assert.doesNotMatch(first,/data-match-id="m3"|data-match-id="finished"/);
+ assert.equal((first.match(/title="Back 1\.5"/g)||[]).length,1);
+ render('S.pageFixtures(1)');
+ const next=render('fixtureStrip()');
+ assert.match(next,/data-match-id="m3"/);assert.doesNotMatch(next,/data-match-id="m1"|Back 1\.5/);
+});
