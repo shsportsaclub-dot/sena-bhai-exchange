@@ -96,12 +96,19 @@ async function boot(notice = '') {
   $('#go').onclick = async () => {
     $('#go').disabled = $('#guest').disabled = true;
     try { const j = need ? await api('/api/setup', { id: $('#uid').value, password: $('#pw').value, name: $('#nm').value }) : await api('/api/login', { id: $('#uid').value, password: $('#pw').value });
-      TOKEN = j.token; ls.set('tok', TOKEN); ME = j.me; const m = await api('/api/me'); SET = m.settings; setIdleClock(m); start(); } catch (e) { $('#err').textContent = e.message; $('#go').disabled = $('#guest').disabled = false; }
+      TOKEN = j.token;
+      const m = await api('/api/me', undefined, false);
+      ls.set('tok', TOKEN); ME = m.me; SET = m.settings; setIdleClock(m); start();
+    } catch (e) {
+      TOKEN = null; ME = null; ls.set('tok', null);
+      if ($('#err')) $('#err').textContent = e.message;
+      $('#go').disabled = $('#guest').disabled = false;
+    }
   };
-  $('#guest').onclick = showGuest;
+  $('#guest').onclick = () => showGuest();
   $('#pw').onkeydown = e => { if (e.key === 'Enter') $('#go').click(); };
 }
-function showGuest() {
+function showGuest(direct = false) {
   if (TOKEN || ME) return;
   const guest = createGuestSlots();
   let mode = 'slots', last = null, note = 'Match three symbols.';
@@ -119,6 +126,7 @@ function showGuest() {
     $('#guest-slots').onclick = () => select('slots');
     $('#guest-cricket').onclick = () => select('cricket');
     $('#guest-exit').onclick = () => {
+      if (direct === true) { location.assign(location.pathname); return; }
       $('#tabs').hidden = $('#wal').hidden = true;
       $('#tabs').innerHTML = '';
       boot();
@@ -469,4 +477,7 @@ const setupTicket = new URLSearchParams(location.hash.slice(1)).get('owner-setup
 if (/^[a-f0-9]{64}$/.test(setupTicket || '')) {
   history.replaceState(null, '', location.pathname + location.search);
   ownerSetup(setupTicket);
+} else if (new URLSearchParams(location.search).get('demo') === '1') {
+  TOKEN = null; // The guest view never uses or deletes the saved account session.
+  showGuest(true);
 } else boot();
