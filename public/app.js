@@ -1,5 +1,5 @@
 // Sena Bhai · Free Points Exchange (browser). Points only — no money, no buying, no transfers.
-import { ov, demoBalanceCheck, pointsQuote } from './rates.mjs';
+import { ov, pointPlacementCheck, pointsQuote } from './rates.mjs';
 import { createGuestSlots, GUEST_SYMBOLS, SPIN_POINTS, MATCH_POINTS } from './guest-slots.mjs';
 import { createBlackjack, DEAL_POINTS } from './blackjack-demo.mjs';
 import { nextWebUrl, validWebRevision } from './web-update.mjs';
@@ -29,6 +29,8 @@ let reviewFeed = null;
 let oddsRequest = 0, ODDS = {busy:false,data:null,error:false,retryReady:false};
 const st = { tab: 'home', filter: 'inplay', mid: null, tv: true };
 let pendingWrites = 0;
+const ODDS_CHANGED_NOTICE='Odds changed. No bet placed. Select the new odds and place again.';
+let oddsChangeNoticeId=null;
 async function api(p, body, autoLogout = true) {
   const requestToken = TOKEN;
   if(body) pendingWrites++;
@@ -37,7 +39,7 @@ async function api(p, body, autoLogout = true) {
     const j = await r.json().catch(() => ({ error: 'Network error' }));
     if (requestToken && !TOKEN) throw new Error('Session ended');
     if (r.status === 401 && autoLogout && requestToken && requestToken === TOKEN && p !== '/api/login') logout('Session expired. Please log in again.');
-    if (!r.ok) throw Object.assign(new Error(j.error || 'Error'),{status:r.status});
+    if (!r.ok) throw Object.assign(new Error(j.error || 'Error'),{status:r.status,code:j.code});
     return j;
   } finally { if(body) pendingWrites--; }
 }
@@ -205,13 +207,19 @@ async function loadMatch() {
     const j = await api('/api/match?id=' + encodeURIComponent(mid));
     if (st.tab !== 'match' || st.mid !== mid || epoch !== matchViewEpoch || j.match?.id !== mid || request < appliedMatchRequest) return;
     appliedMatchRequest = request;
-    const prev = CUR; CUR = j.match; MINE = j.mine; USED = j.used;
+    const prev = CUR; CUR = j.match; MINE = j.mine; USED = Number.isSafeInteger(j.used)?j.used:0;
     if (st.tab === 'match') { render(); if (CUR.ev && CUR.ev.at !== lastEv && prev) { lastEv = CUR.ev.at; flash(CUR.ev.t); } else if (CUR.ev) lastEv = CUR.ev.at; }
     if (isClosed(CUR)) {
       if (slip) { slipClose(); toast('Odds closed. No points placed.'); }
       const index=LIST.findIndex(m=>m.id===CUR.id);
       if(index>=0) LIST[index]={...LIST[index],ended:CUR.ended,marketClosed:true,resultKnown:CUR.resultKnown,status:CUR.status,mo:null};
     } else if (slip && CUR.susp) { slipClose(); toast('Market suspended, bet not placed'); }
+    else if(slip&&!slip.submitting&&CUR.oddsSource==='exchange'&&slip.type==='odds'){
+      const row=CUR.markets?.find(x=>x.key===slip.mk)?.run?.find(r=>r.n===slip.runner);
+      const price=row?.[slip.kind==='back'?'b':'l']?.[0];
+      if(Number.isFinite(price)&&price!==slip.rate)oddsChanged(mid);
+    }
+    if(slip)calc();
   } catch { }
 }
 async function loadMe() { if (checkIdle()) return; try { const j = await api('/api/me'); ME = j.me; SET = j.settings; setIdleClock(j); wallet(); } catch { } }
@@ -266,7 +274,7 @@ function flash(t) { const sb = $('#sb'); if (!sb) return; sb.classList.remove('f
 
 /* ---------- navigation ---------- */
 function go(tab, f) { if (tab === 'arcade' || (['admin','review'].includes(tab) && !management()) || (management() && !['admin','review','ledger','board','odds'].includes(tab)) || (GUEST && !['home','bets','ledger','rules'].includes(tab))) return; st.tab = tab; if (tab === 'odds') ODDS = {busy:true,data:null,error:false,retryReady:false}; if(tab==='bets') st.betFilter=['open','settled'].includes(f)?f:'all'; else if (f) st.filter = f; if (tab !== 'match') { st.mid = null; CUR = null; } slipClose(); render(); scrollTo(0, 0); if (tab === 'home' || tab === 'review') loadList(); if (GUEST) return; if (tab === 'bets') bets(); if (tab === 'board') board(); if (tab === 'admin') admin(); if (tab === 'ledger') loadLedger(); if (tab === 'odds') loadOdds(); }
-function open(id) { if (management()) return; slipClose(); matchViewEpoch++; st.virtual = false; st.tv = true; st.tab = 'match'; st.mid = id; CUR = null; lastEv = 0; render(); scrollTo(0, 0); return loadMatch(); }
+function open(id) { if (management()) return; if(oddsChangeNoticeId!==id)oddsChangeNoticeId=null; USED=0; slipClose(); matchViewEpoch++; st.virtual = false; st.tv = true; st.tab = 'match'; st.mid = id; CUR = null; lastEv = 0; render(); scrollTo(0, 0); return loadMatch(); }
 async function openHomeQuote(event, button) {
   event.stopPropagation();
   if (GUEST || ME?.role !== 'user' || !TOKEN) return;
@@ -534,6 +542,7 @@ function officialBroadcast(m) {
 function match() {
   const m = CUR; if (!m) return `<button class="back" onclick="S.go('home')">‹ Back</button><div class="card empty">Loading match…</div>`;
   let h = `<button class="back" onclick="S.go('home')">‹ ${esc(m.league)}</button><div class="mtitle">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</div>` + (/\btest\b/i.test(m.fmt)?'<div class="card">'+esc(line(m)||'Innings scores unavailable')+'</div>':sbar(m)) + `<div class="status">${esc(m.status)}</div>`;
+  if(oddsChangeNoticeId===m.id)h+='<p id="odds-change-notice" class="odds-change-notice" role="status">'+ODDS_CHANGED_NOTICE+'</p>';
   if(m.resultSource && /^https:\/\/(?:www\.)?(?:cricket\.com\.au|icc-cricket\.com|bcci\.tv)\//i.test(m.resultSource)) h += `<p><a href="${esc(m.resultSource)}" target="_blank" rel="noopener noreferrer">Official result</a></p>`;
   if(isClosed(m)) return h + '<div class="card empty">' + (isResult(m) ? 'Match finished. Odds closed.' : 'Odds closed. Awaiting the official result.') + '</div>' + (ME?.role==='user' ? matchReceipts(m) : '');
   if (/\btest\b/i.test(m.fmt)) return h + '<div class="card empty">Test Match · Score view only</div>';
@@ -1032,6 +1041,8 @@ function slipOpen(mkKey, ri, kind, lv, previousRate = null) {
   if (mk.type === 'fancy' && !['yes','no'].includes(kind)) return;
   slip = mk.type === 'fancy' ? { mk: r.key, mkName: r.n, type: 'fancy', kind, line: kind === 'no' ? r.no : r.yes, runner: `${r.n} ${kind.toUpperCase()}` } : { mk: mk.key, mkName: mk.name, type: mk.type, kind, rate, runner: r.n };
   slip.mid=m.id;
+  oddsChangeNoticeId=null;
+  const oldNotice=$('#odds-change-notice');if(oldNotice)oldNotice.hidden=true;
   slip.choice = `${m.id}:${mk.key}:${ri}:${kind}:${lv || 0}`;
   paintQuoteChoice();
   const e = $('#slip'), isB = kind === 'back' || kind === 'yes'; e.className = 'slip on ' + (isB ? 'b' : 'l');
@@ -1069,11 +1080,11 @@ function paintDraftOutcomes(){
 function calc() {
   if(!slip || !$('#stk')) return;
   const order={...slip,stake:Number($('#stk').value)}, quote=pointsQuote(order);
-  const check=demoBalanceCheck(order,ME.pts);
+  const check=pointPlacementCheck(order,ME.pts,Number.isSafeInteger(USED)?USED:0);
   slip.review=quote.error?null:quote;
   paintDraftOutcomes();
-  const warning=check.error==='Not enough demo points'
-    ? 'Not enough points to place. Available: '+fmt(ME.pts)+' pts.'
+  const warning=check.code==='BALANCE_LIMIT'
+    ? check.error+' Available: '+fmt(ME.pts)+' pts.'
     : check.error?.replace('demo points','points');
   const condition=slip.type==='fancy' ? 'If this selection wins'
     : 'If '+slip.runner+(slip.kind==='lay'?' loses':' wins');
@@ -1087,6 +1098,7 @@ function calc() {
       +(warning?'<p class="slip-preview-warning">'+esc(warning)+'</p>':'');
   $('#pl').disabled=!!(check.error||slip.submitting);
 }
+function oddsChanged(mid){oddsChangeNoticeId=mid;slipClose();toast(ODDS_CHANGED_NOTICE);render();}
 async function place() {
   if(GUEST||ME?.role!=='user'||!mayPick(CUR))return;
   const b=slip,button=$('#pl');
@@ -1102,6 +1114,7 @@ async function place() {
     if(sameView()&&j.bet?.id&&j.bet.mid===mid){
       appliedMatchRequest=Math.max(appliedMatchRequest,matchRequest+1);
       MINE=[j.bet,...MINE.filter(x=>x.id!==j.bet.id)];
+      if(Number.isSafeInteger(j.used))USED=j.used;
       if(slip===b)slipClose();
       render();
       document.getElementById?.('match-placed-title')?.scrollIntoView?.({block:'center'});
@@ -1111,8 +1124,13 @@ async function place() {
     wallet();
   }catch(e){
     if(epoch!==sessionEpoch)return;
-    toast(e.message);
     b.submitting=false;
+    if(e.code==='ODDS_CHANGED'){
+      if(sameView()&&slip===b){oddsChanged(mid);void loadMatch();}
+      else toast(ODDS_CHANGED_NOTICE);
+      return;
+    }
+    toast(e.message);
     if(sameView()&&slip===b){calc();loadMatch();}
   }
 }
