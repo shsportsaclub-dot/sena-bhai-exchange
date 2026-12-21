@@ -103,10 +103,10 @@ function currentInstallPlatform(){
 }
 function installInstructions(current,requested){
   const chosen=requested==='apple'?(current==='mac'?'mac':'iphone'):(requested||current);
-  if(chosen==='iphone')return 'Safari → Share → Add to Home Screen.';
-  if(chosen==='mac')return 'Safari → File → Add to Dock.';
+  if(chosen==='iphone')return 'Share → Add to Home Screen.';
+  if(chosen==='mac')return 'File → Add to Dock (if available).';
   if(chosen==='android')return 'Browser ⋮ → Install or Add to Home screen.';
-  if(chosen==='windows')return 'Edge or Chrome → Install this site as an app.';
+  if(chosen==='windows')return 'Browser menu → Install this site as an app (if available).';
   return 'From your browser menu, choose Install or Add to Home Screen.';
 }
 function updateInstallLogo(){
