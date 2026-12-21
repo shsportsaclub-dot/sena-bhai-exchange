@@ -23,3 +23,13 @@ export function matchPointScenarios(bets,teams) {
   const outcomes=teams.map(team=>({team,net:open.reduce((sum,b)=>sum+Math.round(profitIf(b,team)),0)}));
   return outcomes.every(x=>Number.isSafeInteger(x.net))?outcomes:[];
 }
+
+export function matchOutcomePreview(bets,teams) {
+  const open=bets.filter(b=>!b?.st&&b?.type!=='fancy');
+  const scenarios=matchPointScenarios(open,teams);
+  const rows=scenarios.map(({team,net})=>({
+    team,placed:open.reduce((total,b)=>total+(b.runner===team?b.stake:0),0),
+    userNet:net,managementNet:-net||0,
+  }));
+  return rows.every(x=>Number.isSafeInteger(x.placed))?rows:[];
+}
