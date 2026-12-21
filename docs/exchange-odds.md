@@ -11,3 +11,16 @@ Configuration on the server:
 Feed shape: The Odds API-compatible array of events with `home_team`, `away_team`, `commence_time`, and `bookmakers` keyed by source. The approved source must supply both `h2h` and genuine `h2h_lay` for both exact runners. Each market must provide a verifiable update timestamp via `last_update`, or the bookmaker snapshot must provide it. Some matches offer only sportsbook Back prices, which are deliberately excluded. Market coverage depends on the provider.
 
 A quote is displayed only for one exact normalized team pair and fixture start, where both timestamps are no more than 60 seconds old and not in the future. Market, runner or fixture ambiguity, suspended/closed state, stale timestamps and provider errors show **Odds unavailable**. No generated rates are substituted. The feed is used to display data in Sena Bhai, not as a public redistribution service. No provider is configured by this release.
+
+## Separate Market Odds tab (BBL)
+This uses the same server-only `SENA_ODDS_API_KEY`. Set `SENA_ODDS_TAB_ENABLED=1`
+only after approval for the account's intended display and quota. Do **not**
+set the old `SENA_ODDS_API_URL` to enable this tab; the old mode still affects
+the existing points workflow. The new tab is signed-in, display-only, with
+no input for placing points. The server requests just `cricket_big_bash`,
+`betfair_ex_uk`, and `h2h` (using the exchange-provided `h2h_lay` pair).
+It never polls the provider in the background or spends a request opening a tab;
+refresh is explicit, with a process-wide 5-minute cooldown and 12 attempts per
+UTC day. The provider's monthly cap remains authoritative, especially across
+restarts. Over-limit, disabled, missing, stale, suspended, closed or uncertain
+rates are never replaced by generated values.

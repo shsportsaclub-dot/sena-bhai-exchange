@@ -346,6 +346,9 @@ test('signed-in Home opens only the tapped Lay selection, without submitting poi
   vm.runInNewContext("GUEST=false; ME={role:'user',pts:1000}; TOKEN='test'; render()",context);
   const html=get('#view').innerHTML;
   assert.match(html,/<button[^>]+aria-label="Lay Beta 2.2"[^>]*>/);
+  assert.match(html,/class="home-quote-head"[\s\S]*Back[\s\S]*Lay/);
+  assert.match(html,/class="home-quote-runner">Alpha<\/span>[\s\S]*aria-label="Back Alpha 1.8"/);
+  assert.doesNotMatch(html,/<div class="card" data-match-id="fixture-a" onclick=/);
   const button=html.match(/<button[^>]+aria-label="Lay Beta 2.2"[^>]*>/)[0];
   const handler=button.match(/onclick="([^"]+)"/)[1];
   let stopped=0;
@@ -365,11 +368,41 @@ test('signed-in Home opens only the tapped Lay selection, without submitting poi
   assert.equal((vm.runInNewContext('match()',context).match(/aria-pressed="true"/g) ?? []).length,1);
   vm.runInNewContext("toast = t => { lastPx.note=t; }",context);
   await context.S.openHomeQuote(context.tap,{dataset:{matchId:'fixture-a',runner:'Beta',side:'lay',quote:'2.3'}});
-  assert.equal(get('#slip').className,'slip');
-  assert.equal(vm.runInNewContext('lastPx.note',context),'Rate changed. Select the current rate.');
+  assert.match(get('#slip').className,/slip on l/);
+  assert.match(get('#slip').innerHTML,/LAY<\/span> Beta/);
+  assert.match(get('#slip').innerHTML,/Rate changed from 2.3 to 2.2/);
+  assert.match(get('#slip').innerHTML,/Review updated rate/);
   assert.equal(requests.some(([,m])=>m==='POST'),false);
   for(const state of ["GUEST=true", "GUEST=false; ME={role:'admin'}",
       "ME={role:'user'}; LIST[0].susp=true", "LIST[0].susp=false; LIST[0].oddsSource='exchange'"]){
     assert.doesNotMatch(vm.runInNewContext(state+'; home()',context),/openHomeQuote/);
   }
+});
+
+test('Odds is a separate read-only signed-in tab; it does not fetch on Home or Guest', async ()=>{
+  const calls=[];
+  const now=Date.now(), row={id:'fx',teams:['Team One','Team Two'],startTime:new Date(now).toISOString(),
+    updatedAt:now-1000,expiresAt:now+59_000,runners:[{name:'Team One',back:1.72,lay:1.74},{name:'Team Two',back:2.01,lay:2.04}]};
+  const {context,get}=openApp('','test-token',async (path,opts)=>{
+    calls.push([path,opts.method]);
+    if(path==='/api/me') return response({me:{id:'player',role:'user',pts:1000}});
+    if(path==='/api/market-odds') return response({configured:true,matches:[row],retryAt:null});
+    if(path==='/api/market-odds?refresh=1') return response({configured:true,matches:[],retryAt:now+300_000});
+    return response({source:'live',matches:[]});
+  });
+  const tick=()=>new Promise(r=>setImmediate(r));
+  await tick();
+  assert.match(get('#tabs').innerHTML,/S\.go\('odds'\)/);
+  assert.equal(calls.some(([p])=>p.includes('market-odds')),false);
+  context.S.go('odds');await tick();
+  assert.match(get('#view').innerHTML,/Betfair Exchange[\s\S]*Back[\s\S]*Lay[\s\S]*1\.72[\s\S]*1\.74/);
+  assert.doesNotMatch(get('#view').innerHTML,/onclick="S\.(place|slipOpen|openHomeQuote)|id="stk"/);
+  assert.equal(vm.runInNewContext("ODDS.data.matches[0].expiresAt=Date.now()-1; oddsV().includes('1.72')",context),false);
+  await context.S.loadOdds(true);
+  assert.ok(calls.some(([p,m])=>p==='/api/market-odds?refresh=1'&&m==='GET'));
+  assert.equal(calls.some(([,m])=>m==='POST'),false);
+  const guest=openApp('?demo=1',null,async()=>response({source:'live',matches:[]}));
+  await tick();guest.context.S.go('odds');
+  assert.doesNotMatch(guest.get('#tabs').innerHTML,/S\.go\('odds'\)/);
+  assert.equal(vm.runInNewContext('st.tab',guest.context),'home');
 });

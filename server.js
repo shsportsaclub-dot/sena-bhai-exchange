@@ -10,6 +10,7 @@ import * as feed from './feed.mjs';
 import { accountLedger } from './ledger.mjs';
 import { createProgrammeSync } from './iptv-sync.mjs';
 import { makeExchangeOdds } from './exchange-odds.mjs';
+import { createOddsTab } from './odds-tab.mjs';
 const iptvSync = createProgrammeSync({
   config:process.env.SENA_IPTV_PROGRAMMES_JSON,
   guideUrl:process.env.SENA_IPTV_GUIDE_URL
@@ -21,6 +22,10 @@ const exchangeOdds = makeExchangeOdds({
   exchangeKey:process.env.SENA_ODDS_EXCHANGE_KEY,pollMs:process.env.SENA_ODDS_POLL_MS
 });
 exchangeOdds.start();
+const marketOddsTab = createOddsTab({
+  enabled:process.env.SENA_ODDS_TAB_ENABLED==='1',
+  key:process.env.SENA_ODDS_API_KEY
+});
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const PORT = +process.env.PORT || 8090;
@@ -207,6 +212,10 @@ R['POST /api/password'] = (req, b) => {
   if (!validPassword(b.password, u.role)) return [400, { error: passwordRule(u.role) }];
   if (b.old === b.password) return [400, { error: 'Choose a password different from your current one' }];
   replacePassword(u, b.password, false); save(); return [200, { token: sign(u.id) }];
+};
+R['GET /api/market-odds'] = async (req, q) => {
+  if (!who(req)) return [401, {error:'Sign in to view market odds'}];
+  return [200, await marketOddsTab.read(() => [...matches.values()], q.refresh==='1')];
 };
 R['GET /api/matches'] = (req) => [200, { source: feed.source, matches: [...matches.values()].map(m => view(m)).sort((a, b) => (b.started && !b.ended) - (a.started && !a.ended) || a.rank - b.rank) }];
 R['GET /api/iptv-match'] = (_req, b) => {
@@ -406,7 +415,7 @@ http.createServer(async (req, res) => {
     try { const [c, o] = await R[key](req, body); return send(c, o); } catch (e) { console.error(e); return send(500, { error: 'Server error' }); }
   }
   if (u.pathname.startsWith('/api/')) return send(404, { error: 'Not found' });
-  if (u.pathname === '/health') return send(200, { ok: true, source: feed.source, matches: matches.size });
+  if (u.pathname === '/health') return send(200, { ok: true, source: feed.source, matches: matches.size, marketOddsEnabled: marketOddsTab.configured });
   let f = path.normalize(path.join(DIR, 'public', u.pathname === '/' ? 'index.html' : u.pathname));
   if (!f.startsWith(path.join(DIR, 'public'))) { res.writeHead(403); return res.end(); }
   fs.readFile(f, (e, d) => { if (e) { fs.readFile(path.join(DIR, 'public', 'index.html'), (e2, d2) => { res.writeHead(e2 ? 404 : 200, { 'content-type': TYPES['.html'] }); res.end(d2 || 'Not found'); }); return; }
