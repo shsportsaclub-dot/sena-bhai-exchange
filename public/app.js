@@ -295,19 +295,41 @@ async function openHomeQuote(event, button) {
   slipOpen(market.key, ri, side, 0, Number.isFinite(previous) && previous !== price ? previous : null);
 }
 function claimTv() { st.tv = !st.tv; render(); }
+const SPORT_MARKS = {
+  all:'<path d="m5 19 2 2 10-10-2-2L5 19zm10-10 4-5 2 2-4 5"/><circle cx="6" cy="6" r="2.5"/>',
+  football:'<circle cx="12" cy="12" r="9"/><path d="m12 8 4 3-2 5h-4l-2-5 4-3zm0 0V3m4 8 4-2m-6 7 3 4m-7-4-3 4m1-9L4 9"/>',
+  tennis:'<circle cx="12" cy="12" r="9"/><path d="M5 6c6 1 10 5 11 12M8 4c1 7 5 11 12 13"/>',
+  'table-tennis':'<path d="M7 14a6 6 0 1 1 7 3l-4 4-3-3 3-3zM6 9l8 7"/><circle cx="19" cy="18" r="2"/>',
+  badminton:'<path d="m6 15 4 4a3 3 0 0 1-4 3l-4-4 4-3zm0 0L11 3l9 8-10 8m-3-3 7-10m-5 12 8-9"/>',
+  basketball:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3v18M6 5q8 7 0 14M18 5q-8 7 0 14"/>',
+  volleyball:'<circle cx="12" cy="12" r="9"/><path d="m12 12 6-7M12 12l2 9M12 12 3 9m10-4q-4 4-6 5m7 8q3-4 7-6m-13 7q1-4-2-7"/>',
+  hockey:'<path d="m15 3-5 13q-1 4-6 4H3v-3h3l6-15m4 17h5"/><circle cx="18.5" cy="18" r="1.5"/>',
+  kabaddi:'<circle cx="7" cy="5" r="2"/><circle cx="17" cy="5" r="2"/><path d="m3 20 3-7 2-4 4 4 4-4 2 4 3 7m-13-8 1 8m7-8-1 8"/>',
+  baseball:'<circle cx="12" cy="12" r="9"/><path d="M5 7q8 3 6 13m8-3q-8-3-6-13M7 11l2-1m5 4 2-1m-6 4 2-1m1-8 2-1"/>',
+  rugby:'<ellipse cx="12" cy="12" rx="10" ry="6" transform="rotate(-38 12 12)"/><path d="m8 15 8-6m-6 4-1-2m4 0-1-2m4 0-1-2"/>',
+  golf:'<path d="M12 17V3l7 3-7 3M4 19q8-4 16 0M7 21h10"/><circle cx="17" cy="15" r="1"/>',
+  esports:'<path d="M7 7h10q2 0 3 3l2 6q0 3-3 2l-4-3H9l-4 3q-3 1-3-2l2-6q1-3 3-3zm-2 5h6m-3-3v6"/><circle cx="16" cy="11" r=".8"/><circle cx="18" cy="13" r=".8"/>',
+  casino:'<rect x="3" y="4" width="18" height="16" rx="4"/><circle cx="8" cy="9" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="16" cy="15" r="1"/>'
+};
 const SPORT_DIRECTORY = [
-  ['all','Cricket','🏏'], ['football','Football / Soccer','⚽'], ['tennis','Tennis','🎾'],
-  ['table-tennis','Table Tennis','🏓'], ['badminton','Badminton','🏸'], ['basketball','Basketball','🏀'],
-  ['volleyball','Volleyball','🏐'], ['hockey','Hockey','🏑'], ['kabaddi','Kabaddi','◈']
+  ['all','Cricket'], ['football','Football / Soccer'], ['tennis','Tennis'], ['table-tennis','Table Tennis'],
+  ['badminton','Badminton'], ['basketball','Basketball'], ['volleyball','Volleyball'], ['hockey','Hockey'],
+  ['kabaddi','Kabaddi'], ['baseball','Baseball'], ['rugby','Rugby'], ['golf','Golf'], ['esports','Esports'],
+  ['casino','Casino']
 ];
+function sportMark(id){
+  return '<svg class="sport-mark" data-sport-icon="'+esc(id)+'" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">'+(SPORT_MARKS[id]??SPORT_MARKS.all)+'</svg>';
+}
 function filterSports(value) {
   const query = String(value).trim().toLowerCase();
   const matches = SPORT_DIRECTORY.filter(([, name]) => name.toLowerCase().includes(query));
-  $('#sport-directory').innerHTML = matches.map(([id,name,icon]) => `<button type="button" onclick="S.sport('${id}')"><span aria-hidden="true">${icon}</span> ${name}${id === 'all' ? '' : '<small>Not connected</small>'}</button>`).join('');
+  $('#sport-directory').innerHTML = matches.map(([id,name]) => id==='casino'
+    ? '<button type="button" disabled data-category="casino">'+sportMark(id)+'<span>'+name+'</span><small>Preview only</small></button>'
+    : `<button type="button" onclick="S.sport('${id}')">${sportMark(id)}<span>${name}</span>${id === 'all' ? '' : '<small>Not connected</small>'}</button>`).join('');
   $('#sport-no-results').hidden = matches.length !== 0;
 }
 function sport(id) {
-  if (!SPORT_DIRECTORY.some(([key]) => key === id)) return;
+  if (id==='casino' || !SPORT_DIRECTORY.some(([key]) => key === id)) return;
   $('#sport-drawer').open = false;
   go('home',id);
 }
@@ -417,7 +439,13 @@ function mcLogo(key,team){
   const flag=team?FIXTURE_FLAGS[key.replace(/-(?:men|women|w)$/,'')]:null;
   if(flag)return '<span class="mc-logo mc-national" aria-hidden="true"><img src="/flags/'+flag+'.svg" alt="" loading="lazy"></span>';
   const img=String(team?.img||'');
-  const fallback=/^https:\/\/[\w.-]+(?:\/|$)/i.test(img)?'<img src="'+esc(img)+'" alt="" loading="lazy" referrerpolicy="no-referrer">':'';
+  const approved=/^(?:sydney-sixers|melbourne-stars|brisbane-heat|melbourne-renegades|adelaide-strikers|sydney-thunder|tamil-nadu|andhra|karnataka|kerala|odisha|uttar-pradesh)$/.test(key);
+  const safe=/^https:\/\/[\w.-]+(?:\/|$)/i.test(img)&&!/\/badge-[^/?]+\.svg(?:[?#]|$)/i.test(img);
+  if(team&&!approved&&!safe){
+    const code=String(team.s||String(team.n||'').split(/\s+/).slice(0,3).map(w=>w[0]).join('')).replace(/[^a-z0-9]/gi,'').slice(0,4).toUpperCase();
+    return '<span class="mc-logo mc-placeholder" title="Temporary team badge" aria-hidden="true">'+esc(code||'—')+'</span>';
+  }
+  const fallback=safe?'<img src="'+esc(img)+'" alt="" loading="lazy" referrerpolicy="no-referrer">':'';
   return '<span class="mc-logo" data-mark="'+esc(key)+'" aria-hidden="true">'+fallback+'</span>';
 }
 const freshExchange = m => m?.oddsAvailable === true && Number.isFinite(m.oddsExpiresAt) && m.oddsExpiresAt > Date.now();

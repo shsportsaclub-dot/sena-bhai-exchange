@@ -636,3 +636,25 @@ test('Home defaults to Upcoming without open live fixtures, but preserves explic
   vm.runInNewContext("S.go('home')",context);
   assert.match(get('#view').innerHTML,/class="mc-match" data-match-id="live-match"/);
 });
+
+test('sports directory provides distinct pictograms, preserves unavailable feeds, and shows a non-playing Casino tile',()=>{
+ const {get,context}=openApp('?demo=1',null,()=>new Promise(()=>{}));
+ const dir=get('#sport-directory').innerHTML;
+ const marks=[...dir.matchAll(/data-sport-icon="([^"]+)"/g)].map(x=>x[1]);
+ assert.ok(marks.includes('all')&&marks.includes('football')&&marks.includes('baseball')&&marks.includes('rugby')&&marks.includes('casino'));
+ assert.equal(new Set(marks).size,marks.length);
+ assert.match(dir,/onclick="S.sport\('football'\)"[^]*?Not connected/);
+ assert.match(dir,/<button[^>]*disabled[^>]*data-category="casino"[^]*?Preview only/);
+ vm.runInNewContext("S.sport('casino')",context);
+ assert.equal(vm.runInNewContext("st.tab",context),'home');
+});
+
+test('unverified Silver placeholder is local and distinct from real flags and approved crests',()=>{
+ const {context}=openApp('?demo=1',null,()=>new Promise(()=>{}));
+ const placeholder=vm.runInNewContext("mcLogo('sialkot-bisons',{n:'Sialkot Bisons',s:'SIB',img:'https://score.yorker99.com/assets/badge-SIB-abc-123.svg'})",context);
+ assert.match(placeholder,/title="Temporary team badge"/);
+ assert.match(placeholder,/>SIB</);
+ assert.doesNotMatch(placeholder,/https:/);
+ assert.match(vm.runInNewContext("mcLogo('india',{n:'India',s:'IND'})",context),/\/flags\/in\.svg/);
+ assert.doesNotMatch(vm.runInNewContext("mcLogo('sydney-sixers',{n:'Sydney Sixers',s:'SIX'})",context),/Temporary team badge/);
+});
