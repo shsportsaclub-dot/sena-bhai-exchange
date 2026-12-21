@@ -8,6 +8,10 @@ import {pointReceipt, matchPointScenarios} from './points-receipt.mjs';
 const $ = s => document.querySelector(s), fmt = n => Math.round(n || 0).toLocaleString('en-IN');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pendingGrants = new Map();
+function dismissSportDrawer(event){const drawer=$('#sport-drawer');if(drawer?.open&&!drawer.contains(event.target))drawer.open=false;}
+document.addEventListener?.('pointerdown',dismissSportDrawer,true);
+document.addEventListener?.('click',dismissSportDrawer,true);
+window.addEventListener?.('blur',()=>setTimeout(()=>{if(document.activeElement?.tagName==='IFRAME')dismissSportDrawer({target:document.activeElement});},0));
 function setMatchTheme(value){
   const day=value==='day', theme=day?'day':'night';
   document.documentElement?.setAttribute('data-match-theme',theme);
@@ -89,7 +93,7 @@ function androidDownloads() {
   return '<p class="form" style="margin-top:14px"><a class="btn ghost" href="/downloads/SenaBhai-test.apk" download="SenaBhai-test.apk">Download Sena Bhai Android APK</a><br><small class="sub">Android test build · Your device will ask before installation.</small></p>';
 }
 function ownerSetup(ticket) {
-  $('#sport-drawer').open = false; $('#sport-drawer').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true;
+  $('#sport-drawer').open = false; $('#sport-drawer').hidden = $('#mc-theme').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true;
   $('#view').innerHTML = `<form class="login" id="owner-setup"><img src="logo.png" alt=""><h2>Set up Super Admin</h2>
     <p>New login ID: <b>superadmin</b></p>
     <p>This resets Sena Bhai Exchange’s old accounts, points, history and saved settings. It does not reset Scoring Heroes.</p>
@@ -153,7 +157,7 @@ function showGuest() {
   GUEST = true;
   st.tab = 'home'; st.filter = null; st.mid = null; CUR = null; MINE = []; LIST = []; SOURCE = '';
   $('#wal').open = false;
-  $('#sport-drawer').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = false;
+  $('#sport-drawer').hidden = $('#mc-theme').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = false;
   $('#account-signout').textContent = 'Back to Login';
   $('#account-signout').onclick = exitGuest;
   render();
@@ -163,13 +167,14 @@ function exitGuest() {
   if (!GUEST) return;
   GUEST = false; st.tab = 'home'; st.mid = null; CUR = null;
   $('#wal').open = false;
-  $('#sport-drawer').open = false; $('#sport-drawer').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true;
+  $('#sport-drawer').open = false; $('#sport-drawer').hidden = $('#mc-theme').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true;
   $('#side').innerHTML = '';
   if (new URLSearchParams(location.search).get('demo') === '1') { location.assign(location.pathname); return; }
   boot();
 }
-function logout(notice = '') { $('#wal').open = false; resetArcade(); sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; PW_LATER = false; pendingGrants.clear(); ledger={entries:[],accounts:[]};ledgerSeq++; NEWCRED = null; BETS = []; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; accountsError = ''; review = { match: null, bets: [] }; reviewFeed = null; reviewSeq++; TOKEN = null; ME = null; ls.set('tok', null); $('#sport-drawer').open = false; $('#sport-drawer').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
+function logout(notice = '') { $('#wal').open = false; resetArcade(); sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; PW_LATER = false; pendingGrants.clear(); ledger={entries:[],accounts:[]};ledgerSeq++; NEWCRED = null; BETS = []; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; accountsError = ''; review = { match: null, bets: [] }; reviewFeed = null; reviewSeq++; TOKEN = null; ME = null; ls.set('tok', null); $('#sport-drawer').open = false; $('#sport-drawer').hidden = $('#mc-theme').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
 function start() {
+  if($('#profile-photo-status'))$('#profile-photo-status').textContent='';
   $('#account-signout').textContent = 'Logout';
   $('#account-signout').onclick = () => logout();
   $('#manage-accounts').onclick = () => {
@@ -178,7 +183,7 @@ function start() {
     go('admin');
     document.getElementById('user-accounts')?.scrollIntoView();
   };
-  $('#wal').hidden = $('#tabs').hidden = false;
+  $('#mc-theme').hidden = $('#wal').hidden = $('#tabs').hidden = false;
   $('#sport-drawer').hidden = $('#sports').hidden = management();
   if (management()) {
     go('admin');
@@ -232,25 +237,57 @@ async function loadMatch() {
   } catch { }
 }
 async function loadMe() { if (checkIdle()) return; try { const j = await api('/api/me'); ME = j.me; SET = j.settings; setIdleClock(j); wallet(); } catch { } }
+function profileInitials(name){const parts=String(name??'').trim().split(/[\s_-]+/u).filter(Boolean);const text=parts.length>1?parts[0]+' '+parts.at(-1):(parts[0]??'');const split=word=>Intl.Segmenter?Array.from(new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(word),x=>x.segment):Array.from(word);return (parts.length>1?text.split(' ').map(w=>split(w)[0]).join(''):split(text).slice(0,2).join('')).toLocaleUpperCase()||'?';}
+function paintProfileAvatar(name,id){
+  const image=$('#profile-avatar-image'), initials=$('#profile-initials'), remove=$('#profile-photo-remove');
+  const value=id?ls.get('avatar:'+id):null;
+  const photo=typeof value==='string'&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(value)&&value.length<=100000?value:null;
+  initials.textContent=profileInitials(name);
+  remove.hidden=!photo;
+  initials.hidden=!!photo;
+  image.hidden=!photo;
+  if(photo){if(image.getAttribute?.('src')!==photo)image.setAttribute?.('src',photo);}
+  else image.removeAttribute?.('src');
+}
+$('#profile-photo-pick')?.addEventListener?.('click',()=>{if(ME&&!GUEST)$('#profile-photo-input').click();});
+$('#profile-photo-remove')?.addEventListener?.('click',()=>{
+  if(!ME||GUEST)return;
+  ls.set('avatar:'+ME.id,null);wallet();$('#profile-photo-status').textContent='Photo removed from this device.';
+  $('#profile-photo-pick').focus();
+});
+$('#profile-photo-input')?.addEventListener?.('change',async event=>{
+  const file=event.target.files?.[0], id=ME?.id, epoch=sessionEpoch;
+  event.target.value='';
+  if(!file||!id||GUEST)return;
+  const status=$('#profile-photo-status');
+  if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>5*1024*1024){status.textContent='Choose a JPG, PNG, or WebP up to 5 MB.';return;}
+  let bitmap;
+  try{
+    bitmap=await createImageBitmap(file);
+    if(ME?.id!==id||sessionEpoch!==epoch||GUEST)return;
+    const size=Math.min(bitmap.width,bitmap.height),canvas=document.createElement('canvas');
+    canvas.width=canvas.height=128;
+    canvas.getContext('2d').drawImage(bitmap,(bitmap.width-size)/2,(bitmap.height-size)/2,size,size,0,0,128,128);
+    const photo=canvas.toDataURL('image/jpeg',.85);
+    ls.set('avatar:'+id,photo);
+    if(ls.get('avatar:'+id)!==photo)throw new Error('Storage unavailable');
+    wallet();status.textContent='Photo saved on this device.';
+  }catch{if(ME?.id===id&&sessionEpoch===epoch)status.textContent='Could not save this photo. Try a different image.';}
+  finally{bitmap?.close();}
+});
 function wallet() {
   if (GUEST) {
-    $('#uname').textContent = 'Guest Demo';
     $('#pts').textContent = fmt(1000);
-    $('#exp').textContent = 'Preview only';
+    paintProfileAvatar('Guest');
     $('#profile-details').hidden=true;
-    $('#wallet-net').hidden = $('#manage-accounts').hidden = true;
+    $('#manage-accounts').hidden = true;
     return;
   }
   if (!ME) return;
-  $('#uname').textContent = ME.name;
-  $('#pts').textContent = fmt(ME.pts);
-  $('#exp').textContent = 'Exp ' + fmt(ME.exposure);
-  const net = Math.round((Number(ME.won) || 0) - (Number(ME.lost) || 0));
-  const field = $('#wallet-net');
-  field.hidden = false;
-  field.className = net > 0 ? 'pos' : net < 0 ? 'neg' : '';
-  field.textContent = 'Net ' + (net > 0 ? '+' : net < 0 ? '-' : '') + fmt(Math.abs(net));
   const adminMode=management();
+  $('#pts').textContent = adminMode&&Number.isFinite(ADM?.budget)?fmt(ADM.budget):fmt(ME.pts);
+  paintProfileAvatar(ME.name||ME.id,ME.id);
+  const net = Math.round((Number(ME.won) || 0) - (Number(ME.lost) || 0));
   $('#profile-details').hidden=false;
   $('#profile-player-links').hidden=adminMode;
   $('#profile-name').textContent=ME.name||ME.id;
@@ -277,7 +314,7 @@ function profileGo(tab,f){
   if(tab==='password')return S.adm.pwNow();
   go(tab,f);
 }
-window.addEventListener?.('keydown',e=>{if(e.key==='Escape'&&$('#wal')?.open){e.preventDefault();closeProfile();}});
+window.addEventListener?.('keydown',e=>{if(e.key!=='Escape')return;if($('#wal')?.open){e.preventDefault();closeProfile();}else if($('#sport-drawer')?.open){e.preventDefault();$('#sport-drawer').open=false;$('#sport-drawer > summary')?.focus?.({preventScroll:true});}});
 $('#wal')?.addEventListener?.('toggle',()=>{if($('#wal').open)$('#profile-close')?.focus?.({preventScroll:true});});
 const SCORE_BANNER_CODES=new Set(['running','review','out','wide','no-ball','extras','four','six','dot','runs']);
 function scoreBannerHTML(m){
@@ -316,6 +353,7 @@ const SPORT_MARKS = {
   badminton:'<path d="m6 15 4 4a3 3 0 0 1-4 3l-4-4 4-3zm0 0L11 3l9 8-10 8m-3-3 7-10m-5 12 8-9"/>',
   basketball:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3v18M6 5q8 7 0 14M18 5q-8 7 0 14"/>',
   volleyball:'<circle cx="12" cy="12" r="9"/><path d="m12 12 6-7M12 12l2 9M12 12 3 9m10-4q-4 4-6 5m7 8q3-4 7-6m-13 7q1-4-2-7"/>',
+  'kho-kho':'<path d="M3 20h18M20 20V5m-15 15v-5l4-3 4 1 3-3m-7 2 1-3 2-2m-4 6 3 4-3 3"/><circle cx="11" cy="4" r="1.6"/>',
   hockey:'<path d="m15 3-5 13q-1 4-6 4H3v-3h3l6-15m4 17h5"/><circle cx="18.5" cy="18" r="1.5"/>',
   kabaddi:'<circle cx="7" cy="5" r="2"/><circle cx="17" cy="5" r="2"/><path d="m3 20 3-7 2-4 4 4 4-4 2 4 3 7m-13-8 1 8m7-8-1 8"/>',
   baseball:'<circle cx="12" cy="12" r="9"/><path d="M5 7q8 3 6 13m8-3q-8-3-6-13M7 11l2-1m5 4 2-1m-6 4 2-1m1-8 2-1"/>',
@@ -328,7 +366,7 @@ const SPORT_MARKS = {
 const SPORT_DIRECTORY = [
   ['all','Cricket'], ['football','Football / Soccer'], ['tennis','Tennis'], ['table-tennis','Table Tennis'],
   ['badminton','Badminton'], ['basketball','Basketball'], ['volleyball','Volleyball'], ['hockey','Hockey'],
-  ['kabaddi','Kabaddi'], ['baseball','Baseball'], ['rugby','Rugby'], ['golf','Golf'], ['esports','Esports'],
+  ['kabaddi','Kabaddi'], ['kho-kho','Kho Kho'], ['baseball','Baseball'], ['rugby','Rugby'], ['golf','Golf'], ['esports','Esports'],
   ['casino','Casino'], ['aviator','Aviator']
 ];
 const SPORT_MATERIALS = {
@@ -339,6 +377,7 @@ const SPORT_MATERIALS = {
  badminton:['<path d="m6 15 5-12 9 8-10 8z"/><path d="m6 15 4 4a3 3 0 0 1-4 3l-4-4z"/>','<path d="m11.7 5.5 5.9 5.4m-12 6.5 2 2"/>'],
  basketball:['<circle cx="12" cy="12" r="9"/>','<path d="M5 8q1-2 3-3m7 13 2.5-1.4"/>'],
  volleyball:['<circle cx="12" cy="12" r="9"/><path d="m12 12 6-7 2 5-5 8z"/>','<path d="M6 7q1-1.5 3-2m7.5 11 2-2"/>'],
+ 'kho-kho':['<circle cx="11" cy="4" r="1.6"/>','<path d="M3 18h4m9-1h2"/>'],
  hockey:['<path d="m15 3-5 13q-1 4-6 4H3v-3h3l6-15z"/><ellipse cx="18.5" cy="18" rx="2.5" ry="1.2"/>','<path d="M13 5 9 15m7.8 2h2"/>'],
  kabaddi:['<circle cx="7" cy="5" r="2"/><circle cx="17" cy="5" r="2"/><path d="m8 9 4 4-3 7-3-7zm8 0 2 4-3 7-3-7z"/>','<path d="m5.8 4.8 1-1m9.8 1 1-1"/>'],
  baseball:['<circle cx="12" cy="12" r="9"/><path opacity=".35" d="M7 4q7 2 10 5l3 6-3 4-2-6-6-6Z"/>','<path d="M6 7q1-1.5 3-2m7 13 2-2"/>'],
@@ -363,7 +402,7 @@ function filterSports(value) {
   $('#sport-no-results').hidden = matches.length !== 0;
 }
 function sport(id) {
-  if (comingSoonSport(id) || !SPORT_DIRECTORY.some(([key]) => key === id)) return;
+  if (comingSoonSport(id) || (id!=='inplay'&&!SPORT_DIRECTORY.some(([key]) => key === id))) return;
   $('#sport-drawer').open = false;
   go('home',id);
 }
@@ -412,7 +451,13 @@ function fixtureStrip() {
 window.addEventListener?.('resize',()=>{if(st.tab==='home'&&(ME||GUEST))render();});
 function nav() {
   if (!$('#sport-directory').innerHTML) filterSports('');
-  $('#sports').innerHTML = [['inplay', '🔴 In-Play'], ['upcoming', '📅 Upcoming'], ['all', '🏏 Cricket'], ['done', '✅ Results'], ['football', 'Football / Soccer'], ['volleyball', 'Volleyball']].map(([k, n]) => `<button class="${st.tab === 'home' && homeFilter() === k ? 'on' : ''}" onclick="S.go('home','${k}')">${n}</button>`).join('');
+  const filters=[['inplay','In-Play','🔴'],['upcoming','Upcoming','📅'],['all','Cricket'],['football','Football / Soccer'],['volleyball','Volleyball'],['badminton','Badminton'],['kho-kho','Kho Kho'],['tennis','Tennis'],['done','Results','✓']];
+  const active=st.tab==='home'?homeFilter():null;
+  const sports=$('#sports');
+  if(!sports.innerHTML||sports._active!==active){
+    sports._active=active;
+    sports.innerHTML=filters.map(([k,n,indicator])=>`<button class="${active===k?'on':''}" onclick="S.go('home','${k}')" type="button" data-sport-filter="${k}" aria-pressed="${active===k}">${indicator?`<span aria-hidden="true">${indicator}</span>`:sportMark(k)}<span>${n}</span></button>`).join('');
+  }
   const I = { odds:'<path d="M3 20h18v1H3zm2-2V9h3v9zm5 0V5h3v13zm5 0v-6h3v6z"/>', ledger:'<path d="M4 3h16v18H4z M7 7v2h10V7zm0 5v2h10v-2z"/>', home: '<path d="M3 11l9-8 9 8v10h-6v-6H9v6H3z"/>', bets: '<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/>', board: '<path d="M4 21V10h4v11zm6 0V4h4v17zm6 0v-7h4v7z"/>', rules: '<path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/>', admin: '<path d="M12 12a4 4 0 100-8 4 4 0 000 8zm-8 9c0-4 4-6 8-6s8 2 8 6z"/>' };
   const tabs = management()
     ? [['admin', ME.role === 'super' ? 'Super Admin' : 'Admin'], ['review', 'Match Centre'], ['ledger', 'Ledger'], ['board', 'Account']]
@@ -1346,8 +1391,8 @@ function sideTree(query=''){
     return `<details class="sn-s" data-sport="${esc(s.id)}"${open?' open':''} ontoggle="S.sideToggle('${esc(s.id)}',this.open)"><summary>${sportMark(SIDE_KEY[s.id]||s.id)}<span>${esc(s.name)}</span>${lv?`<b class="sn-n live">${lv} live</b>`:n?`<b class="sn-n">${n}</b>`:''}</summary>
       ${L.length?L.map(l=>{const k=s.id+'|'+l.league,o=q?true:!!sideOpen.get(k),lv2=l.matches.filter(m=>m.live).length;return `<details class="sn-l"${o?' open':''} ontoggle="S.sideToggle(this.dataset.k,this.open)" data-k="${esc(k)}"><summary><span>${esc(l.league)}</span><b class="sn-n${lv2?' live':''}">${l.matches.length}</b></summary>${l.matches.slice(0,40).map(m=>row(s.id,m)).join('')}</details>`}).join(''):'<p class="sn-empty">No matches right now.</p>'}</details>`;
   };
-  const none=(SPORTS.noFeed||[]).filter(id=>!q||id.includes(q)).map(id=>{const nm=(SPORT_DIRECTORY.find(([k])=>k===id)||[id,id])[1];return `<div class="sn-off">${sportMark(id)}<span>${esc(nm)}</span><small>No free live feed</small></div>`}).join('');
-  return `<button type="button" class="sn-inplay${st.tab==='home'&&homeFilter()==='inplay'?' on':''}" onclick="S.go('home','inplay')"><span>🔴 In-Play</span>${live?`<b class="sn-n live">${live}</b>`:''}</button>${SPORTS.sports.map(sport).join('')}${none?`<div class="sn-head">Not connected yet</div>${none}`:''}`;
+  const none=[...new Set([...(SPORTS.noFeed||[]),'kho-kho'])].filter(id=>!SPORTS.sports.some(s=>s.id===id)&&(!q||id.includes(q))).map(id=>{const nm=(SPORT_DIRECTORY.find(([k])=>k===id)||[id,id])[1];return `<div class="sn-off">${sportMark(id)}<span>${esc(nm)}</span><small>No free live feed</small></div>`}).join('');
+  return `<button type="button" class="sn-inplay${st.tab==='home'&&homeFilter()==='inplay'?' on':''}" onclick="S.sport('inplay')"><span>🔴 In-Play</span>${live?`<b class="sn-n live">${live}</b>`:''}</button>${SPORTS.sports.map(sport).join('')}${none?`<div class="sn-head">Not connected yet</div>${none}`:''}`;
 }
 function paintSide(){const el=$('#sidenav');if(!el)return;const html=`<div class="sn-title">Sports</div>`+sideTree();if(el._h!==html){el._h=html;el.innerHTML=html;}}
 function sideToggle(k,open){sideOpen.set(k,!!open);}

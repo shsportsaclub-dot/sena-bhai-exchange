@@ -7,26 +7,25 @@ const html = readFileSync(new URL('../public/index.html', import.meta.url),'utf8
 const css = readFileSync(new URL('../public/style.css', import.meta.url),'utf8');
 test('top balance opens a native profile menu with separate net and sign out',()=>{
  assert.match(html,/<details[^>]*id="wal"[^>]*hidden/);
- for (const id of ['wallet-net','account-signout','manage-accounts']) assert.match(html,new RegExp('id="'+id+'"'));
- assert.match(css,/#wallet-net\.pos\{color:var\(--ok\)\}/); assert.match(css,/#wallet-net\.neg\{color:var\(--bad\)\}/);
+ for (const id of ['profile-net','account-signout','manage-accounts']) assert.match(html,new RegExp('id="'+id+'"'));
 });
 test('wallet renders net from settled wins less losses, not from balance or exposure',()=>{
- const body = app.slice(app.indexOf('function wallet() {',app.indexOf('async function loadMe')),app.indexOf('const SCORE_BANNER_CODES'));
+ const body = app.slice(app.indexOf('function profileInitials(',app.indexOf('async function loadMe')),app.indexOf('const SCORE_BANNER_CODES'));
  const nodes=new Map();
- const env={ GUEST:false,window:{},ADM:null,management:()=>env.ME.role!=='user',
+ const env={ ls:{get:()=>null},GUEST:false,window:{},ADM:null,management:()=>env.ME.role!=='user',
    pointSign:n=>(n<0?'−':n>0?'+':'')+Math.abs(n)+' pts',pointTone:n=>n>0?'pos':n<0?'neg':'neutral', $:k=>{if(!nodes.has(k)) nodes.set(k,{});return nodes.get(k);},fmt:n=>String(n),ME:{role:'super',name:'Owner',pts:900,exposure:50,won:120,lost:100}};
  const ctx=vm.createContext(env);vm.runInContext(body+'wallet()',ctx);
  assert.equal(nodes.get('#pts').textContent,'900');
- assert.equal(nodes.get('#wallet-net').textContent,'Net +20');
- assert.equal(nodes.get('#wallet-net').className,'pos');
+ assert.equal(nodes.get('#profile-net').textContent,'+20 pts');
+ assert.equal(nodes.get('#profile-net').className,'pos');
  assert.equal(nodes.get('#manage-accounts').hidden,false);
  env.ME.role='user';env.ME.won=10; vm.runInContext('wallet()',ctx);
- assert.equal(nodes.get('#wallet-net').textContent,'Net -90');
- assert.equal(nodes.get('#wallet-net').className,'neg');
+ assert.equal(nodes.get('#profile-net').textContent,'−90 pts');
+ assert.equal(nodes.get('#profile-net').className,'neg');
  assert.equal(nodes.get('#manage-accounts').hidden,true);
  env.ME.won=100;vm.runInContext('wallet()',ctx);
- assert.equal(nodes.get('#wallet-net').textContent,'Net 0');
- assert.equal(nodes.get('#wallet-net').className,'');
+ assert.equal(nodes.get('#profile-net').textContent,'0 pts');
+ assert.equal(nodes.get('#profile-net').className,'neutral');
 });
 test('profile logout invokes existing sign-out and admin shortcut is role-gated',()=>{
  assert.match(app,/#account-signout'\)\.onclick[\s\S]{0,220}logout\(\)/);
