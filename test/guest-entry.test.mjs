@@ -787,3 +787,25 @@ test('login waits for Generate PIN before displaying and accepting the screen co
   assert.ok(seen.includes('/api/login'));
   assert.equal(get('#sign-in-code-display').textContent,'');
 });
+test('staff mode hides and clears the player PIN and submits credentials with the staff scope',async()=>{
+  const requests=[];
+  const {get}=openApp('',null,async (path,options)=>{
+    if(path==='/api/setup')return response({needAdmin:false});
+    if(path==='/api/login')requests.push(JSON.parse(options.body));
+    return response({error:'Test login not completed'},false);
+  });
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(get('#view').innerHTML,/Admin \/ Super Admin login/);
+  get('#sign-in-code-refresh').onclick();
+  const staff=get('#staff-sign-in');
+  staff.checked=true;staff.onchange();
+  assert.equal(get('#player-sign-in-pin').hidden,true);
+  assert.equal(get('#sign-in-code-display').textContent,'');
+  get('#uid').value='admin';get('#pw').value='password';
+  await get('#go').onclick();
+  assert.deepEqual(requests,[{id:'admin',password:'password',loginAs:'staff'}]);
+  staff.checked=false;staff.onchange();
+  assert.equal(get('#player-sign-in-pin').hidden,false);
+  await get('#go').onclick();
+  assert.equal(requests.length,1);
+});
