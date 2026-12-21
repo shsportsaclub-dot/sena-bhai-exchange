@@ -318,8 +318,26 @@ const SPORT_DIRECTORY = [
   ['kabaddi','Kabaddi'], ['baseball','Baseball'], ['rugby','Rugby'], ['golf','Golf'], ['esports','Esports'],
   ['casino','Casino'], ['aviator','Aviator']
 ];
+const SPORT_MATERIALS = {
+ all:['<path d="m5 19 2 2 10-10-2-2Z"/><circle cx="6" cy="6" r="2.5"/>','<path d="m7 18 7-7M4.8 5.4l2.2 1.2"/>'],
+ football:['<circle cx="12" cy="12" r="9"/><path d="m12 8 4 3-2 5h-4l-2-5z"/>','<path d="M5 8q1-2 3-3m8 12 2-2"/>'],
+ tennis:['<circle cx="12" cy="12" r="9"/><path opacity=".32" d="M4 8q8 1 11 12l-5 1-5-4Z"/>','<path d="M5.5 9q.7-2.3 2.8-3.5m7.5 12.8 2-2"/>'],
+ 'table-tennis':['<path d="M7 14a6 6 0 1 1 7 3l-4 4-3-3 3-3Z"/><circle cx="19" cy="18" r="2"/>','<path d="M7 8q1-2 3-2m7.9 11.3.9-.7"/>'],
+ badminton:['<path d="m6 15 5-12 9 8-10 8z"/><path d="m6 15 4 4a3 3 0 0 1-4 3l-4-4z"/>','<path d="m11.7 5.5 5.9 5.4m-12 6.5 2 2"/>'],
+ basketball:['<circle cx="12" cy="12" r="9"/>','<path d="M5 8q1-2 3-3m7 13 2.5-1.4"/>'],
+ volleyball:['<circle cx="12" cy="12" r="9"/><path d="m12 12 6-7 2 5-5 8z"/>','<path d="M6 7q1-1.5 3-2m7.5 11 2-2"/>'],
+ hockey:['<path d="m15 3-5 13q-1 4-6 4H3v-3h3l6-15z"/><ellipse cx="18.5" cy="18" rx="2.5" ry="1.2"/>','<path d="M13 5 9 15m7.8 2h2"/>'],
+ kabaddi:['<circle cx="7" cy="5" r="2"/><circle cx="17" cy="5" r="2"/><path d="m8 9 4 4-3 7-3-7zm8 0 2 4-3 7-3-7z"/>','<path d="m5.8 4.8 1-1m9.8 1 1-1"/>'],
+ baseball:['<circle cx="12" cy="12" r="9"/><path opacity=".35" d="M7 4q7 2 10 5l3 6-3 4-2-6-6-6Z"/>','<path d="M6 7q1-1.5 3-2m7 13 2-2"/>'],
+ rugby:['<ellipse cx="12" cy="12" rx="10" ry="6" transform="rotate(-38 12 12)"/>','<path d="M5.5 13q2.5-4 6-5m2.5 9 3-2"/>'],
+ golf:['<path d="m12 3 7 3-7 3zM4 19q8-4 16 0l-3 3H7z"/><circle cx="17" cy="15" r="1"/>','<path d="m13 5 3 1M8 19l3-.5"/>'],
+ esports:['<path d="M7 7h10q2 0 3 3l2 6q0 3-3 2l-4-3H9l-4 3q-3 1-3-2l2-6q1-3 3-3Z"/>','<path d="M7 9h8m4 2 1 3"/>'],
+ casino:['<rect x="3" y="4" width="18" height="16" rx="4"/>','<path d="M5.5 9a2 2 0 0 1 2-2h8m2 10 1-1"/>'],
+ aviator:['<path d="m3 11 6 1 5-8 2 1-2 8 5 2 2 3-8-2-4 4-2-1 2-5-5-1Z"/>','<path d="m11 12 3-5m.4 8 3 .8"/>']
+};
 function sportMark(id){
-  return '<svg class="sport-mark" data-sport-icon="'+esc(id)+'" aria-hidden="true" focusable="false" viewBox="0 0 36 36"><path class="sena-icon-frame" d="M11 2H28L34 8V24L24 34H8L2 28V11Z"/><path class="sena-icon-track" d="M4.5 24V12l7-7H24M15 31h8l8-8V13"/><path class="sena-icon-accent" d="M4 18v-6l8-8h6m9 26 3-3"/><g class="sena-icon-glyph" transform="translate(7 7) scale(.91)" stroke-linecap="round" stroke-linejoin="round">'+(SPORT_MARKS[id]??SPORT_MARKS.all)+'</g></svg>';
+  const [surface,shine]=SPORT_MATERIALS[id]??SPORT_MATERIALS.all;
+  return '<svg class="sport-mark" data-sport-icon="'+esc(id)+'" aria-hidden="true" focusable="false" viewBox="0 0 36 36"><path class="sena-icon-frame" d="M11 2H28L34 8V24L24 34H8L2 28V11Z"/><path class="sena-icon-track" d="M4.5 24V12l7-7H24M15 31h8l8-8V13"/><path class="sena-icon-accent" d="M4 18v-6l8-8h6m9 26 3-3"/><g transform="translate(7 7) scale(.91)"><g class="sena-icon-surface">'+surface+'</g><g class="sena-icon-glyph" stroke-linecap="round" stroke-linejoin="round">'+(SPORT_MARKS[id]??SPORT_MARKS.all)+'</g><g class="sena-icon-shine">'+shine+'</g></g></svg>';
 }
 const comingSoonSport=id=>id==='casino'||id==='aviator';
 function filterSports(value) {

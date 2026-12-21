@@ -699,3 +699,12 @@ test('interleaved fixtures group once per league per day and sort within the lea
  assert.equal(html.split("<h4>Same League</h4>").length-1,1);
  assert.ok(html.indexOf('data-match-id="a-one"') < html.indexOf('data-match-id="a-two"'));
 });
+
+test('every Sena icon has a distinct relief surface and a visible catchlight',()=>{
+ const {context}=openApp('?demo=1',null,()=>new Promise(()=>{}));
+ const icons=vm.runInNewContext("SPORT_DIRECTORY.map(([id])=>sportMark(id))",context);
+ assert.equal(icons.length,15);
+ assert.ok(icons.every(mark=>mark.includes('class="sena-icon-surface"')&&mark.includes('class="sena-icon-shine"')));
+ const surfaces=icons.map(mark=>mark.split('class="sena-icon-surface"')[1]?.split('</g>')[0]);
+ assert.equal(new Set(surfaces).size,15);
+});
