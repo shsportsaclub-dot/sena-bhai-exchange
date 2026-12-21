@@ -22,12 +22,14 @@ let TOKEN = ls.get('tok'), ME = null, SET = {}, LIST = [], SOURCE = '', CUR = nu
 let GUEST = false;
 const isClosed = m=>!!(m?.ended||m?.marketClosed);
 const isResult = m=>!!(m?.ended||m?.resultKnown);
+const isInPlay = m=>!!(m?.started&&!m.demo&&!isClosed(m));
+const homeFilter = ()=>st.filter ?? (SOURCE==='live'&&!LIST.some(isInPlay)?'upcoming':'inplay');
 const management = () => !GUEST && (ME?.role === 'super' || ME?.role === 'admin');
 let accountsError = '';
 let review = { match: null, bets: [], nextBefore: null, busy: false, error: '' }, reviewSeq = 0;
 let reviewFeed = null;
 let oddsRequest = 0, ODDS = {busy:false,data:null,error:false,retryReady:false};
-const st = { tab: 'home', filter: 'inplay', mid: null, tv: true };
+const st = { tab: 'home', filter: null, mid: null, tv: true };
 let pendingWrites = 0;
 const ODDS_CHANGED_NOTICE='Odds changed. No bet placed. Select the new odds and place again.';
 let oddsChangeNoticeId=null;
@@ -148,7 +150,7 @@ async function boot(notice = '') {
 function showGuest() {
   if (TOKEN || ME) return;
   GUEST = true;
-  st.tab = 'home'; st.filter = 'inplay'; st.mid = null; CUR = null; MINE = []; LIST = []; SOURCE = '';
+  st.tab = 'home'; st.filter = null; st.mid = null; CUR = null; MINE = []; LIST = []; SOURCE = '';
   $('#wal').open = false;
   $('#sport-drawer').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = false;
   $('#account-signout').textContent = 'Back to Login';
@@ -273,7 +275,7 @@ $('#wal')?.addEventListener?.('toggle',()=>{if($('#wal').open)$('#profile-close'
 function flash(t) { const sb = $('#sb'); if (!sb) return; sb.classList.remove('flash'); void sb.offsetWidth; sb.dataset.ev = t; sb.classList.add('flash'); }
 
 /* ---------- navigation ---------- */
-function go(tab, f) { if (tab === 'arcade' || (['admin','review'].includes(tab) && !management()) || (management() && !['admin','review','ledger','board','odds'].includes(tab)) || (GUEST && !['home','bets','ledger','rules'].includes(tab))) return; st.tab = tab; if (tab === 'odds') ODDS = {busy:true,data:null,error:false,retryReady:false}; if(tab==='bets') st.betFilter=['open','settled'].includes(f)?f:'all'; else if (f) st.filter = f; if (tab !== 'match') { st.mid = null; CUR = null; } slipClose(); render(); scrollTo(0, 0); if (tab === 'home' || tab === 'review') loadList(); if (GUEST) return; if (tab === 'bets') bets(); if (tab === 'board') board(); if (tab === 'admin') admin(); if (tab === 'ledger') loadLedger(); if (tab === 'odds') loadOdds(); }
+function go(tab, f) { if (tab === 'arcade' || (['admin','review'].includes(tab) && !management()) || (management() && !['admin','review','ledger','board','odds'].includes(tab)) || (GUEST && !['home','bets','ledger','rules'].includes(tab))) return; st.tab = tab; if (tab === 'odds') ODDS = {busy:true,data:null,error:false,retryReady:false}; if(tab==='bets') st.betFilter=['open','settled'].includes(f)?f:'all'; else if (tab === 'home') st.filter = f ?? null; if (tab !== 'match') { st.mid = null; CUR = null; } slipClose(); render(); scrollTo(0, 0); if (tab === 'home' || tab === 'review') loadList(); if (GUEST) return; if (tab === 'bets') bets(); if (tab === 'board') board(); if (tab === 'admin') admin(); if (tab === 'ledger') loadLedger(); if (tab === 'odds') loadOdds(); }
 function open(id) { if (management()) return; if(oddsChangeNoticeId!==id)oddsChangeNoticeId=null; USED=0; slipClose(); matchViewEpoch++; st.virtual = false; st.tv = true; st.tab = 'match'; st.mid = id; CUR = null; lastEv = 0; render(); scrollTo(0, 0); return loadMatch(); }
 async function openHomeQuote(event, button) {
   event.stopPropagation();
@@ -354,7 +356,7 @@ function fixtureStrip() {
 window.addEventListener?.('resize',()=>{if(st.tab==='home'&&(ME||GUEST))render();});
 function nav() {
   if (!$('#sport-directory').innerHTML) filterSports('');
-  $('#sports').innerHTML = [['inplay', '🔴 In-Play'], ['upcoming', '📅 Upcoming'], ['all', '🏏 Cricket'], ['done', '✅ Results'], ['football', 'Football / Soccer'], ['volleyball', 'Volleyball']].map(([k, n]) => `<button class="${st.filter === k && st.tab === 'home' ? 'on' : ''}" onclick="S.go('home','${k}')">${n}</button>`).join('');
+  $('#sports').innerHTML = [['inplay', '🔴 In-Play'], ['upcoming', '📅 Upcoming'], ['all', '🏏 Cricket'], ['done', '✅ Results'], ['football', 'Football / Soccer'], ['volleyball', 'Volleyball']].map(([k, n]) => `<button class="${st.tab === 'home' && homeFilter() === k ? 'on' : ''}" onclick="S.go('home','${k}')">${n}</button>`).join('');
   const I = { odds:'<path d="M3 20h18v1H3zm2-2V9h3v9zm5 0V5h3v13zm5 0v-6h3v6z"/>', ledger:'<path d="M4 3h16v18H4z M7 7v2h10V7zm0 5v2h10v-2z"/>', home: '<path d="M3 11l9-8 9 8v10h-6v-6H9v6H3z"/>', bets: '<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/>', board: '<path d="M4 21V10h4v11zm6 0V4h4v17zm6 0v-7h4v7z"/>', rules: '<path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/>', admin: '<path d="M12 12a4 4 0 100-8 4 4 0 000 8zm-8 9c0-4 4-6 8-6s8 2 8 6z"/>' };
   const tabs = management()
     ? [['admin', ME.role === 'super' ? 'Super Admin' : 'Admin'], ['review', 'Match Centre'], ['ledger', 'Ledger'], ['board', 'Account']]
@@ -453,7 +455,7 @@ function mcLayout(list,finished){
   return '<section aria-label="Match Centre" class="mc-layout">'+html+(leagueOpen?'</section>':'')+'</section>';
 }
 function home() {
-  const F = st.filter, list = LIST.filter(m => !m.demo).filter(m => F === 'inplay' ? m.started && !isClosed(m) : F === 'upcoming' ? !m.started && !isClosed(m) : F === 'done' ? isResult(m) : F === 'tests' ? !isClosed(m)&&/\btest\b/i.test(m.fmt) : !isResult(m));
+  const F = homeFilter(), list = LIST.filter(m => !m.demo).filter(m => F === 'inplay' ? isInPlay(m) : F === 'upcoming' ? !m.started && !isClosed(m) : F === 'done' ? isResult(m) : F === 'tests' ? !isClosed(m)&&/\btest\b/i.test(m.fmt) : !isResult(m));
   const unavailableSport = SPORT_DIRECTORY.find(([id]) => id !== 'all' && F === id)?.[1];
   let h = GUEST ? '<div class="banner"><p>Guest preview · <b>1,000 demo points</b> · <button type="button" class="mini-btn" onclick="S.exitGuest()">Sign in</button></p></div>' : '';
   h += `<div class="mc-shortcuts"><button type="button" onclick="S.go('home','tests')">Test Matches</button><button type="button" onclick="S.go('home','done')">Results</button></div>`;
@@ -462,6 +464,7 @@ function home() {
   if (F === 'done') h += '<h2>Finished Matches</h2>';
   else h += fixtureStrip();
   if (!SOURCE) return h + '<div class="card empty">Loading matches…</div>';
+  if (F === 'upcoming') h += '<h2>Upcoming Matches</h2>';
   if (!list.length) return h + '<div class="card empty">No matches here right now.</div>';
   return h + mcLayout(list,F==='done');
 }
