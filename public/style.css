@@ -183,3 +183,21 @@ header .logo{height:62px;margin:-4px 0 -2px;filter:drop-shadow(0 2px 4px #0008)}
 .wallet-menu button:hover,.wallet-menu button:focus-visible{background:#ffffff18}
 .wallet-menu [hidden],#wallet-net[hidden]{display:none!important}
 .guest-match-button{display:block;text-align:left;width:100%;min-height:48px}
+
+/* Shared sports header and mobile fixture tray */
+.sport-drawer{position:relative;z-index:7;flex:0 0 auto}
+.sport-drawer summary{display:flex;gap:4px;align-items:center;min-height:44px;padding:0 7px;border:1px solid #ffffff3d;border-radius:8px;background:#16172a;color:#fff;font-size:12px;cursor:pointer;list-style:none}
+.sport-drawer summary::-webkit-details-marker{display:none}
+.sport-panel{position:absolute;top:calc(100% + 7px);left:0;width:min(294px,calc(100vw - 24px));max-height:70dvh;overflow:auto;background:#111523;color:#fff;border:1px solid #365363;border-radius:10px;padding:12px;box-shadow:0 14px 42px #0009}
+.sport-panel h2{margin:0 0 8px;padding:5px 8px;border-radius:5px;background:#103833}
+.sport-panel label{display:block;font-size:12px;margin:8px 0 4px}
+.sport-panel input{width:100%;display:block;padding:8px;background:#0d101b;color:#fff;border:1px solid #59637c;border-radius:6px;margin-bottom:5px}
+#sport-directory button{display:flex;align-items:center;gap:8px;min-height:44px;width:100%;text-align:left;padding:7px;border:0;border-bottom:1px solid #ffffff29;background:transparent;color:#fff;font:inherit;cursor:pointer}
+#sport-directory button:hover,#sport-directory button:focus-visible{background:#17393b}
+#sport-directory small{margin-left:auto;color:#c7cdd6;font-size:10px}
+.fixture-tray{margin:10px 0 13px;background:#121726;border:1px solid #354759;border-radius:9px;padding:7px 8px}
+.fixture-label{color:#a8e1d1;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;margin:1px 0 6px}
+.fixture-strip{display:flex;gap:7px;overflow-x:auto;scroll-snap-type:x proximity;padding-bottom:4px;scrollbar-width:thin}
+.fixture-chip{flex:0 0 clamp(143px,43vw,205px);min-height:46px;scroll-snap-align:start;text-align:left;background:#1e2b41;color:#fff;border:1px solid #506286;border-radius:6px;padding:5px 8px;cursor:pointer}
+.fixture-chip small{color:#b4eacb;font-size:9px;font-weight:800;display:block;letter-spacing:.06em;margin-bottom:2px}
+.fixture-chip span{font-size:11px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

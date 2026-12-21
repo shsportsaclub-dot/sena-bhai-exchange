@@ -120,3 +120,15 @@ test('signed-in home never renders a demo promotion or demo matches',()=>{
  assert.match(output,/Match feed unavailable/);
  assert.doesNotMatch(output,/Casino Demo|EXAMPLE|Spin/);
 });
+
+test('shared home shows a real only fixture strip and a searchable sports drawer', async () => {
+ const f={id:'schedule1',league:'League',teams:[{n:'Alpha',s:'A'},{n:'Beta',s:'B'}],inn:0,sc:[{b:0},{b:0}],batFirst:0,markets:[],mo:{run:[]},started:false};
+ const {context,get}=openApp('?demo=1',null,async()=>response({source:'live',matches:[f,{...f,id:'fake',demo:true}]}));
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.match(get('#view').innerHTML,/fixture-strip/);
+ assert.match(get('#view').innerHTML,/data-match-id="schedule1"/);
+ assert.doesNotMatch(get('#view').innerHTML,/data-match-id="fake"/);
+ assert.match(get('#sport-directory').innerHTML,/Cricket/);
+ vm.runInNewContext("go('home','tennis')",context);
+ assert.match(get('#view').innerHTML,/Tennis[\s\S]+No feed connected/);
+});

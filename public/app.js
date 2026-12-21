@@ -19,7 +19,7 @@ async function api(p, body, autoLogout = true) {
   if (!r.ok) throw new Error(j.error || 'Error'); return j;
 }
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('on'), 2600); }
-window.S = { go, open, claimTv, showVirtual: () => { st.virtual = true; render(); }, slipOpen, slipClose, place, setStake, logout, exitGuest, arcadeAction, adm: {} };
+window.S = { go, open, claimTv, showVirtual: () => { st.virtual = true; render(); }, slipOpen, slipClose, place, setStake, logout, exitGuest, arcadeAction, sport, filterSports, adm: {} };
 
 /* ---------- idle session ---------- */
 const SESSION_PACE_MS = 5000;
@@ -61,7 +61,7 @@ function androidDownloads() {
   return '<details class="form" style="margin-top:14px;text-align:left"><summary>Android APK Downloads</summary><p><b>Scoring Heroes</b> · Android test build 9</p><p><a href="https://github.com/shsportsaclub-dot/mename-shs-backend/releases/download/android-9/ScoringHeroes-test.apk">Download Scoring Heroes test APK</a></p><p class="sub"><a href="https://github.com/shsportsaclub-dot/mename-shs-backend/releases/tag/android-9" target="_blank" rel="noopener noreferrer">View official release and checksum</a>. This is a separate app, not a Sena Bhai APK.</p></details>';
 }
 function ownerSetup(ticket) {
-  $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true;
+  $('#sport-drawer').open = false; $('#sport-drawer').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true;
   $('#view').innerHTML = `<form class="login" id="owner-setup"><img src="logo.png" alt=""><h2>Set up Super Admin</h2>
     <p>New login ID: <b>superadmin</b></p>
     <p>This resets Sena Bhai Exchange’s old accounts, points, history and saved settings. It does not reset Scoring Heroes.</p>
@@ -115,7 +115,7 @@ function showGuest() {
   GUEST = true;
   st.tab = 'home'; st.filter = 'inplay'; st.mid = null; CUR = null; MINE = []; LIST = []; SOURCE = '';
   $('#wal').open = false;
-  $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = false;
+  $('#sport-drawer').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = false;
   $('#account-signout').textContent = 'Back to Login';
   $('#account-signout').onclick = exitGuest;
   render();
@@ -125,12 +125,12 @@ function exitGuest() {
   if (!GUEST) return;
   GUEST = false; st.tab = 'home'; st.mid = null; CUR = null;
   $('#wal').open = false;
-  $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true;
+  $('#sport-drawer').open = false; $('#sport-drawer').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true;
   $('#side').innerHTML = '';
   if (new URLSearchParams(location.search).get('demo') === '1') { location.assign(location.pathname); return; }
   boot();
 }
-function logout(notice = '') { $('#wal').open = false; resetArcade(); sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; PW_LATER = false; pendingGrants.clear(); ledger={entries:[],accounts:[]};ledgerSeq++; NEWCRED = null; BETS = []; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; TOKEN = null; ME = null; ls.set('tok', null); $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
+function logout(notice = '') { $('#wal').open = false; resetArcade(); sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; PW_LATER = false; pendingGrants.clear(); ledger={entries:[],accounts:[]};ledgerSeq++; NEWCRED = null; BETS = []; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; TOKEN = null; ME = null; ls.set('tok', null); $('#sport-drawer').open = false; $('#sport-drawer').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
 function start() {
   $('#account-signout').textContent = 'Logout';
   $('#account-signout').onclick = () => logout();
@@ -140,7 +140,7 @@ function start() {
     go('admin');
     document.getElementById('user-accounts')?.scrollIntoView();
   };
-  $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = false; loadList(); render(); }
+  $('#sport-drawer').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = false; loadList(); render(); }
 
 /* ---------- data ---------- */
 async function loadList() {
@@ -191,7 +191,32 @@ function flash(t) { const sb = $('#sb'); if (!sb) return; sb.classList.remove('f
 function go(tab, f) { if (tab === 'arcade' || (GUEST && !['home','bets','ledger','rules'].includes(tab))) return; st.tab = tab; if (f) st.filter = f; if (tab !== 'match') { st.mid = null; CUR = null; } slipClose(); render(); scrollTo(0, 0); if (tab === 'home') loadList(); if (GUEST) return; if (tab === 'bets') bets(); if (tab === 'board') board(); if (tab === 'admin') admin(); if (tab === 'ledger') loadLedger(); }
 function open(id) { matchViewEpoch++; st.virtual = false; st.tv = true; st.tab = 'match'; st.mid = id; CUR = null; lastEv = 0; render(); scrollTo(0, 0); loadMatch(); }
 function claimTv() { st.tv = !st.tv; render(); }
+const SPORT_DIRECTORY = [
+  ['all','Cricket','🏏'], ['football','Football / Soccer','⚽'], ['tennis','Tennis','🎾'],
+  ['table-tennis','Table Tennis','🏓'], ['badminton','Badminton','🏸'], ['basketball','Basketball','🏀'],
+  ['volleyball','Volleyball','🏐'], ['hockey','Hockey','🏑'], ['kabaddi','Kabaddi','◈']
+];
+function filterSports(value) {
+  const query = String(value).trim().toLowerCase();
+  const matches = SPORT_DIRECTORY.filter(([, name]) => name.toLowerCase().includes(query));
+  $('#sport-directory').innerHTML = matches.map(([id,name,icon]) => `<button type="button" onclick="S.sport('${id}')"><span aria-hidden="true">${icon}</span> ${name}${id === 'all' ? '' : '<small>Not connected</small>'}</button>`).join('');
+  $('#sport-no-results').hidden = matches.length !== 0;
+}
+function sport(id) {
+  if (!SPORT_DIRECTORY.some(([key]) => key === id)) return;
+  $('#sport-drawer').open = false;
+  go('home',id);
+}
+function fixtureStrip() {
+  if (SOURCE === 'demo' || SOURCE === 'unavailable') return '';
+  const upcoming = LIST.filter(m => !m.demo && !m.started && !m.ended).slice(0,4);
+  const live = LIST.filter(m => !m.demo && m.started && !m.ended).slice(0,6-upcoming.length);
+  const cards = [...live,...upcoming];
+  if (!cards.length) return '';
+  return `<section class="fixture-tray" aria-label="Live and upcoming matches"><div class="fixture-label">Match Centre</div><div class="fixture-strip">${cards.map(m => `<button type="button" class="fixture-chip" data-match-id="${esc(m.id)}" onclick="S.open(this.dataset.matchId)"><small>${m.started ? 'LIVE' : 'UPCOMING'}</small><span>${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</span></button>`).join('')}</div></section>`;
+}
 function nav() {
+  if (!$('#sport-directory').innerHTML) filterSports('');
   $('#sports').innerHTML = [['inplay', '🔴 In-Play'], ['upcoming', '📅 Upcoming'], ['all', '🏏 Cricket'], ['done', '✅ Results'], ['football', 'Football / Soccer'], ['volleyball', 'Volleyball']].map(([k, n]) => `<button class="${st.filter === k && st.tab === 'home' ? 'on' : ''}" onclick="S.go('home','${k}')">${n}</button>`).join('');
   const I = { ledger:'<path d="M4 3h16v18H4z M7 7v2h10V7zm0 5v2h10v-2z"/>', home: '<path d="M3 11l9-8 9 8v10h-6v-6H9v6H3z"/>', bets: '<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/>', board: '<path d="M4 21V10h4v11zm6 0V4h4v17zm6 0v-7h4v7z"/>', rules: '<path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/>', admin: '<path d="M12 12a4 4 0 100-8 4 4 0 000 8zm-8 9c0-4 4-6 8-6s8 2 8 6z"/>' };
   const tabs = [['home', 'Home'], ['bets', 'My Bets'], ['ledger','Ledger'], ['rules', 'Rules']]; if (ME && /admin|super/.test(ME.role)) tabs.push(['admin', ME.role === 'super' ? 'Super Admin' : 'Admin']);
@@ -202,10 +227,11 @@ function nav() {
 const line = m => { if (!m.started && !m.sc[0].b) return ''; const a = m.teams[m.batFirst], b = m.teams[1 - m.batFirst], s = m.sc; return `${a.s} ${s[0].r}/${s[0].w} (${ov(s[0].b)})` + (m.inn || s[1].b ? ` · ${b.s} ${s[1].r}/${s[1].w} (${ov(s[1].b)})` : ''); };
 function home() {
   const F = st.filter, list = LIST.filter(m => !m.demo).filter(m => F === 'inplay' ? m.started && !m.ended : F === 'upcoming' ? !m.started && !m.ended : F === 'done' ? m.ended : true);
-  const unavailableSport = F === 'football' ? 'Football / Soccer' : F === 'volleyball' ? 'Volleyball' : '';
+  const unavailableSport = SPORT_DIRECTORY.find(([id]) => id !== 'all' && F === id)?.[1];
   let h = GUEST ? '<div class="banner"><p>Guest preview · <b>1,000 demo points</b> · <button type="button" class="mini-btn" onclick="S.exitGuest()">Sign in</button></p></div>' : '<div class="banner"><p>Free points only · <b>no money, no deposits, no withdrawals</b>.</p></div>';
   if (unavailableSport) return h + '<h2>' + unavailableSport + '</h2><div class="card empty">No feed connected for this sport.</div>';
   if (SOURCE === 'demo' || SOURCE === 'unavailable') return h + '<div role="status" class="card empty">Match feed unavailable. Try again shortly.</div>';
+  h += fixtureStrip();
   if (!SOURCE) h += '<div class="card empty">Loading matches…</div>';
   else if (!list.length) h += '<div class="card empty">No matches here right now.</div>';
   const g = {}; for (const m of list) (g[m.league] = g[m.league] || []).push(m);
@@ -524,9 +550,11 @@ function render() {
   const reminder = ME?.needsPasswordChange && !PW_LATER ? '<div class="form" role="status"><b>You signed in with a temporary password.</b><p class="sub">Choose your own password, or continue and change it later.</p><button class="btn" onclick="S.adm.pwNow()">Change password</button> <button class="btn ghost" onclick="S.adm.pwLater()">Later</button></div>' : '';
   const guestAccount = GUEST && (st.tab === 'bets' || st.tab === 'ledger');
   const html = guestAccount ? '<div class="card empty">Sign in to view your account.<br><button type="button" class="btn ghost" onclick="S.exitGuest()">Sign in</button></div>' : reminder + { home, match, bets: betsV, ledger: ledgerV, board: boardV, rules: rulesV, admin: adminV }[st.tab]();
+  const fixtureScroll = $('.fixture-strip')?.scrollLeft;
   const fr = st.tab === 'match' && st.tv && $('#view .tvbox iframe');
   if (fr) { const t = document.createElement('div'); t.innerHTML = html; const nb = t.querySelector('.tvbox'); if (nb && nb.querySelector('iframe')?.getAttribute('src') === fr.getAttribute('src')) nb.replaceWith(fr.parentNode); $('#view').replaceChildren(...t.childNodes); }
   else $('#view').innerHTML = html;
+  if (fixtureScroll && $('.fixture-strip')) $('.fixture-strip').scrollLeft = fixtureScroll;
   $('#side').innerHTML = st.tab === 'match' ? side() : '';
 }
 setInterval(() => { if (!ME && !GUEST) return; if (st.tab === 'match') loadMatch(); }, 4000);

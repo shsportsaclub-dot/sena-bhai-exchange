@@ -5,11 +5,21 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1a0d38">
 <title>Sena Bhai · Free Points Exchange</title>
-<link rel="stylesheet" href="style.css?v=profile-guest-1">
+<link rel="stylesheet" href="style.css?v=mobile-sports-3">
 <link rel="icon" href="mark.png">
 </head>
 <body>
 <header id="hdr">
+  <details id="sport-drawer" class="sport-drawer" hidden>
+    <summary aria-label="All Sports"><span aria-hidden="true">☰</span><span>Sports</span></summary>
+    <section class="sport-panel" aria-labelledby="sport-directory-title">
+      <h2 id="sport-directory-title">All Sports</h2>
+      <label for="sport-search">Find a sport</label>
+      <input type="search" id="sport-search" placeholder="Search sports" autocomplete="off" oninput="S.filterSports(this.value)">
+      <div id="sport-directory"></div>
+      <p id="sport-no-results" hidden>No sports match your search.</p>
+    </section>
+  </details>
   <img class="logo" src="logo.png" alt="Sena Bhai">
   <details class="wal" id="wal" hidden>
     <summary aria-label="Profile and demo points"><small id="uname">Points</small><b id="pts">0</b><span id="wallet-net" hidden></span><br><em id="exp">Exp 0</em></summary>
@@ -21,6 +31,6 @@
 <div class="slip" id="slip"></div>
 <div class="bar2" id="tabs" hidden></div>
 <div class="toast" id="toast"></div>
-<script type="module" src="app.js?v=shared-guest-2"></script>
+<script type="module" src="app.js?v=mobile-sports-3"></script>
 </body>
 </html>
