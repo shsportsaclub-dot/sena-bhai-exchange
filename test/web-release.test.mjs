@@ -12,7 +12,7 @@ const rev = 'a'.repeat(40);
 const next = 'b'.repeat(40);
 const sha = 'cc4cc36b860fb21fd67d53b685ed86719c840b52ad326897097d85f67110be5e';
 
-test('login shell publishes a same-origin direct signed APK and coherent release revision', async t=>{
+test('login shell installs as a web app and preserves the old signed APK endpoint', async t=>{
   const s=createServer();
   await new Promise(resolve=>s.listen(0,'127.0.0.1',resolve));
   const port=s.address().port;
@@ -32,7 +32,27 @@ test('login shell publishes a same-origin direct signed APK and coherent release
   assert.match(html,new RegExp('name="sena-web-revision" content="'+rev+'"'));
   assert.match(html,new RegExp('src="app\\.js\\?v='+rev+'"'));
   const app=await (await fetch(base+'/app.js')).text();
-  assert.match(app,/href="\/downloads\/SenaBhai-test\.apk"/);
+  assert.doesNotMatch(app,/Download Sena Bhai Android APK/);
+  assert.match(app,/Install Sena Bhai/);
+  assert.match(html,/<link rel="manifest" href="\/manifest.webmanifest\?v=[^"]+"/);
+  assert.match(html,/<link rel="apple-touch-icon"[^>]+sena-touch-180\.png/);
+  const mf=await fetch(base+'/manifest.webmanifest');
+  assert.match(mf.headers.get('content-type'),/application\/manifest\+json/);
+  const m=await mf.json();
+  assert.equal(m.start_url,'/');assert.equal(m.scope,'/');assert.equal(m.display,'standalone');
+  assert.equal(m.short_name,'Sena Bhai');
+  assert.ok(m.icons.some(x=>x.purpose==='maskable'));
+  for(const icon of [...m.icons,{src:'/sena-touch-180.png',sizes:'180x180'}]){
+    const png=await fetch(new URL(icon.src,base));assert.equal(png.headers.get('content-type'),'image/png');
+    const bytes=Buffer.from(await png.arrayBuffer()),[w,h]=icon.sizes.split('x').map(Number);
+    assert.equal(bytes.readUInt32BE(16),w);assert.equal(bytes.readUInt32BE(20),h);
+  }
+  const sw=await fetch(base+'/sena-web-sw.js');
+  const swCode=await sw.text();
+  assert.match(sw.headers.get('content-type'),/javascript/);
+  assert.match(swCode,/request\.mode!=='navigate'/);
+  assert.doesNotMatch(swCode,/caches\.open|cache\.put/);
+
   assert.match(app,/class="mc-duel"/);
   assert.doesNotMatch(app,/mename-shs-backend\/releases\/download\/android-9/);
   const version=await fetch(base+'/api/web-version');

@@ -89,9 +89,37 @@ document.addEventListener('visibilitychange', checkIdle);
 window.addEventListener('pageshow', checkIdle);
 
 /* ---------- login / first admin ---------- */
-function androidDownloads() {
-  return '<p class="form" style="margin-top:14px"><a class="btn ghost" href="/downloads/SenaBhai-test.apk" download="SenaBhai-test.apk">Download Sena Bhai Android APK</a><br><small class="sub">Android test build · Your device will ask before installation.</small></p>';
+let installPrompt=null, installComplete=false;
+const standaloneApp=()=>installComplete||window.matchMedia?.('(display-mode: standalone)')?.matches===true||globalThis.navigator?.standalone===true;
+window.addEventListener?.('beforeinstallprompt',event=>{event.preventDefault();installPrompt=event;});
+window.addEventListener?.('appinstalled',()=>{
+  installComplete=true;installPrompt=null;
+  for(const panel of document.querySelectorAll?.('.web-app-install')||[])panel.hidden=true;
+});
+if(globalThis.navigator?.serviceWorker)navigator.serviceWorker.register('/sena-web-sw.js',{scope:'/'}).catch(()=>{});
+function webAppInstall(){
+  return standaloneApp()?'':`<section class="web-app-install form" aria-label="Install web app">
+    <button type="button" class="btn ghost" onclick="S.installWebApp(this)"><img src="/sena-icon-192.png" alt="" width="28" height="28"> Install Sena Bhai</button>
+    <p class="sub web-platforms"><span><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 16a8 8 0 0116 0v2H4zM7 9l-2-3m12 3 2-3M9 13h.01m5.99 0h.01" stroke-linecap="round"/></svg> Android</span><span><svg width="13" height="15" viewBox="0 0 20 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="2" width="12" height="20" rx="3"/><path d="M8 18h4" stroke-linecap="round"/></svg> iPhone</span><span>Home Screen · No APK needed</span></p>
+    <div class="web-install-help" hidden>
+      <p><b>Android:</b> Open this link in Chrome. Tap ⋮ → Install and create shortcut → Install. Some versions show Add to Home screen.</p>
+      <p><b>iPhone:</b> Open in Safari. Tap Share → Add to Home Screen. Turn on Open as Web App if shown, then tap Add.</p>
+    </div>
+  </section>`;
 }
+S.installWebApp=async button=>{
+  if(standaloneApp())return;
+  const help=button.closest('.web-app-install')?.querySelector('.web-install-help');
+  if(!installPrompt){if(help)help.hidden=!help.hidden;return;}
+  const event=installPrompt;installPrompt=null;button.disabled=true;
+  try{
+    await event.prompt();
+    const choice=await event.userChoice;
+    if(choice?.outcome==='accepted'){installComplete=true;const panel=button.closest('.web-app-install');if(panel)panel.hidden=true;}
+    else if(help)help.hidden=false;
+  }catch{if(help)help.hidden=false;}
+  finally{button.disabled=false;}
+};
 const eyeIcon='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="M3 3l18 18"/></svg>';
 function passwordInput(id,attrs){
   return `<span class="password-field"><input id="${id}" type="password" ${attrs}><button type="button" class="password-eye" aria-label="Show password" aria-controls="${id}" aria-pressed="false" onclick="S.togglePassword('${id}',this)">${eyeIcon}</button></span>`;
@@ -156,7 +184,7 @@ async function boot(notice = '') {
   <input id="sign-in-code-entry" inputmode="numeric" maxlength="6" autocomplete="off" disabled aria-describedby="screen-code-note"><p id="screen-code-note" class="sub">Generate the on-screen PIN first. Not an SMS code.</p>`}
   <div class="err" id="err" role="status">${esc(notice)}</div><button class="btn" id="go">${need ? 'Create admin' : 'Login'}</button>
   <button type="button" class="btn ghost" id="guest" style="margin-top:8px">Continue as Guest</button>
-  <p class="sub" style="margin-top:12px">Free points game for friends. No money.<br>${need ? 'This first account becomes the main admin.' : 'Ask your admin for an ID and password.'}</p>${androidDownloads()}</div>`;
+  <p class="sub" style="margin-top:12px">Free points game for friends. No money.<br>${need ? 'This first account becomes the main admin.' : 'Ask your admin for an ID and password.'}</p>${webAppInstall()}</div>`;
   let screenCode='',expiresAt=0,previousCode='';
   const clearScreenCode=()=>{
     screenCode='';expiresAt=0;
@@ -1003,7 +1031,7 @@ function boardV() { const net = ME.won - ME.lost;
   return `${ME.role!=='user'?'':`<h2>My points</h2><div class="card"><table><tr><td>${esc(ME.name)} (${esc(ME.id)})</td><td><b style="color:var(--gold)">${fmt(ME.pts)}</b></td></tr><tr><td>In open bets</td><td>${fmt(ME.exposure)}</td></tr><tr><td>Won / Lost</td><td><span class="pos">+${fmt(ME.won)}</span> / <span class="neg">-${fmt(ME.lost)}</span></td></tr><tr><td>Net</td><td class="${net >= 0 ? 'pos' : 'neg'}">${net >= 0 ? '+' : ''}${fmt(net)}</td></tr></table></div>`}
   <h2>Leaderboard</h2><div class="card">${BOARD.length ? `<table><tr><th>#</th><th>Player</th><th>Points</th><th>Net</th></tr>${BOARD.map((u, i) => `<tr${u.id === ME.id ? ' style="background:#2b1250"' : ''}><td>${i + 1}</td><td>${esc(u.name)}</td><td>${fmt(u.pts)}</td><td class="${u.net >= 0 ? 'pos' : 'neg'}">${u.net >= 0 ? '+' : ''}${fmt(u.net)}</td></tr>`).join('')}</table>` : '<div class="empty">Loading…</div>'}</div>
   <div class="form"><b>Change my password</b><div class="two" style="margin-top:8px">${passwordInput('op','placeholder="Old password" autocomplete="current-password"')}${passwordInput('np','placeholder="New password" autocomplete="new-password"')}</div><p class="sub">At least ${ME.role === 'user' ? 6 : 10} characters, including a capital letter and a number.</p><div class="err" id="perr"></div><button class="btn" onclick="S.adm.pw()">Save</button> <button class="btn ghost" onclick="S.logout()">Logout</button></div>`; }
-function rulesV() { return `${playerHelplineMarkup()}${androidDownloads()}<div class="lock"><div>🔒</div><div><b>Free points only.</b> Your Admin adds demo points to your ID. No one can buy, sell, withdraw or transfer points. Points have no cash value.</div></div>
+function rulesV() { return `${playerHelplineMarkup()}${webAppInstall()}<div class="lock"><div>🔒</div><div><b>Free points only.</b> Your Admin adds demo points to your ID. No one can buy, sell, withdraw or transfer points. Points have no cash value.</div></div>
   <div class="card" style="padding:12px 14px"><div class="rules"><h2>How it works</h2><ul>
   <li><b>Back</b> = you think it will happen. Win: points × (odds − 1).</li><li><b>Lay</b> = you think it will not happen. Risk: points × (odds − 1). Win: your points.</li>
   <li><b>Bookmaker</b> rates are per 100 points: back 45 with 100 points wins 45.</li><li><b>Fancy / Session</b>: YES wins if runs reach the line, NO wins if they stay below. Even points (1:1).</li>
