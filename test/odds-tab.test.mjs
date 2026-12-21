@@ -90,3 +90,20 @@ test('covered cricket leagues and international formats match independently, wit
  assert.ok(!out.matches.some(x=>['domestic','qualifiers'].includes(x.id)));
  await s.read(read,true);assert.equal(calls.length,3);
 });
+
+test('automatic Home lookups refresh covered quotes once per window and preserve manual budget',async()=>{
+ const {createOddsTab}=await import('../odds-tab.mjs');
+ let at=Date.parse(start),calls=0;
+ const s=createOddsTab({enabled:true,key:'key',now:()=>at,fetchImpl:async()=>{calls++;return Response.json(market(at));}});
+ const current=()=>[fixture];
+ const simultaneous=await Promise.all(Array.from({length:10},()=>s.read(current,'auto')));
+ assert.equal(calls,1);
+ assert.ok(simultaneous.every(r=>r.matches[0].runners?.[0]?.back===1.8));
+ at+=300_000;
+ assert.equal((await s.read(current,'auto')).matches[0].runners,null);
+ assert.equal(calls,1);
+ await s.read(current,true);assert.equal(calls,2);
+ for(let i=0;i<8;i++){at+=1800_000;await s.read(current,'auto');}
+ assert.equal(calls,7,'six automatic requests plus one manual');
+ await s.read(current,true);assert.equal(calls,8);
+});
