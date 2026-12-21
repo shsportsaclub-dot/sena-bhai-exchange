@@ -40,35 +40,89 @@ const details=(animal)=>{
  const spots=CAT.has(animal)&&animal!=='panther'?'<path d="M138 83h9m18 13h12m65-13h11m-30 13h12m-86 68h8m88 0h8" stroke="#6d4026" stroke-width="8" stroke-linecap="round"/>':'';
  return eyes+spots;
 };
+function leatherGrain(){
+ // Deterministic, irregular leather-cell ridges. No pixel texture is imported.
+ let seed=817;
+ const rnd=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+ const points=Array.from({length:15},(_,y)=>Array.from({length:15},(_,x)=>[x*8+(rnd()-.5)*5+(y%2)*3,y*8+(rnd()-.5)*5]));
+ const p=(x,y)=>points[y][x].map(v=>v.toFixed(1)).join(' ');
+ let path='';
+ for(let y=0;y<14;y++)for(let x=0;x<14;x++){
+   path+='M'+p(x,y)+'L'+p(x+1,y)+'L'+p(x,y+1);
+   if(rnd()>.52)path+='L'+p(x+1,y+1);
+ }
+ return path;
+}
+function braidedStitches(){
+ const curves=[[[537,51],[308,77],[137,221],[91,388]],[[91,388],[15,620],[157,895],[438,954]]];
+ let bodies='',highlights='',sideRows='',carry=0,prior=null;
+ for(const c of curves){
+  for(let n=0;n<=240;n++){
+   const t=n/240, u=1-t;
+   const x=u*u*u*c[0][0]+3*u*u*t*c[1][0]+3*u*t*t*c[2][0]+t*t*t*c[3][0];
+   const y=u*u*u*c[0][1]+3*u*u*t*c[1][1]+3*u*t*t*c[2][1]+t*t*t*c[3][1];
+   if(prior)carry+=Math.hypot(x-prior[0],y-prior[1]);prior=[x,y];
+   if(carry<15)continue;
+   carry-=15;
+   const dx=3*(u*u*(c[1][0]-c[0][0])+2*u*t*(c[2][0]-c[1][0])+t*t*(c[3][0]-c[2][0]));
+   const dy=3*(u*u*(c[1][1]-c[0][1])+2*u*t*(c[2][1]-c[1][1])+t*t*(c[3][1]-c[2][1]));
+   const angle=Math.atan2(dy,dx)*180/Math.PI;
+   const pos='translate('+x.toFixed(1)+' '+y.toFixed(1)+') rotate('+angle.toFixed(1)+')';
+   bodies+='<path d="M-8-5Q-7-11 5-6L9 0Q6 7-5 5L-9 0Z" transform="'+pos+'" />';
+   highlights+='<path d="M-6-5Q-2-8 5-4" transform="'+pos+'" />';
+   const size=Math.hypot(dx,dy), nx=-dy/size, ny=dx/size;
+   for(const side of [-1,1]){
+    const place='translate('+(x+nx*side*13).toFixed(1)+' '+(y+ny*side*13).toFixed(1)+') rotate('+(angle+side*12).toFixed(1)+')';
+    sideRows+='<path d="M-8 0Q-2-5 7-2Q2 5-7 3Z" transform="'+place+'"/>';
+   }
+  }
+ }
+ return '<g fill="url(#sideThread)" stroke="#503626" stroke-width=".8">'+sideRows+'</g><g fill="url(#thread)" stroke="#5b3515" stroke-width="1.15">'+bodies+'</g><g fill="none" stroke="#ffefb2" stroke-opacity=".77" stroke-width="1.4" stroke-linecap="round">'+highlights+'</g>';
+}
+const LEATHER_GRAIN=leatherGrain();
+const STITCHES=braidedStitches();
 export function renderTeamBall([,primary,dark,animal]){
  if(!FACE[animal])throw new Error('Unknown original mascot');
- const seam='M532 93C346 147 202 272 166 413c-48 175 23 344 166 449 42 31 86 56 135 69';
- return `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+ const seam='M537 51C308 77 137 221 91 388C15 620 157 895 438 954';
+ return `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" data-finish="leather-v2">
 <defs>
- <radialGradient id="round" cx=".34" cy=".20" r=".83"><stop stop-color="white" stop-opacity=".66"/><stop offset=".29" stop-color="${primary}"/><stop offset=".76" stop-color="${dark}"/><stop offset="1" stop-color="#110e18"/></radialGradient>
- <linearGradient id="gold" x2=".86" y2="1"><stop stop-color="#ffedaf"/><stop offset=".27" stop-color="#dca75d"/><stop offset=".53" stop-color="#fff3c0"/><stop offset=".79" stop-color="#a66a30"/><stop offset="1" stop-color="#eabe70"/></linearGradient>
- <radialGradient id="glint" cx=".37" cy=".19" r=".62"><stop stop-color="#fff4e6" stop-opacity=".31"/><stop offset=".67" stop-color="#fff4e6" stop-opacity="0"/></radialGradient>
- <pattern id="grain" width="17" height="19" patternUnits="userSpaceOnUse"><circle cx="2" cy="4" r="1.1" fill="#fff" opacity=".19"/><circle cx="11" cy="10" r="1.1" opacity=".19"/><circle cx="8" cy="17" r=".9" fill="#ddd" opacity=".12"/></pattern>
- <clipPath id="ball"><circle cx="512" cy="512" r="438"/></clipPath>
+ <radialGradient id="round" cx=".34" cy=".22" r=".85"><stop stop-color="#f6dccc"/><stop offset=".21" stop-color="${primary}"/><stop offset=".66" stop-color="${dark}"/><stop offset="1" stop-color="#100c14"/></radialGradient>
+ <radialGradient id="softbox" cx=".51" cy=".31" r=".49"><stop stop-color="#fff5e9" stop-opacity=".38"/><stop offset=".44" stop-color="#ffe4cb" stop-opacity=".11"/><stop offset="1" stop-color="#fff6e0" stop-opacity="0"/></radialGradient>
+ <linearGradient id="panel" x2="1" y2=".2"><stop stop-color="${dark}" stop-opacity=".52"/><stop offset=".55" stop-color="${primary}" stop-opacity=".34"/><stop offset="1" stop-color="${dark}" stop-opacity=".52"/></linearGradient>
+ <linearGradient id="gold" x2=".7" y2="1"><stop stop-color="#fff7c2"/><stop offset=".27" stop-color="#b97a37"/><stop offset=".50" stop-color="#fff0a6"/><stop offset=".70" stop-color="#cc8e41"/><stop offset="1" stop-color="#6d361b"/></linearGradient>
+ <linearGradient id="metalFace" x2=".8" y2="1"><stop stop-color="${primary}"/><stop offset=".35" stop-color="${dark}"/><stop offset=".68" stop-color="${primary}"/><stop offset="1" stop-color="#22151b"/></linearGradient>
+ <linearGradient id="sideThread" x2=".3" y2="1"><stop stop-color="#ffda9d"/><stop offset=".35" stop-color="${primary}"/><stop offset="1" stop-color="${dark}"/></linearGradient>
+ <linearGradient id="thread" x1="0" y1="0" x2=".35" y2="1"><stop stop-color="#fff2ab"/><stop offset=".31" stop-color="#d6a04d"/><stop offset=".7" stop-color="#926028"/><stop offset="1" stop-color="#563416"/></linearGradient>
+ <pattern id="leatherCells" width="112" height="112" patternUnits="userSpaceOnUse"><path d="${LEATHER_GRAIN}" fill="none" stroke="#231323" stroke-opacity=".30" stroke-width=".63"/><path d="${LEATHER_GRAIN}" transform="translate(.5 .75)" fill="none" stroke="#fff5e2" stroke-opacity=".27" stroke-width=".57"/></pattern>
+ <pattern id="pores" width="11" height="13" patternUnits="userSpaceOnUse"><circle cx="2" cy="3" r=".52" fill="#160d17" opacity=".34"/><circle cx="8" cy="9" r=".44" fill="#ffead5" opacity=".27"/></pattern>
+ <clipPath id="ball"><circle cx="512" cy="512" r="470"/></clipPath>
+ <clipPath id="metalCut"><path d="${FACE[animal]}"/></clipPath>
 </defs>
 <g clip-path="url(#ball)">
- <circle cx="512" cy="512" r="438" fill="url(#round)"/>
- <circle cx="512" cy="512" r="438" fill="url(#grain)"/>
- <circle cx="512" cy="512" r="438" fill="url(#glint)"/>
- <path d="${seam}" fill="none" stroke="#150b08" stroke-opacity=".65" stroke-width="48" transform="translate(7 6)"/>
- <path d="${seam}" fill="none" stroke="#765126" stroke-width="34"/>
- <path d="${seam}" fill="none" stroke="#d6a158" stroke-width="23"/>
- <path d="${seam}" fill="none" stroke="#ffdd93" stroke-width="13" stroke-linecap="round" stroke-dasharray="9 16" transform="translate(-4 -2)"/>
- <path d="${seam}" fill="none" stroke="#805124" stroke-width="10" stroke-dasharray="10 15" stroke-dashoffset="11" transform="translate(4 4)"/>
+ <circle cx="512" cy="512" r="470" fill="url(#round)"/>
+ <path d="M610 25Q860 96 957 379q70 285-129 532 58-305-53-527Q724 245 572 43Z" fill="url(#panel)"/>
+ <circle cx="512" cy="512" r="470" fill="url(#leatherCells)"/>
+ <circle cx="512" cy="512" r="470" fill="url(#pores)"/>
+ <ellipse cx="536" cy="300" rx="351" ry="310" transform="rotate(-12 536 300)" fill="url(#softbox)"/>
+ <path d="${seam}" fill="none" stroke="#1b100c" stroke-opacity=".67" stroke-width="50" stroke-linecap="round" transform="translate(5 5)"/>
+ <path d="${seam}" fill="none" stroke="${dark}" stroke-width="40" stroke-linecap="round"/>
+ <path d="${seam}" fill="none" stroke="${primary}" stroke-width="9" stroke-linecap="round" stroke-dasharray="14 8" transform="translate(11 -3)"/>
+ <path d="${seam}" fill="none" stroke="#f8d18e" stroke-width="2.3" transform="translate(15 -3)" opacity=".56"/>
+ <path d="${seam}" fill="none" stroke="#70441c" stroke-width="20" stroke-linecap="round"/>
+ ${STITCHES}
 </g>
-<circle cx="512" cy="512" r="437" fill="none" stroke="#140d16" stroke-opacity=".55" stroke-width="2"/>
-<g transform="translate(330 345) scale(1.28)">
- <path d="${FACE[animal]}" fill="#2b1a1a" opacity=".88" transform="translate(0 8)"/>
- <path d="${FACE[animal]}" fill="url(#gold)" stroke="#f6dc94" stroke-width="3" stroke-linejoin="round"/>
+<circle cx="512" cy="512" r="469" fill="none" stroke="#2b1720" stroke-opacity=".59" stroke-width="2"/>
+<g transform="translate(314 316) scale(1.48)">
+ <path d="${FACE[animal]}" fill="#1a1016" opacity=".32" stroke="#1a1016" stroke-width="10" stroke-linejoin="round" transform="translate(6 10)"/>
+ <path d="${FACE[animal]}" fill="#3f2516" stroke="#4f2e17" stroke-width="8" stroke-linejoin="round" transform="translate(0 5)"/>
+ <path d="${FACE[animal]}" fill="url(#metalFace)" stroke="url(#gold)" stroke-width="7" stroke-linejoin="round"/>
+ <g clip-path="url(#metalCut)"><rect x="24" y="2" width="360" height="245" fill="url(#leatherCells)" opacity=".53"/></g>
+ <path d="${FACE[animal]}" fill="none" stroke="#fff2ab" stroke-opacity=".44" stroke-width="1.35" stroke-linejoin="round" transform="translate(-.6 -.85)"/>
  ${details(animal)}
 </g>
 </svg>\n`;
 }
+
 const FOLDER='team-dps/silver-2026-27';
 const LIMIT_PATH='public/generated-team-dps.json';
 function dayIST(d){return new Date(d.getTime()+19_800_000).toISOString().slice(0,10);}

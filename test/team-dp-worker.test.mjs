@@ -28,3 +28,13 @@ test('each approved queue key gets distinct transparent artwork without external
   assert.doesNotMatch(svg,/<image\b|<text\b|href=|<script\b/i);
  }
 });
+
+test('reviewed leather finish is applied to each existing SVG without changing its generation date',()=>{
+ const root=new URL('../public/',import.meta.url);
+ const status=JSON.parse(readFileSync(new URL('generated-team-dps.json',root),'utf8'));
+ for(const row of QUEUE.filter(([key])=>Object.hasOwn(status.generated,key))){
+  const actual=readFileSync(new URL('team-dps/silver-2026-27/'+row[0]+'.svg',root),'utf8');
+  assert.equal(actual,renderTeamBall(row));
+  assert.match(actual,/data-finish="leather-v2"/);
+ }
+});
