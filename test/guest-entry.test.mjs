@@ -40,6 +40,7 @@ test('direct demo opens at 1,000 and preserves an existing sign-in without authe
 test('guest entry still works after the login session check fails', async () => {
   const {get,storage} = openApp('',null,async p=>p==='/api/setup'?response({needAdmin:false}):p==='/api/login'?response({token:'partial',me:{id:'player'}}):response({error:'Try again'},false));
   await new Promise(resolve=>setImmediate(resolve));
+  get('#sign-in-code-refresh').onclick();
   get('#sign-in-code-entry').value=get('#sign-in-code-display').textContent;
   await get('#go').onclick();
   get('#guest').onclick();
@@ -151,7 +152,8 @@ for (const role of ['super','admin','user']) {
       return response({matches:[],source:'live'});
     });
     await new Promise(resolve=>setImmediate(resolve));
-    get('#sign-in-code-entry').value=get('#sign-in-code-display').textContent;
+    get('#sign-in-code-refresh').onclick();
+  get('#sign-in-code-entry').value=get('#sign-in-code-display').textContent;
   await get('#go').onclick();
     await new Promise(resolve=>setImmediate(resolve));
     if(role==='user'){
@@ -764,4 +766,24 @@ test('Full view keeps the same player if native fullscreen is blocked and restor
  })()`,context);
  assert.equal(JSON.stringify(open),'[true,"true",true]');
  assert.equal(JSON.stringify(closed),'[false,"false",true]');
+});
+test('login waits for Generate PIN before displaying and accepting the screen code',async()=>{
+  const seen=[];
+  const {get}=openApp('',null,async p=>{
+    seen.push(p);
+    if(p==='/api/setup')return response({needAdmin:false});
+    return response({error:'Test login not completed'},false);
+  });
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(get('#sign-in-code-display').textContent??'','');
+  assert.match(get('#view').innerHTML,/Generate PIN/);
+  await get('#go').onclick();
+  assert.ok(!seen.includes('/api/login'));
+  get('#sign-in-code-refresh').onclick();
+  const pin=get('#sign-in-code-display').textContent;
+  assert.match(pin,/^[0-9]{6}$/);
+  get('#sign-in-code-entry').value=pin;
+  await get('#go').onclick();
+  assert.ok(seen.includes('/api/login'));
+  assert.equal(get('#sign-in-code-display').textContent,'');
 });
