@@ -515,3 +515,13 @@ html:has(.match-tv-dock .tvbox.is-theater){overflow:hidden}
 
 .whatsapp-helpline{display:block;color:var(--ok);font-weight:750;min-height:44px;padding:11px 8px;text-decoration:underline;text-underline-offset:3px}
 .whatsapp-helpline[hidden]{display:none}
+
+.web-app-install{text-align:center;margin-top:14px}
+.web-app-install .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+.web-app-install .btn img{flex:none;display:block;width:28px;height:28px;margin:0;border-radius:5px}
+.web-app-install .sub{margin-top:6px}
+.web-install-help{margin-top:9px;text-align:left;font-size:13px}
+.web-install-help p+p{margin-top:6px}
+
+.web-platforms{display:flex;flex-wrap:wrap;justify-content:center;gap:2px 10px}
+.web-platforms span{display:inline-flex;align-items:center;gap:3px}
