@@ -30,13 +30,14 @@
     <aside class="wallet-menu" id="profile-panel" aria-labelledby="profile-title">
       <div class="profile-heading"><h2 id="profile-title">My Profile</h2><button type="button" id="profile-close" aria-label="Close profile panel" onclick="S.closeProfile()">✕</button></div>
       <div id="profile-details">
-        <p class="profile-identity"><strong id="profile-name"></strong><small id="profile-id"></small></p>
+        <p class="profile-identity"><strong id="profile-name"></strong><small id="profile-id"></small><small id="profile-mobile" hidden></small></p>
         <div class="profile-metrics">
           <div id="profile-balance"><small id="profile-balance-label">Available points</small><strong id="profile-points">0</strong></div>
           <div><small>Exposure</small><strong id="profile-risk">0</strong></div>
           <div><small>Profit / Loss</small><strong id="profile-net">0</strong></div>
         </div>
         <p class="sub" id="profile-managed" hidden></p>
+        <details id="profile-point-notices" hidden><summary>Points notifications</summary><div id="point-notices-list" aria-live="polite"></div></details>
         <input type="file" id="profile-photo-input" accept="image/jpeg,image/png,image/webp" hidden>
         <button type="button" id="profile-photo-pick">Choose profile photo</button>
         <button type="button" id="profile-photo-remove" hidden>Remove profile photo</button>
