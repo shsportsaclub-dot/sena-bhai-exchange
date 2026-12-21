@@ -35,6 +35,11 @@ test('login shell installs as a web app and preserves the old signed APK endpoin
   assert.doesNotMatch(app,/Download Sena Bhai Android APK/);
   assert.match(app,/Install Sena Bhai/);
   assert.match(html,/<button[^>]+id="header-install-logo"[^>]+S\.installWebApp/);
+  assert.doesNotMatch(html,/header-install-symbol/);
+  assert.doesNotMatch(app,/On Android, tap|Home Screen or desktop/);
+  assert.match(app,/Browser ⋮ → Install or Add to Home screen/);
+  assert.match(app,/class="web-install-help" hidden/);
+  assert.match(app,/aria-label="Dismiss install tip"/);
   assert.match(app,/event\.prompt\(\)/);
   assert.match(app,/installInstructions\(/);
   for(const system of ['android','apple','windows'])assert.ok(app.includes("S.installWebApp(this,'"+system+"')"),system+' needs an install button');
