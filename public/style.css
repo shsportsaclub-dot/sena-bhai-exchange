@@ -138,3 +138,13 @@ header .logo{height:62px;margin:-4px 0 -2px;filter:drop-shadow(0 2px 4px #0008)}
 [hidden]{display:none!important}
 #side:empty{display:none!important}
 .layout:has(#side:empty){display:block}
+
+/* The guest arcade runs inside the normal app shell, with no account controls. */
+.guest-demo { max-width:560px; margin:12px auto; padding:clamp(14px,4vw,28px); text-align:center; }
+.guest-demo h2 { justify-content:center; margin:.35rem 0; }
+.guest-kicker { font-size:.72rem; font-weight:800; letter-spacing:.11em; }
+.guest-reels { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin:18px 0; }
+.guest-reels span { display:grid; min-height:72px; place-items:center; border-radius:12px; background:#130f23; border:1px solid #7769a4; font-size:clamp(1.5rem,8vw,2.6rem); }
+.guest-note { min-height:2.5em; margin:8px 0; }
+.guest-actions { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin-bottom:12px; }
+.guest-actions button { min-height:44px; }

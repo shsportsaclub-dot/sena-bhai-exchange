@@ -1,5 +1,6 @@
 // Sena Bhai · Free Points Exchange (browser). Points only — no money, no buying, no transfers.
 import { ov } from './rates.mjs';
+import { createGuestSlots, GUEST_SYMBOLS, SPIN_POINTS, MATCH_POINTS } from './guest-slots.mjs';
 const $ = s => document.querySelector(s), fmt = n => Math.round(n || 0).toLocaleString('en-IN');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pendingGrants = new Map();
@@ -101,19 +102,64 @@ async function boot(notice = '') {
 }
 function showGuest() {
   if (TOKEN || ME) return;
-  $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true;
+  const guest = createGuestSlots();
+  let mode = 'slots', last = null, note = 'Match three symbols.';
+  $('#sports').hidden = true;
+  $('#tabs').hidden = $('#wal').hidden = false;
   $('#side').innerHTML = '';
-  $('#view').innerHTML = `<div class="login"><img src="logo.png" alt=""><h2 style="justify-content:center">Guest Demo</h2>
-  <div class="card" style="text-align:center;padding:16px"><strong style="font-size:2rem">1,000</strong><br>Demo points</div>
-  <p class="sub">Preview only. These points are not saved, transferable, or connected to a Player ID.</p>
-  <button type="button" class="btn ghost" id="guest-exit">Back to Login</button>${androidDownloads()}</div>
-  <h2>Cricket preview</h2><div id="demo-matches" aria-live="polite" class="card empty">Loading matches…</div>`;
-  const list = $('#demo-matches');
-  $('#guest-exit').onclick = boot;
-  api('/api/matches').then(j => {
-    const matches = (Array.isArray(j.matches) ? j.matches : []).filter(m => m.teams?.length === 2).slice(0, 8);
-    list.innerHTML = matches.length ? matches.map(m => `<div class="mrow" style="text-align:left;padding:10px"><div><b>${esc(m.teams[0].n)} vs ${esc(m.teams[1].n)}</b><div class="sub">${m.demo || j.source === 'demo' ? 'DEMO · ' : ''}${esc(m.status || '')}</div></div></div>`).join('') : 'No matches to preview right now.';
-  }).catch(() => { list.textContent = 'Match preview unavailable.'; });
+  function wallet() {
+    $('#uname').textContent = 'Guest Demo';
+    $('#pts').textContent = fmt(guest.balance);
+    $('#exp').textContent = 'Demo points only';
+  }
+  function display() {
+    wallet();
+    $('#tabs').innerHTML = `<button id="guest-slots" class="${mode === 'slots' ? 'on' : ''}" aria-pressed="${mode === 'slots'}">Slot Demo</button><button id="guest-cricket" class="${mode === 'cricket' ? 'on' : ''}" aria-pressed="${mode === 'cricket'}">Cricket Preview</button><button id="guest-exit">Back to Login</button>`;
+    $('#guest-slots').onclick = () => select('slots');
+    $('#guest-cricket').onclick = () => select('cricket');
+    $('#guest-exit').onclick = () => {
+      $('#tabs').hidden = $('#wal').hidden = true;
+      $('#tabs').innerHTML = '';
+      boot();
+    };
+    if (mode === 'slots') {
+      const reels = last?.reels ?? GUEST_SYMBOLS.slice(0,3);
+      $('#view').innerHTML = `<section class="card guest-demo" aria-labelledby="guest-title">
+        <div class="guest-kicker">PLAY-POINTS ONLY</div><h2 id="guest-title">Slot Demo</h2>
+        <p>Start with 1,000 demo points. No money or prizes.</p>
+        <div class="guest-reels" id="guest-reels">${reels.map(x=>`<span role="img" aria-label="${x.label}">${x.icon}</span>`).join('')}</div>
+        <p class="guest-note" id="guest-note" role="status">${esc(note)}</p>
+        <div class="guest-actions"><button class="btn" id="guest-spin"${guest.balance < SPIN_POINTS ? ' disabled' : ''}>Spin · ${SPIN_POINTS} demo points</button>
+        <button class="btn ghost" id="guest-reset">Reset to 1,000</button></div>
+        <p class="sub">Three matching symbols add ${MATCH_POINTS} demo points. Points reset on entry and never link to a real account.</p>
+      </section>${androidDownloads()}`;
+      $('#guest-spin').onclick = () => {
+        const result = guest.spin();
+        if (!result) return;
+        last = result;
+        note = result.reward ? `Three match! +${result.reward} demo points.` : 'No match.';
+        if (guest.balance < SPIN_POINTS) note += ' Reset the demo to spin again.';
+        $('#guest-reels').querySelectorAll('span').forEach((el,i)=>{el.textContent=last.reels[i].icon;el.setAttribute('aria-label',last.reels[i].label);});
+        $('#guest-note').textContent = note;
+        $('#guest-spin').disabled = guest.balance < SPIN_POINTS;
+        wallet();
+      };
+      $('#guest-reset').onclick = () => {
+        guest.reset();last=null;note='Demo reset to 1,000 points.';
+        display();$('#guest-reset').focus();
+      };
+      return;
+    }
+    $('#view').innerHTML = `<h2 id="guest-title">Cricket Preview</h2><div id="demo-matches" aria-live="polite" class="card empty">Loading matches…</div>${androidDownloads()}`;
+    const list = $('#demo-matches');
+    api('/api/matches').then(j => {
+      if (!list.isConnected) return;
+      const matches=(Array.isArray(j.matches) ? j.matches : []).filter(m=>m.teams?.length===2).slice(0,8);
+      list.innerHTML=matches.length ? matches.map(m=>`<div class="mrow" style="text-align:left;padding:10px"><div><b>${esc(m.teams[0].n)} vs ${esc(m.teams[1].n)}</b><div class="sub">${m.demo || j.source==='demo' ? 'DEMO · ' : ''}${esc(m.status || '')}</div></div></div>`).join('') : 'No matches to preview right now.';
+    }).catch(()=>{if(list.isConnected) list.textContent='Match preview unavailable.';});
+  }
+  function select(next) { mode=next;display();scrollTo(0,0);$('#guest-title').tabIndex=-1;$('#guest-title').focus(); }
+  select('slots');
 }
 function logout(notice = '') { sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; PW_LATER = false; pendingGrants.clear(); NEWCRED = null; BETS = []; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; TOKEN = null; ME = null; ls.set('tok', null); $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
 function start() { $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = false; loadList(); render(); }
