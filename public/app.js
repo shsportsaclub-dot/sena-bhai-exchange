@@ -9,6 +9,8 @@ const ls = { get(k) { try { return localStorage.getItem('sb_' + k) } catch { ret
 let ledger = {entries:[],accounts:[]}, ledgerSeq = 0;
 let TOKEN = ls.get('tok'), ME = null, SET = {}, LIST = [], SOURCE = '', CUR = null, MINE = [], USED = 0, slip = null, lastPx = {}, lastEv = 0;
 let GUEST = false;
+const management = () => !GUEST && (ME?.role === 'super' || ME?.role === 'admin');
+let accountsError = '';
 const st = { tab: 'home', filter: 'inplay', mid: null, tv: true };
 async function api(p, body, autoLogout = true) {
   const requestToken = TOKEN;
@@ -130,7 +132,7 @@ function exitGuest() {
   if (new URLSearchParams(location.search).get('demo') === '1') { location.assign(location.pathname); return; }
   boot();
 }
-function logout(notice = '') { $('#wal').open = false; resetArcade(); sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; PW_LATER = false; pendingGrants.clear(); ledger={entries:[],accounts:[]};ledgerSeq++; NEWCRED = null; BETS = []; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; TOKEN = null; ME = null; ls.set('tok', null); $('#sport-drawer').open = false; $('#sport-drawer').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
+function logout(notice = '') { $('#wal').open = false; resetArcade(); sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; PW_LATER = false; pendingGrants.clear(); ledger={entries:[],accounts:[]};ledgerSeq++; NEWCRED = null; BETS = []; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; accountsError = ''; TOKEN = null; ME = null; ls.set('tok', null); $('#sport-drawer').open = false; $('#sport-drawer').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
 function start() {
   $('#account-signout').textContent = 'Logout';
   $('#account-signout').onclick = () => logout();
@@ -140,7 +142,13 @@ function start() {
     go('admin');
     document.getElementById('user-accounts')?.scrollIntoView();
   };
-  $('#sport-drawer').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = false; loadList(); render(); }
+  $('#wal').hidden = $('#tabs').hidden = false;
+  $('#sport-drawer').hidden = $('#sports').hidden = management();
+  if (management()) {
+    go('admin');
+    if (ME.role === 'super') void loadList(); // Used by the existing Live TV match selector.
+  } else go('home');
+}
 
 /* ---------- data ---------- */
 async function loadList() {
@@ -150,6 +158,12 @@ async function loadList() {
     SOURCE = j.source || 'live';
   } catch { if (SOURCE && SOURCE !== 'unavailable') return; SOURCE = 'unavailable'; }
   if (st.tab === 'home') render();
+  const picker = ME?.role === 'super' && document.getElementById?.('tv-match');
+  if (picker) {
+    const chosen = picker.value;
+    picker.innerHTML = tvMatchOptions();
+    if (LIST.some(m => !m.demo && m.id === chosen)) picker.value = chosen;
+  }
 }
 let matchViewEpoch = 0, matchRequest = 0, appliedMatchRequest = 0;
 async function loadMatch() {
@@ -188,8 +202,8 @@ function wallet() {
 function flash(t) { const sb = $('#sb'); if (!sb) return; sb.classList.remove('flash'); void sb.offsetWidth; sb.dataset.ev = t; sb.classList.add('flash'); }
 
 /* ---------- navigation ---------- */
-function go(tab, f) { if (tab === 'arcade' || (GUEST && !['home','bets','ledger','rules'].includes(tab))) return; st.tab = tab; if (f) st.filter = f; if (tab !== 'match') { st.mid = null; CUR = null; } slipClose(); render(); scrollTo(0, 0); if (tab === 'home') loadList(); if (GUEST) return; if (tab === 'bets') bets(); if (tab === 'board') board(); if (tab === 'admin') admin(); if (tab === 'ledger') loadLedger(); }
-function open(id) { matchViewEpoch++; st.virtual = false; st.tv = true; st.tab = 'match'; st.mid = id; CUR = null; lastEv = 0; render(); scrollTo(0, 0); loadMatch(); }
+function go(tab, f) { if (tab === 'arcade' || (tab === 'admin' && !management()) || (management() && !['admin','ledger','board'].includes(tab)) || (GUEST && !['home','bets','ledger','rules'].includes(tab))) return; st.tab = tab; if (f) st.filter = f; if (tab !== 'match') { st.mid = null; CUR = null; } slipClose(); render(); scrollTo(0, 0); if (tab === 'home') loadList(); if (GUEST) return; if (tab === 'bets') bets(); if (tab === 'board') board(); if (tab === 'admin') admin(); if (tab === 'ledger') loadLedger(); }
+function open(id) { if (management()) return; matchViewEpoch++; st.virtual = false; st.tv = true; st.tab = 'match'; st.mid = id; CUR = null; lastEv = 0; render(); scrollTo(0, 0); loadMatch(); }
 function claimTv() { st.tv = !st.tv; render(); }
 const SPORT_DIRECTORY = [
   ['all','Cricket','🏏'], ['football','Football / Soccer','⚽'], ['tennis','Tennis','🎾'],
@@ -219,7 +233,9 @@ function nav() {
   if (!$('#sport-directory').innerHTML) filterSports('');
   $('#sports').innerHTML = [['inplay', '🔴 In-Play'], ['upcoming', '📅 Upcoming'], ['all', '🏏 Cricket'], ['done', '✅ Results'], ['football', 'Football / Soccer'], ['volleyball', 'Volleyball']].map(([k, n]) => `<button class="${st.filter === k && st.tab === 'home' ? 'on' : ''}" onclick="S.go('home','${k}')">${n}</button>`).join('');
   const I = { ledger:'<path d="M4 3h16v18H4z M7 7v2h10V7zm0 5v2h10v-2z"/>', home: '<path d="M3 11l9-8 9 8v10h-6v-6H9v6H3z"/>', bets: '<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/>', board: '<path d="M4 21V10h4v11zm6 0V4h4v17zm6 0v-7h4v7z"/>', rules: '<path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/>', admin: '<path d="M12 12a4 4 0 100-8 4 4 0 000 8zm-8 9c0-4 4-6 8-6s8 2 8 6z"/>' };
-  const tabs = [['home', 'Home'], ['bets', 'My Bets'], ['ledger','Ledger'], ['rules', 'Rules']]; if (ME && /admin|super/.test(ME.role)) tabs.push(['admin', ME.role === 'super' ? 'Super Admin' : 'Admin']);
+  const tabs = management()
+    ? [['admin', ME.role === 'super' ? 'Super Admin' : 'Admin'], ['ledger', 'Ledger'], ['board', 'Account']]
+    : [['home', 'Home'], ['bets', 'My Bets'], ['ledger','Ledger'], ['rules', 'Rules']];
   $('#tabs').innerHTML = tabs.map(([k, n]) => `<button class="${st.tab === k || (k === 'home' && st.tab === 'match') ? 'on' : ''}" onclick="S.go('${k}')"><svg viewBox="0 0 24 24" fill="currentColor">${I[k]}</svg>${n}</button>`).join('');
 }
 
@@ -437,11 +453,29 @@ function historyV() {
   }).join('')}</tbody></table></div>` : `<div class="empty">${busy ? 'Loading bet history…' : loaded ? 'No bets recorded for this selection' : 'Choose a player or refresh history'}</div>`}
   ${next ? `<button class="btn ghost" onclick="S.adm.history(document.getElementById('history-id').value, true)" ${busy ? 'disabled' : ''}>Load older bets</button>` : ''}</div>`;
 }
-async function admin() { try { ADM = await api('/api/admin/users'); if (ME?.role === 'super' && !HISTORY.loaded && !HISTORY.busy) { await loadHistory(); } else render(); } catch (e) { toast(e.message); } }
+async function admin() {
+  if (!management()) return;
+  const epoch = sessionEpoch;
+  accountsError = '';
+  try {
+    const data = await api('/api/admin/users');
+    if (epoch !== sessionEpoch || !management()) return;
+    ADM = data;
+    if (st.tab !== 'admin') return;
+    if (ME.role === 'super' && !HISTORY.loaded && !HISTORY.busy) await loadHistory();
+    else render();
+  } catch (e) {
+    if (epoch !== sessionEpoch || !management()) return;
+    accountsError = e.message;
+    if (st.tab === 'admin') render();
+  }
+}
+function tvMatchOptions() {
+  return '<option value="">Select a real match</option>' + LIST.filter(m => !m.demo).map(m => `<option value="${esc(m.id)}">${esc(m.teams[0].n)} vs ${esc(m.teams[1].n)} · ${esc(m.league)}</option>`).join('');
+}
 function liveTvAdminV() {
   if (ME?.role !== 'super') return '';
-  const options = LIST.filter(m => !m.demo).map(m => `<option value="${esc(m.id)}">${esc(m.teams[0].n)} vs ${esc(m.teams[1].n)} · ${esc(m.league)}</option>`).join('');
-  return `<h2>Live TV</h2><div class="form"><label for="tv-match">Match</label><select id="tv-match"><option value="">Select a real match</option>${options}</select>
+  return `<h2>Live TV</h2><div class="form"><label for="tv-match">Match</label><select id="tv-match">${tvMatchOptions()}</select>
   <label for="tv-url">Official YouTube video or livestream URL</label><input id="tv-url" type="url" placeholder="https://www.youtube.com/live/…" autocomplete="off">
   <label><input id="tv-authorized" type="checkbox" style="width:auto"> I own this broadcast or have permission to embed it here.</label>
   <p class="sub">Displayed only on the selected match. Embedding must be enabled on YouTube.</p>
@@ -449,14 +483,16 @@ function liveTvAdminV() {
   <button class="btn" onclick="S.adm.setTv(this)">Save Live TV</button> <button class="btn ghost" onclick="S.adm.setTv(this, true)">Remove link</button></div>`;
 }
 function adminV() {
-  if (!ADM) return '<div class="card empty">Loading…</div>';
   const owner = ME.role === 'super';
+  const heading = `<h2>${owner ? 'Super Admin Panel' : 'Admin Panel'}</h2>`;
+  const retry = `<div class="card" role="alert">${esc(accountsError)} <button type="button" class="mini-btn" onclick="S.go('admin')">Retry</button></div>`;
+  if (!ADM) return heading + (accountsError ? retry : '<div class="card empty" role="status">Loading accounts…</div>');
   const admins = ADM.users.filter(u => u.role === 'admin');
   const users = ADM.users.filter(u => u.role === 'user');
   const actions = u => `${(u.role==='admin'?u.budget:u.pts)>0 ? `<button class="mini-btn" onclick="S.adm.returnPoints(this,'${u.id}',${u.role==='admin'?u.budget:u.pts})">Return Points</button> ` : ''}<button class="mini-btn" onclick="S.adm.reset('${u.id}')">New password</button> <button class="mini-btn ${u.blocked ? '' : 'red'}" onclick="S.adm.block('${u.id}',${!u.blocked})">${u.blocked ? 'Unblock' : 'Block'}</button>`;
   const rows = (list, kind) => list.length ? list.map(u => `<div class="form" data-account-search="${esc(u.name+' '+u.id)}" style="margin:8px 0"><b>${esc(u.name)}</b> <span class="sub">${esc(u.id)}${u.blocked ? ' · BLOCKED' : ''}</span><p>${kind === 'admin' ? 'Remaining allocation: ' + fmt(u.budget) : 'Points: ' + fmt(u.pts)}</p>
     ${u.blocked ? '' : kind === 'admin' ? `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}',true)">Allocate Points</button> ` : `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}')">Add Points</button> `}${actions(u)}</div>`).join('') : '<p class="sub">No accounts yet.</p>';
-  return `<h2>${owner ? 'Super Admin Panel' : 'Admin Panel'}</h2>
+  return `${heading}${accountsError ? retry : ''}
     <div class="card" style="padding:12px"><b>${owner ? 'Super Admin reserve' : 'My remaining allocation'}: ${fmt(ADM.budget)}</b><p class="sub">Demo points only. No cash value.</p></div>
     <h2 id="user-accounts">Create Account</h2><div class="form">${NEWCRED ? `<div class="cred">ID: ${esc(NEWCRED.id)}<br>Temporary password: ${esc(NEWCRED.pw)}<br><span class="sub">Share privately with this account holder. They will be prompted to change it.</span> <button class="mini-btn" onclick="S.adm.hideCredential()">Hide</button></div>` : ''}
     <div class="two"><div><label for="cn">Name</label><input id="cn" placeholder="Account name"></div><div><label for="ci">Login ID</label><input id="ci" placeholder="e.g. ravi01" autocapitalize="none"></div></div>
@@ -559,7 +595,7 @@ function render() {
 }
 setInterval(() => { if (!ME && !GUEST) return; if (st.tab === 'match') loadMatch(); }, 4000);
 setInterval(() => { if (!ME && !GUEST) return; if (ME) loadMe(); if (st.tab === 'home') loadList(); }, 15000);
-setInterval(() => { if (ME && LIST.length === 0) loadList(); }, 3000);
+setInterval(() => { if (ME && st.tab === 'home' && LIST.length === 0) loadList(); }, 3000);
 const setupTicket = new URLSearchParams(location.hash.slice(1)).get('owner-setup');
 if (/^[a-f0-9]{64}$/.test(setupTicket || '')) {
   history.replaceState(null, '', location.pathname + location.search);

@@ -132,3 +132,39 @@ test('shared home shows a real only fixture strip and a searchable sports drawer
  vm.runInNewContext("go('home','tennis')",context);
  assert.match(get('#view').innerHTML,/Tennis[\s\S]+No feed connected/);
 });
+
+for (const role of ['super','admin','user']) {
+  test('same login opens the '+role+' interface using the server role, not the username', async () => {
+    const requests=[];
+    const me={id:'arbitrary-id',name:'Account Name',role,pts:0};
+    const {get,context}=openApp('',null,async path=>{
+      requests.push(path);
+      if(path==='/api/setup')return response({needAdmin:false});
+      if(path==='/api/login')return response({token:'test',me:{...me,role:'user'}});
+      if(path==='/api/me')return response({me});
+      if(path==='/api/admin/users')return response({users:[],budget:0});
+      if(path.startsWith('/api/admin/bets?'))return response({bets:[]});
+      return response({matches:[],source:'live'});
+    });
+    await new Promise(resolve=>setImmediate(resolve));
+    await get('#go').onclick();
+    await new Promise(resolve=>setImmediate(resolve));
+    if(role==='user'){
+      assert.equal(get('#sports').hidden,false);
+      assert.match(get('#tabs').innerHTML,/Home.*My Bets/);
+      context.S.go('admin');
+      assert.ok(!requests.includes('/api/admin/users'));
+    } else {
+      assert.equal(get('#sports').hidden,true);
+      assert.equal(get('#sport-drawer').hidden,true);
+      assert.match(get('#view').innerHTML,new RegExp('<h2>'+ (role==='super'?'Super Admin':'Admin')+' Panel</h2>'));
+      assert.equal(get('#view').innerHTML.includes('Create Admin'),role==='super');
+      assert.match(get('#view').innerHTML,/Create User/);
+      assert.doesNotMatch(get('#tabs').innerHTML,/My Bets/);
+      context.S.go('home');
+      context.S.open('irrelevant');
+      assert.equal(vm.runInNewContext('st.tab',context),'admin');
+      assert.ok(requests.includes('/api/admin/users'));
+    }
+  });
+}
