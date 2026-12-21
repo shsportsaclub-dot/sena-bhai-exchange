@@ -637,15 +637,17 @@ test('Home defaults to Upcoming without open live fixtures, but preserves explic
   assert.match(get('#view').innerHTML,/class="mc-match" data-match-id="live-match"/);
 });
 
-test('sports directory provides distinct pictograms, preserves unavailable feeds, and shows a non-playing Casino tile',()=>{
+test('sports directory provides distinct pictograms, preserves unavailable feeds, and shows disabled Coming Soon tiles',()=>{
  const {get,context}=openApp('?demo=1',null,()=>new Promise(()=>{}));
  const dir=get('#sport-directory').innerHTML;
  const marks=[...dir.matchAll(/data-sport-icon="([^"]+)"/g)].map(x=>x[1]);
  assert.ok(marks.includes('all')&&marks.includes('football')&&marks.includes('baseball')&&marks.includes('rugby')&&marks.includes('casino'));
  assert.equal(new Set(marks).size,marks.length);
  assert.match(dir,/onclick="S.sport\('football'\)"[^]*?Not connected/);
- assert.match(dir,/<button[^>]*disabled[^>]*data-category="casino"[^]*?Preview only/);
- vm.runInNewContext("S.sport('casino')",context);
+ assert.match(dir,/<button[^>]*disabled[^>]*data-category="casino"[^]*?Coming Soon<\/small><\/button>/);
+ assert.match(dir,/<button[^>]*disabled[^>]*data-category="aviator"[^]*?Coming Soon<\/small><\/button>/);
+ assert.ok(marks.includes('aviator'));
+ vm.runInNewContext("S.sport('casino'); S.sport('aviator')",context);
  assert.equal(vm.runInNewContext("st.tab",context),'home');
 });
 

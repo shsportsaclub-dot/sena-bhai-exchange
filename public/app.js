@@ -309,27 +309,29 @@ const SPORT_MARKS = {
   rugby:'<ellipse cx="12" cy="12" rx="10" ry="6" transform="rotate(-38 12 12)"/><path d="m8 15 8-6m-6 4-1-2m4 0-1-2m4 0-1-2"/>',
   golf:'<path d="M12 17V3l7 3-7 3M4 19q8-4 16 0M7 21h10"/><circle cx="17" cy="15" r="1"/>',
   esports:'<path d="M7 7h10q2 0 3 3l2 6q0 3-3 2l-4-3H9l-4 3q-3 1-3-2l2-6q1-3 3-3zm-2 5h6m-3-3v6"/><circle cx="16" cy="11" r=".8"/><circle cx="18" cy="13" r=".8"/>',
-  casino:'<rect x="3" y="4" width="18" height="16" rx="4"/><circle cx="8" cy="9" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="16" cy="15" r="1"/>'
+  casino:'<rect x="3" y="4" width="18" height="16" rx="4"/><circle cx="8" cy="9" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="16" cy="15" r="1"/>',
+  aviator:'<path d="m3 11 6 1 5-8 2 1-2 8 5 2 2 3-8-2-4 4-2-1 2-5-5-1z"/>'
 };
 const SPORT_DIRECTORY = [
   ['all','Cricket'], ['football','Football / Soccer'], ['tennis','Tennis'], ['table-tennis','Table Tennis'],
   ['badminton','Badminton'], ['basketball','Basketball'], ['volleyball','Volleyball'], ['hockey','Hockey'],
   ['kabaddi','Kabaddi'], ['baseball','Baseball'], ['rugby','Rugby'], ['golf','Golf'], ['esports','Esports'],
-  ['casino','Casino']
+  ['casino','Casino'], ['aviator','Aviator']
 ];
 function sportMark(id){
   return '<svg class="sport-mark" data-sport-icon="'+esc(id)+'" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">'+(SPORT_MARKS[id]??SPORT_MARKS.all)+'</svg>';
 }
+const comingSoonSport=id=>id==='casino'||id==='aviator';
 function filterSports(value) {
   const query = String(value).trim().toLowerCase();
   const matches = SPORT_DIRECTORY.filter(([, name]) => name.toLowerCase().includes(query));
-  $('#sport-directory').innerHTML = matches.map(([id,name]) => id==='casino'
-    ? '<button type="button" disabled data-category="casino">'+sportMark(id)+'<span>'+name+'</span><small>Preview only</small></button>'
+  $('#sport-directory').innerHTML = matches.map(([id,name]) => comingSoonSport(id)
+    ? '<button type="button" disabled data-category="'+esc(id)+'">'+sportMark(id)+'<span>'+name+'</span><small>Coming Soon</small></button>'
     : `<button type="button" onclick="S.sport('${id}')">${sportMark(id)}<span>${name}</span>${id === 'all' ? '' : '<small>Not connected</small>'}</button>`).join('');
   $('#sport-no-results').hidden = matches.length !== 0;
 }
 function sport(id) {
-  if (id==='casino' || !SPORT_DIRECTORY.some(([key]) => key === id)) return;
+  if (comingSoonSport(id) || !SPORT_DIRECTORY.some(([key]) => key === id)) return;
   $('#sport-drawer').open = false;
   go('home',id);
 }
