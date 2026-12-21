@@ -29,6 +29,16 @@ test('noncash point budgets and account privacy are enforced by the server', asy
     await create(s,'admin1','admin');await create(s,'admin2','admin');const a=await login('admin1'), b=await login('admin2');
     await call('/api/admin/create',a,{id:'extraadmin',role:'admin',password:'SecurePass123'},403);
     await create(a,'player1','user');await create(b,'player2','user');const u=await login('player1');
+    const scopedLogin=(id,password,loginAs,status=200)=>call('/api/login',null,{id,password,loginAs},status);
+    assert.ok((await scopedLogin('owner1','OwnerPass123','staff')).token);
+    assert.ok((await scopedLogin('admin1','SecurePass123','staff')).token);
+    assert.ok((await scopedLogin('player1','SecurePass123','player')).token);
+    for(const rejected of [
+      await scopedLogin('player1','SecurePass123','staff',401),
+      await scopedLogin('admin1','SecurePass123','player',401),
+      await scopedLogin('owner1','WrongPass123','staff',401),
+    ])assert.deepEqual(rejected,{error:'Wrong ID or password'});
+
     assert.deepEqual((await call('/api/admin/users',a)).users.map(x=>x.id),['player1']);
     const groups=(await call('/api/admin/users',s)).users;
     assert.deepEqual(groups.filter(x=>x.role==='admin').map(x=>[x.id,x.userCount]).sort(),[['admin1',1],['admin2',1]]);

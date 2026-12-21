@@ -213,6 +213,8 @@ R['POST /api/owner-setup'] = async (req, b) => {
 R['POST /api/login'] = (req, b) => {
   const u = db.users[String(b.id || '').trim().toLowerCase()];
   if (!u || u.deletedAt || hashPw(b.password, u.salt) !== u.hash) return [401, { error: 'Wrong ID or password' }];
+  // Web form scope is checked against the stored role, not inferred from the account ID.
+  if(b.loginAs!==undefined&&(b.loginAs==='staff'?u.role!=='super'&&u.role!=='admin':b.loginAs!=='player'||u.role!=='user'))return [401,{error:'Wrong ID or password'}];
   if (u.blocked) return [403, { error: 'This ID is blocked. Contact the admin.' }];
   daily(u); return [200, { token: sign(u.id), me: pub(u) }];
 };

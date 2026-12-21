@@ -232,8 +232,8 @@ async function boot(notice = '') {
   let need = false; try { need = (await api('/api/setup')).needAdmin; } catch { }
   $('#view').innerHTML = `<div class="login"><img src="logo.png?art=seena-exchange" alt=""><h2 style="justify-content:center">${need ? 'Create the main admin' : 'Login'}</h2>
   ${need ? '<input id="nm" placeholder="Your name" autocomplete="name">' : ''}<input id="uid" placeholder="User ID (name or email, no spaces)" autocapitalize="none" autocomplete="username">${passwordInput('pw','placeholder="Password" autocomplete="'+(need?'new-password':'current-password')+'"')}
-  ${need?'':`<label for="sign-in-code-entry">Enter the code shown below</label><div class="screen-code-row"><output id="sign-in-code-display" aria-live="polite" hidden></output><button type="button" class="mini-btn" id="sign-in-code-refresh">Generate PIN</button></div>
-  <input id="sign-in-code-entry" inputmode="numeric" maxlength="6" autocomplete="off" disabled aria-describedby="screen-code-note"><p id="screen-code-note" class="sub">Generate the on-screen PIN first. Not an SMS code.</p>`}
+  ${need?'':`<label class="staff-sign-in"><input id="staff-sign-in" type="checkbox"> Admin / Super Admin login</label><div id="player-sign-in-pin"><label for="sign-in-code-entry">Enter the code shown below</label><div class="screen-code-row"><output id="sign-in-code-display" aria-live="polite" hidden></output><button type="button" class="mini-btn" id="sign-in-code-refresh">Generate PIN</button></div>
+  <input id="sign-in-code-entry" inputmode="numeric" maxlength="6" autocomplete="off" disabled aria-describedby="screen-code-note"><p id="screen-code-note" class="sub">Generate the on-screen PIN first. Not an SMS code.</p></div>`}
   <div class="err" id="err" role="status">${esc(notice)}</div><button class="btn" id="go">${need ? 'Create admin' : 'Login'}</button>
   <button type="button" class="btn ghost" id="guest" style="margin-top:8px">Continue as Guest</button>
   <p class="sub" style="margin-top:12px">Free points game for friends. No money.<br>${need ? 'This first account becomes the main admin.' : 'Ask your admin for an ID and password.'}</p>${webAppInstall()}</div>`;
@@ -248,19 +248,28 @@ async function boot(notice = '') {
     $('#sign-in-code-display').hidden=false;$('#sign-in-code-display').textContent=screenCode;
     $('#sign-in-code-entry').disabled=false;$('#sign-in-code-entry').value='';$('#sign-in-code-entry').focus();
   };
-  if(!need)$('#sign-in-code-refresh').onclick=refreshScreenCode;
+  const staffMode=()=>!need&&$('#staff-sign-in').checked===true;
+  if(!need){
+    $('#sign-in-code-refresh').onclick=refreshScreenCode;
+    $('#staff-sign-in').onchange=()=>{
+      clearScreenCode();
+      $('#player-sign-in-pin').hidden=staffMode();
+      $('#err').textContent='';
+    };
+  }
   $('#go').onclick = async () => {
-    if(!need&&(!screenCode||Date.now()>=expiresAt)){
+    const staff=staffMode();
+    if(!need&&!staff&&(!screenCode||Date.now()>=expiresAt)){
       clearScreenCode();
       $('#err').textContent='Tap Generate PIN to get a code for this login.';
       $('#sign-in-code-refresh').focus();return;
     }
-    if(!need&&$('#sign-in-code-entry').value.trim()!==screenCode){
+    if(!need&&!staff&&$('#sign-in-code-entry').value.trim()!==screenCode){
       $('#err').textContent='Enter the PIN currently shown on this screen.';
       $('#sign-in-code-entry').focus();return;
     }
     $('#go').disabled = $('#guest').disabled = true;
-    try { const j = need ? await api('/api/setup', { id: $('#uid').value, password: $('#pw').value, name: $('#nm').value }) : await api('/api/login', { id: $('#uid').value, password: $('#pw').value });
+    try { const j = need ? await api('/api/setup', { id: $('#uid').value, password: $('#pw').value, name: $('#nm').value }) : await api('/api/login', { id: $('#uid').value, password: $('#pw').value, loginAs:staff?'staff':'player' });
       TOKEN = j.token;
       const m = await api('/api/me', undefined, false);
       ls.set('tok', TOKEN); ME = m.me; SET = m.settings; HELPLINE=safeHelpline(m.helplineUrl); setIdleClock(m); start();
@@ -272,7 +281,7 @@ async function boot(notice = '') {
     }
   };
   $('#guest').onclick = () => showGuest();
-  $('#pw').onkeydown = e => { if(e.key==='Enter'){if(need)$('#go').click();else if(screenCode)$('#sign-in-code-entry').focus();else $('#sign-in-code-refresh').focus();} };
+  $('#pw').onkeydown = e => { if(e.key==='Enter'){if(need||staffMode())$('#go').click();else if(screenCode)$('#sign-in-code-entry').focus();else $('#sign-in-code-refresh').focus();} };
   if(!need)$('#sign-in-code-entry').onkeydown=e=>{if(e.key==='Enter')$('#go').click();};
 }
 function showGuest() {
