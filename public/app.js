@@ -103,10 +103,10 @@ function currentInstallPlatform(){
 }
 function installInstructions(current,requested){
   const chosen=requested==='apple'?(current==='mac'?'mac':'iphone'):(requested||current);
-  if(chosen==='iphone')return 'On iPhone, open in Safari, then tap Share → Add to Home Screen.';
-  if(chosen==='mac')return 'On a Mac, open in Safari, then choose File → Add to Dock.';
-  if(chosen==='android')return 'On Android, tap ⋮ to open this page in your browser, then choose Install or Add to Home screen.';
-  if(chosen==='windows')return 'On Windows, use the Install icon in Edge or Chrome, or choose Install this site as an app from the browser menu.';
+  if(chosen==='iphone')return 'Safari → Share → Add to Home Screen.';
+  if(chosen==='mac')return 'Safari → File → Add to Dock.';
+  if(chosen==='android')return 'Browser ⋮ → Install or Add to Home screen.';
+  if(chosen==='windows')return 'Edge or Chrome → Install this site as an app.';
   return 'From your browser menu, choose Install or Add to Home Screen.';
 }
 function updateInstallLogo(){
@@ -117,6 +117,7 @@ function updateInstallLogo(){
 }
 S.closeInstallHelp=()=>{
   const hint=$('#header-install-help');if(hint)hint.hidden=true;
+  for(const tip of document.querySelectorAll?.('.web-install-help')||[])tip.hidden=true;
   $('#header-install-logo')?.setAttribute?.('aria-expanded','false');
 };
 function revealInstallHelp(button,current,requested){
@@ -126,11 +127,11 @@ function revealInstallHelp(button,current,requested){
     if(hint&&text){text.textContent=message;hint.hidden=false;button.setAttribute('aria-expanded','true');}
   }else{
     const hint=button.closest('.web-app-install')?.querySelector('.web-install-help');
-    if(hint){hint.textContent=message;hint.hidden=false;}
+    if(hint){hint.querySelector('[role=status]').textContent=message;hint.hidden=false;}
   }
 }
 updateInstallLogo();
-window.addEventListener?.('beforeinstallprompt',event=>{event.preventDefault();installPrompt=event;});
+window.addEventListener?.('beforeinstallprompt',event=>{event.preventDefault();installPrompt=event;S.closeInstallHelp();});
 window.addEventListener?.('appinstalled',()=>{
   installComplete=true;installPrompt=null;S.closeInstallHelp();updateInstallLogo();
   for(const panel of document.querySelectorAll?.('.web-app-install')||[])panel.hidden=true;
@@ -146,8 +147,10 @@ function webAppInstall(){
       <button type="button" class="mini-btn" onclick="S.installWebApp(this,'android')"${platformAvailability('android')} aria-label="Install on Android"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 16a8 8 0 0116 0v2H4zM7 9l-2-3m12 3 2-3M9 13h.01m5.99 0h.01" stroke-linecap="round"/></svg> Android</button>
       <button type="button" class="mini-btn" onclick="S.installWebApp(this,'apple')"${platformAvailability('apple')} aria-label="Install on Apple"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 2c.2 2-1.4 3.8-3.4 3.8C12.7 4 14 2.5 16 2ZM12.2 7.2c1.4 0 2.1-.8 3.7-.8 1.4 0 2.7.7 3.5 1.8-3.1 1.8-2.8 5.5.3 6.8-.6 2-2.3 5.4-4.1 5.4-1.1 0-2-.6-3.2-.6s-2.2.7-3.3.7C7 20.5 4.3 16 4.3 12.4c0-3.5 1.9-5.8 4.5-5.8 1.5 0 2.4.6 3.4.6Z"/></svg> Apple</button>
       <button type="button" class="mini-btn" onclick="S.installWebApp(this,'windows')"${platformAvailability('windows')} aria-label="Install on Windows"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z"/></svg> Windows</button>
-    </div><p class="sub">${availablePlatform?'Only the matching device button is enabled.':'Use Install Sena Bhai for this browser.'} No APK needed.</p>
-    <p class="web-install-help" role="status" hidden></p>
+    </div>
+    <div class="web-install-help" hidden>
+      <p role="status"></p><button type="button" class="mini-btn" aria-label="Dismiss install tip" onclick="S.closeInstallHelp()">×</button>
+    </div>
   </section>`;
 }
 S.installWebApp=async (button,requested='')=>{
@@ -165,7 +168,7 @@ S.installWebApp=async (button,requested='')=>{
     if(choice?.outcome==='accepted'){
       installComplete=true;updateInstallLogo();
       for(const panel of document.querySelectorAll?.('.web-app-install')||[])panel.hidden=true;
-    }else revealInstallHelp(button,platform,requested);
+    }
   }catch{revealInstallHelp(button,platform,requested);}
   finally{button.disabled=button.id==='header-install-logo'&&standaloneApp();}
 };
