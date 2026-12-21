@@ -153,3 +153,14 @@ header .logo{height:62px;margin:-4px 0 -2px;filter:drop-shadow(0 2px 4px #0008)}
 .ledger-dates input { min-width:0; width:100%; }
 .ledger-row { margin:8px 0; overflow-wrap:anywhere; }
 @media(max-width:360px) { .ledger-dates { grid-template-columns:1fr; } }
+
+.arcade-link{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.arcade-link p{margin:4px 0 0}
+.arcade-link .btn{width:auto;min-height:44px;flex:none}
+.guest-actions [aria-pressed="true"]{border-color:#ffd776;background:#362454;color:#ffe9ad}
+.arcade-hand{margin:10px 0;padding:10px;border-radius:10px;background:#251842}
+.arcade-hand>div{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;min-height:46px}
+.arcade-card{display:inline-grid;place-items:center;min-width:36px;height:46px;padding:0 4px;border-radius:7px;color:#1b1230;background:#faf3e8;font-weight:800}
+.arcade-card.red{color:#a51b37}
+.arcade-card.concealed{background:#3e2d65;color:#fff}
+.arcade-controls button{min-height:44px}

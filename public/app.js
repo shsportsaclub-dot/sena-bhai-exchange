@@ -1,6 +1,7 @@
 // Sena Bhai · Free Points Exchange (browser). Points only — no money, no buying, no transfers.
 import { ov, demoBalanceCheck } from './rates.mjs';
 import { createGuestSlots, GUEST_SYMBOLS, SPIN_POINTS, MATCH_POINTS } from './guest-slots.mjs';
+import { createBlackjack, DEAL_POINTS } from './blackjack-demo.mjs';
 const $ = s => document.querySelector(s), fmt = n => Math.round(n || 0).toLocaleString('en-IN');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pendingGrants = new Map();
@@ -17,7 +18,7 @@ async function api(p, body, autoLogout = true) {
   if (!r.ok) throw new Error(j.error || 'Error'); return j;
 }
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('on'), 2600); }
-window.S = { go, open, claimTv, showVirtual: () => { st.virtual = true; render(); }, slipOpen, slipClose, place, setStake, logout, adm: {} };
+window.S = { go, open, claimTv, showVirtual: () => { st.virtual = true; render(); }, slipOpen, slipClose, place, setStake, logout, arcadeAction, adm: {} };
 
 /* ---------- idle session ---------- */
 const SESSION_PACE_MS = 5000;
@@ -170,7 +171,7 @@ function showGuest(direct = false) {
   function select(next) { mode=next;display();scrollTo(0,0);$('#guest-title').tabIndex=-1;$('#guest-title').focus(); }
   select('slots');
 }
-function logout(notice = '') { sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; PW_LATER = false; pendingGrants.clear(); ledger={entries:[],accounts:[]};ledgerSeq++; NEWCRED = null; BETS = []; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; TOKEN = null; ME = null; ls.set('tok', null); $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
+function logout(notice = '') { resetArcade(); sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; PW_LATER = false; pendingGrants.clear(); ledger={entries:[],accounts:[]};ledgerSeq++; NEWCRED = null; BETS = []; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; TOKEN = null; ME = null; ls.set('tok', null); $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
 function start() { $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = false; loadList(); render(); }
 
 /* ---------- data ---------- */
@@ -208,7 +209,8 @@ function nav() {
 const line = m => { if (!m.started && !m.sc[0].b) return ''; const a = m.teams[m.batFirst], b = m.teams[1 - m.batFirst], s = m.sc; return `${a.s} ${s[0].r}/${s[0].w} (${ov(s[0].b)})` + (m.inn || s[1].b ? ` · ${b.s} ${s[1].r}/${s[1].w} (${ov(s[1].b)})` : ''); };
 function home() {
   const F = st.filter, list = LIST.filter(m => F === 'inplay' ? m.started && !m.ended : F === 'upcoming' ? !m.started && !m.ended : F === 'done' ? m.ended : true);
-  let h = `<div class="banner"><p>Free points only · <b>no money, no deposits, no withdrawals</b>.</p></div>`;
+  let h = `<div class="banner"><p>Free points only · <b>no money, no deposits, no withdrawals</b>.</p></div>
+  <section class="card arcade-link"><div><b>Casino Demo</b><p class="sub">Blackjack and Slots · play points only</p></div><button type="button" class="btn ghost" onclick="S.go('arcade')">Open Demo</button></section>`;
   if (SOURCE === 'demo') h += `<div class="note">Live match feed is not reachable right now. Showing DEMO matches. Real matches come back automatically.</div>`;
   if (!LIST.length) h += `<div class="card empty">Loading matches…</div>`; else if (!list.length) h += `<div class="card empty">No matches here right now.</div>`;
   const g = {}; for (const m of list) (g[m.league] = g[m.league] || []).push(m);
@@ -218,6 +220,57 @@ function home() {
       <div class="mini">${m.ended ? '' : m.mo.run.map(r => `<span class="bk">${m.susp ? '-' : r.b[0]}</span><span class="ly">${m.susp ? '-' : r.l[0]}</span>`).join('<i></i>')}</div></div></div>`;
   }
   return h;
+}
+let arcadeMode='blackjack', arcadeOwner=null, blackjack=null, arcadeSlots=null, arcadeReels=null;
+function resetArcade() {
+  arcadeOwner=null; blackjack=null; arcadeSlots=null; arcadeReels=null; arcadeMode='blackjack';
+}
+function arcadeSession() {
+  if (!ME) return false;
+  if (arcadeOwner!==ME.id || !blackjack) {
+    resetArcade(); arcadeOwner=ME.id; blackjack=createBlackjack(); arcadeSlots=createGuestSlots();
+  }
+  return true;
+}
+function arcadeAction(action) {
+  if (st.tab!=='arcade' || !arcadeSession()) return;
+  if (action==='blackjack' || action==='slots') arcadeMode=action;
+  else if (arcadeMode==='blackjack' && ['deal','hit','stand','reset'].includes(action)) blackjack[action]();
+  else if (arcadeMode==='slots' && action==='spin') arcadeReels=arcadeSlots.spin() || arcadeReels;
+  else if (arcadeMode==='slots' && action==='reset') { arcadeSlots.reset(); arcadeReels=null; }
+  render();
+  const view=$('#view');
+  const next=view?.querySelector?.(`[data-game-action="${action}"]:not(:disabled)`) ||
+    view?.querySelector?.('.arcade-controls button:not(:disabled)');
+  next?.focus();
+}
+const DEMO_RESULTS = {
+  blackjack:'Blackjack! You win.', win:'You win.', 'dealer-bust':'Dealer busts. You win.',
+  'player-bust':'You went over 21.', loss:'Dealer wins.', push:'Tie. Your play points were returned.'
+};
+function arcadeV() {
+  if (!arcadeSession()) return '';
+  const choice=(id,label)=>`<button type="button" class="btn ghost" data-game-action="${id}" aria-pressed="${arcadeMode===id}" onclick="S.arcadeAction('${id}')">${label}</button>`;
+  const button=(id,label,off=false)=>`<button type="button" class="btn ${id==='reset'?'ghost':''}" data-game-action="${id}" ${off?'disabled':''} onclick="S.arcadeAction('${id}')">${label}</button>`;
+  const h=`<button type="button" class="back" onclick="S.go('home')">‹ Back to Matches</button>
+  <section class="card guest-demo" aria-labelledby="arcade-title"><div class="guest-kicker">PLAY POINTS ONLY</div>
+  <h2 id="arcade-title">Casino Demo</h2><p>Demo points are separate from your account. No money or prizes.</p>
+  <div class="guest-actions" aria-label="Pick a game">${choice('blackjack','Blackjack')}${choice('slots','Slots')}</div>`;
+  if (arcadeMode==='slots') {
+    const reels=arcadeReels?.reels ?? GUEST_SYMBOLS.slice(0,3);
+    return h+`<h3>Slots · ${fmt(arcadeSlots.balance)} demo points</h3>
+    <div class="guest-reels">${reels.map(c=>`<span role="img" aria-label="${c.label}">${c.icon}</span>`).join('')}</div>
+    <p class="guest-note" role="status">${arcadeSlots.balance<SPIN_POINTS?'Out of points. Reset to play again.':arcadeReels?(arcadeReels.reward?`Three match! +${MATCH_POINTS} points.`:'No match.'):'Match three symbols.'}</p>
+    <div class="guest-actions arcade-controls">${button('spin',`Spin · ${SPIN_POINTS} points`,arcadeSlots.balance<SPIN_POINTS)}${button('reset','Reset to 1,000')}</div></section>`;
+  }
+  const b=blackjack.inspect(), playing=b.phase==='playing', empty=b.points<DEAL_POINTS && !playing;
+  const cards=hand=>hand.map(c=>`<span class="arcade-card ${['♥','♦'].includes(c.suit)?'red':''}">${c.rank}${c.suit}</span>`).join('');
+  return h+`<h3>Blackjack · ${fmt(b.points)} demo points</h3>
+  <div class="arcade-hand"><strong>Dealer${b.dealerTotal===null || !b.dealer.length?'':` · ${b.dealerTotal}`}</strong><div>${cards(b.dealer)}${playing?'<span class="arcade-card concealed" aria-label="Hidden card">?</span>':''}</div></div>
+  <div class="arcade-hand"><strong>You${b.player.length?` · ${b.playerTotal}`:''}</strong><div>${cards(b.player)}</div></div>
+  <p class="guest-note" role="status">${empty?'Out of points. Reset to play again.':DEMO_RESULTS[b.outcome] ?? (playing?'Hit to take a card or Stand to keep this hand.':'Deal to start your first hand.')}</p>
+  <div class="guest-actions arcade-controls">${button('deal',`Deal · ${DEAL_POINTS} points`,playing||empty)}${button('hit','Hit',!playing)}${button('stand','Stand',!playing)}${button('reset','Reset to 1,000')}</div>
+  <p class="sub">Dealer stands on 17. Demo wins pay 1:1. No splitting or doubling down.</p></section>`;
 }
 function sbar(m) {
   const i = m.inn, s = m.sc[i], bt = m.teams[i === 0 ? m.batFirst : 1 - m.batFirst], bw = m.teams[i === 0 ? 1 - m.batFirst : m.batFirst];
@@ -472,7 +525,7 @@ function slipClose() { $('#slip').className = 'slip'; slip = null; }
 function render() {
   if (!ME) return; nav(); wallet();
   const reminder = ME.needsPasswordChange && !PW_LATER ? '<div class="form" role="status"><b>You signed in with a temporary password.</b><p class="sub">Choose your own password, or continue and change it later.</p><button class="btn" onclick="S.adm.pwNow()">Change password</button> <button class="btn ghost" onclick="S.adm.pwLater()">Later</button></div>' : '';
-  const html = reminder + { home, match, bets: betsV, ledger: ledgerV, board: boardV, rules: rulesV, admin: adminV }[st.tab]();
+  const html = reminder + { home, match, bets: betsV, ledger: ledgerV, board: boardV, rules: rulesV, admin: adminV, arcade:arcadeV }[st.tab]();
   const fr = st.tab === 'match' && st.tv && $('#view .tvbox iframe');
   if (fr) { const t = document.createElement('div'); t.innerHTML = html; const nb = t.querySelector('.tvbox'); if (nb && nb.querySelector('iframe')?.getAttribute('src') === fr.getAttribute('src')) nb.replaceWith(fr.parentNode); $('#view').replaceChildren(...t.childNodes); }
   else $('#view').innerHTML = html;

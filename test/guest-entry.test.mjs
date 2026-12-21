@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import * as slots from '../public/guest-slots.mjs';
+import * as blackjackDemo from '../public/blackjack-demo.mjs';
 import * as rates from '../public/rates.mjs';
 
 const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8').replace(/^import .*;$/gm, '');
@@ -15,7 +16,7 @@ function openApp(search, storedToken, fetch) {
   const storage = new Map(storedToken ? [['sb_tok', storedToken]] : []);
   const context = {addEventListener() {}};
   Object.assign(context, {
-    ...slots, ...rates, window:context, fetch, URLSearchParams, AbortSignal, location: {hash:'',search,pathname:'/'},
+    ...slots, ...rates, ...blackjackDemo, window:context, fetch, URLSearchParams, AbortSignal, location: {hash:'',search,pathname:'/'},
     history: {replaceState() {}},
     document: {querySelector:get,addEventListener() {}},
     localStorage: {getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
@@ -72,4 +73,21 @@ test('the match panel renders only its assigned authorized video and never a dem
   assert.doesNotMatch(missing,/<iframe/);
   const demo = vm.runInNewContext("CUR.demo=true; CUR.tvVideoId='abcdefghijk'; match()",context);
   assert.doesNotMatch(demo,/<iframe/);
+});
+
+test('the sign-in-only arcade keeps both games separate from the account and network', () => {
+  const requests=[];
+  const {context} = openApp('?demo=1', null, p=>{requests.push(p);return new Promise(()=>{});});
+  assert.equal(vm.runInNewContext("arcadeV()",context),'');
+  const opening=vm.runInNewContext(`
+    ME={id:'friend-one',pts:675}; st.tab='arcade'; render=()=>{};
+    arcadeV()
+  `,context);
+  assert.match(opening,/Blackjack · 1,000 demo points/);
+  assert.match(opening,/Back to Matches/);
+  vm.runInNewContext("arcadeAction('deal'); arcadeAction('stand'); arcadeAction('slots'); arcadeAction('spin');",context);
+  assert.match(vm.runInNewContext("arcadeV()",context),/Slots · (990|1,040) demo points/);
+  assert.equal(vm.runInNewContext("ME.pts",context),675);
+  assert.equal(requests.length,0);
+  assert.match(vm.runInNewContext("ME={id:'friend-two',pts:1}; arcadeV()",context),/Blackjack · 1,000 demo points/);
 });
