@@ -7,6 +7,8 @@ import {pointReceipt, matchPointScenarios} from './points-receipt.mjs';
 const $ = s => document.querySelector(s), fmt = n => Math.round(n || 0).toLocaleString('en-IN');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pendingGrants = new Map();
+function setMatchTheme(value){const day=value==='day';document.body?.setAttribute('data-match-theme',day?'day':'night');ls.set('match_theme',day?'day':'night');const button=$('#mc-theme');if(button)button.textContent=day?'🌙':'☀';}
+function toggleMatchTheme(){setMatchTheme(ls.get('match_theme')==='day'?'night':'day');}
 const ls = { get(k) { try { return localStorage.getItem('sb_' + k) } catch { return null } }, set(k, v) { try { v == null ? localStorage.removeItem('sb_' + k) : localStorage.setItem('sb_' + k, v) } catch { } } };
 let ledger = {entries:[],accounts:[]}, ledgerSeq = 0;
 let TOKEN = ls.get('tok'), ME = null, SET = {}, LIST = [], SOURCE = '', CUR = null, MINE = [], USED = 0, slip = null, lastPx = {}, lastEv = 0;
@@ -33,7 +35,7 @@ async function api(p, body, autoLogout = true) {
   } finally { if(body) pendingWrites--; }
 }
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('on'), 2600); }
-window.S = { go, open, openHomeQuote, claimTv, showVirtual: () => { st.virtual = true; render(); }, slipOpen, slipClose, place, setStake, logout, exitGuest, arcadeAction, sport, filterSports, reviewMatch, reviewBack, loadReview, filterReview, jumpReview, loadOdds, adm: {} };
+window.S = { go, open, toggleMatchTheme, openHomeQuote, claimTv, showVirtual: () => { st.virtual = true; render(); }, slipOpen, slipClose, place, setStake, logout, exitGuest, arcadeAction, sport, filterSports, reviewMatch, reviewBack, loadReview, filterReview, jumpReview, loadOdds, adm: {} };
 
 /* ---------- idle session ---------- */
 const SESSION_PACE_MS = 5000;
@@ -284,7 +286,7 @@ function nav() {
 }
 
 /* ---------- views ---------- */
-const line = m => { if (!m.started && !m.sc[0].b) return ''; const a = m.teams[m.batFirst], b = m.teams[1 - m.batFirst], s = m.sc; return `${a.s} ${s[0].r}/${s[0].w} (${ov(s[0].b)})` + (m.inn || s[1].b ? ` · ${b.s} ${s[1].r}/${s[1].w} (${ov(s[1].b)})` : ''); };
+const line = m => { if(/\btest\b/i.test(m.fmt))return (m.testInnings??[]).map(x=>[x.team,x.r+'/'+x.w,'('+ov(x.b)+')'].join(' ')).join(' · '); if (!m.started && !m.sc[0].b) return ''; const a = m.teams[m.batFirst], b = m.teams[1 - m.batFirst], s = m.sc; return `${a.s} ${s[0].r}/${s[0].w} (${ov(s[0].b)})` + (m.inn || s[1].b ? ` · ${b.s} ${s[1].r}/${s[1].w} (${ov(s[1].b)})` : ''); };
 async function loadOdds(refresh=false,quiet=false) {
   if (st.tab !== 'odds' || !ME || GUEST || !TOKEN) return;
   if(quiet && (ODDS.busy || ODDS.polling || !ODDS.data?.configured))return;
@@ -326,31 +328,59 @@ function homeQuote(m, r, side) {
   if (GUEST || ME?.role !== 'user' || !TOKEN) return `<span class="${css}">${price}</span>`;
   return `<button type="button" class="${css}" aria-label="${label} ${esc(r.n)} ${price}" data-match-id="${esc(m.id)}" data-runner="${esc(r.n)}" data-side="${side}" data-quote="${price}" onclick="S.openHomeQuote(event,this)">${price}</button>`;
 }
+function mcKey(name){return String(name??'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');}
+function mcTime(m){const t=m.time||'';return Date.parse(/^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d)?$/.test(t)?t+'Z':t);}
+function mcDate(ms,opts){return Number.isFinite(ms)?new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',...opts}).format(ms):'Date unavailable';}
+function mcLeague(name){return /big bash league|\bbbl\b/i.test(name)&&!/women|wbbl/i.test(name)?'bbl':/vijay hazare/i.test(name)?'vijay-hazare':/icc cricket world cup qualifier|icc world test championship/i.test(name)?'icc':'';}
+function mcLogo(key,team){
+  const img=String(team?.img||'');
+  const fallback=/^https:\/\/[\w.-]+(?:\/|$)/i.test(img)?'<img src="'+esc(img)+'" alt="" loading="lazy" referrerpolicy="no-referrer">':'';
+  return '<span class="mc-logo" data-mark="'+esc(key)+'" aria-hidden="true">'+fallback+'</span>';
+}
+function mcQuote(m,name,now){
+  const q=m.marketOdds;
+  if (GUEST||isClosed(m)||m.susp||!q||q.updatedAt>now||!(q.expiresAt>now))return null;
+  return q.runners.find(r=>r.name===name&&Number.isFinite(r.back)&&r.back>1&&Number.isFinite(r.lay)&&r.lay>1)??null;
+}
+function mcCard(m){
+  const now=Date.now(), closed=isClosed(m), test=/\btest\b/i.test(m.fmt), rows=m.mo?.run??[];
+  const teams=m.teams.slice(0,2).map(t=>{
+    const q=mcQuote(m,t.n,now);
+    return '<span class="mc-team">'+mcLogo(mcKey(t.n),t)+'<span class="mc-team-copy"><strong>'+esc(t.n)+'</strong>'+(q?'<span class="mc-rates"><span class="bk">Back '+q.back+'</span><span class="ly">Lay '+q.lay+'</span></span>':'')+'</span></span>';
+  });
+  const time=mcTime(m), score=line(m)||'';
+  const status=isResult(m)?[score,m.status].filter(Boolean).join(' · '):(score||m.status||'');
+  const points=closed||test||m.oddsSource==='exchange'||!rows.length?'':`<details class="mc-points" data-points-id="${esc(m.id)}"><summary>Points rates · not market odds</summary><div class="home-quotes" aria-label="Points rates"><div class="home-quote-head"><span>Team</span><span>Back</span><span>Lay</span></div>${rows.map(r=>`<div class="home-quote-row"><span class="home-quote-runner">${esc(r.n)}</span>${homeQuote(m,r,'back')}${homeQuote(m,r,'lay')}</div>`).join('')}</div></details>`;
+  return `<article class="mc-match" data-match-id="${esc(m.id)}"><div class="mc-meta">${Number.isFinite(time)?mcDate(time,{hour:'numeric',minute:'2-digit'})+' IST':''} ${test?'· Test Match':''} ${m.started&&!closed?' <span class="live">LIVE</span>':''}</div><button type="button" class="home-match-open" data-match-id="${esc(m.id)}" onclick="S.open(this.dataset.matchId)"><span class="mc-duel">${teams.join('<span class="mc-vs">VS</span>')}</span></button>${status?`<p class="mc-status">${esc(status)}</p>`:''}${closed?'':!m.teams.some(t=>mcQuote(m,t.n,now))?'<p class="mc-status">Market odds unavailable</p>':'<p class="mc-status">Verified market odds · view only</p>'}${points}</article>`;
+}
+function mcLayout(list,finished){
+  const dateOptions={day:'numeric',month:'long',year:'numeric',weekday:'long'};
+  const sorted=list.slice().sort((a,b)=>finished?((b.finishedAt??0)-(a.finishedAt??0)||String(b.time??'').localeCompare(String(a.time??''))):((mcTime(a)||Infinity)-(mcTime(b)||Infinity)||String(a.league).localeCompare(String(b.league))));
+  let html='',day=null,league=null,leagueOpen=false;
+  for(const m of sorted){
+    if(!Array.isArray(m.teams)||m.teams.length<2)continue;
+    const date=mcDate(mcTime(m),dateOptions), name=m.league||'Cricket';
+    if(date!==day || name!==league){if(leagueOpen)html+='</section>';leagueOpen=true;
+      if(date!==day)html+='<h3 class="mc-day">'+esc(date)+'</h3>';
+      const mark=mcLeague(name);
+      html+='<section class="mc-league"><h4>'+(mark?mcLogo(mark):'')+esc(name)+'</h4>';day=date;league=name;
+    }
+    html+=mcCard(m);
+  }
+  return '<section aria-label="Match Centre" class="mc-layout">'+html+(leagueOpen?'</section>':'')+'</section>';
+}
 function home() {
-  const F = st.filter, list = LIST.filter(m => !m.demo).filter(m => F === 'inplay' ? m.started && !isClosed(m) : F === 'upcoming' ? !m.started && !isClosed(m) : F === 'done' ? isResult(m) : !isResult(m));
+  const F = st.filter, list = LIST.filter(m => !m.demo).filter(m => F === 'inplay' ? m.started && !isClosed(m) : F === 'upcoming' ? !m.started && !isClosed(m) : F === 'done' ? isResult(m) : F === 'tests' ? !isClosed(m)&&/\btest\b/i.test(m.fmt) : !isResult(m));
   const unavailableSport = SPORT_DIRECTORY.find(([id]) => id !== 'all' && F === id)?.[1];
   let h = GUEST ? '<div class="banner"><p>Guest preview · <b>1,000 demo points</b> · <button type="button" class="mini-btn" onclick="S.exitGuest()">Sign in</button></p></div>' : '<div class="banner"><p>Free points only · <b>no money, no deposits, no withdrawals</b>.</p></div>';
+  h += `<div class="mc-shortcuts"><button type="button" onclick="S.go('home','tests')">Test Matches</button><button type="button" onclick="S.go('home','done')">Results</button></div>`;
   if (unavailableSport) return h + '<h2>' + unavailableSport + '</h2><div class="card empty">No feed connected for this sport.</div>';
   if ((SOURCE === 'demo' || SOURCE === 'unavailable') && F !== 'done') return h + '<div role="status" class="card empty">Match feed unavailable. Try again shortly.</div>';
-  h += '<div class="form"><a class="btn ghost" href="/match-centre-preview">Open new Match Centre layout</a></div>';
-  if (F === 'done') {
-    h += '<h2>Finished Matches</h2>';
-    list.sort((a,b)=>(b.finishedAt??0)-(a.finishedAt??0)||String(b.time??'').localeCompare(String(a.time??'')));
-  } else h += fixtureStrip();
-  if (!SOURCE) h += '<div class="card empty">Loading matches…</div>';
-  else if (!list.length) h += '<div class="card empty">No matches here right now.</div>';
-  const g = {}; for (const m of list) (g[m.league] = g[m.league] || []).push(m);
-  for (const [lg, ms] of Object.entries(g)) {
-    h += `<h2>${F === 'inplay' ? '<span class="dot"></span>' : ''}${esc(lg)}</h2>`;
-    for (const m of ms) {
-      const score = (isResult(m) ? [line(m),m.status].filter(Boolean).join(' · ') : line(m)) || m.status || (m.time ? new Date(m.time + (m.time.endsWith('Z') ? '' : 'Z')).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
-      const rows = m.mo?.run ?? [];
-      h += `<div class="card home-match-card" data-match-id="${esc(m.id)}"><button type="button" class="home-match-open" data-match-id="${esc(m.id)}" onclick="S.open(this.dataset.matchId)"><span class="t">${m.started && !isClosed(m) ? '<span class="live">LIVE</span>' : ''}${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</span><span class="s">${esc(score)}</span></button>
-        ${isClosed(m) ? '' : m.oddsSource === 'exchange' ? exchangeCardOdds(m) : !rows.length ? '' : `<div class="home-quotes" aria-label="Points rates"><div class="home-quote-head"><span>Team</span><span>Back</span><span>Lay</span></div>
-        ${rows.map(r => `<div class="home-quote-row"><span class="home-quote-runner">${esc(r.n)}</span>${homeQuote(m,r,'back')}${homeQuote(m,r,'lay')}</div>`).join('')}</div>`}</div>`;
-    }
-  }
-  return h;
+  if (F === 'done') h += '<h2>Finished Matches</h2>';
+  else h += fixtureStrip();
+  if (!SOURCE) return h + '<div class="card empty">Loading matches…</div>';
+  if (!list.length) return h + '<div class="card empty">No matches here right now.</div>';
+  return h + mcLayout(list,F==='done');
 }
 let arcadeMode='blackjack', arcadeOwner=null, blackjack=null, arcadeSlots=null, arcadeReels=null;
 function resetArcade() {
@@ -428,8 +458,10 @@ function officialBroadcast(m) {
 }
 function match() {
   const m = CUR; if (!m) return `<button class="back" onclick="S.go('home')">‹ Back</button><div class="card empty">Loading match…</div>`;
-  let h = `<button class="back" onclick="S.go('home')">‹ ${esc(m.league)}</button><div class="mtitle">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</div>` + sbar(m) + `<div class="status">${esc(m.status)}</div>`;
+  let h = `<button class="back" onclick="S.go('home')">‹ ${esc(m.league)}</button><div class="mtitle">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</div>` + (/\btest\b/i.test(m.fmt)?'<div class="card">'+esc(line(m)||'Innings scores unavailable')+'</div>':sbar(m)) + `<div class="status">${esc(m.status)}</div>`;
+  if(m.resultSource && /^https:\/\/(?:www\.)?(?:cricket\.com\.au|icc-cricket\.com)\//i.test(m.resultSource)) h += `<p><a href="${esc(m.resultSource)}" target="_blank" rel="noopener noreferrer">Official result</a></p>`;
   if(isClosed(m)) return h + '<div class="card empty">' + (isResult(m) ? 'Match finished. Odds closed.' : 'Odds closed. Awaiting the official result.') + '</div>' + (ME?.role==='user' ? matchReceipts(m) : '');
+  if (/\btest\b/i.test(m.fmt)) return h + '<div class="card empty">Test Match · Score view only</div>';
   if(GUEST) h += '<div class="lim">Guest preview · 1,000 demo points · Read only</div>';
   if(ME?.role==='user') h += `<div class="lim">Available points: <b>${fmt(ME.pts)}</b></div>` + matchReceipts(m);
   h += `<div class="tvbar"><span>📺 Live TV</span><button class="sw ${st.tv ? 'on' : ''}" type="button" aria-label="Live TV" role="switch" aria-checked="${st.tv}" onclick="S.claimTv()"><i></i></button></div>`;
@@ -948,6 +980,7 @@ function render() {
   const guestAccount = GUEST && (st.tab === 'bets' || st.tab === 'ledger');
   const html = guestAccount ? '<div class="card empty">Sign in to view your account.<br><button type="button" class="btn ghost" onclick="S.exitGuest()">Sign in</button></div>' : reminder + { home, match, bets: betsV, ledger: ledgerV, board: boardV, rules: rulesV, admin: adminV, review: reviewV, odds: oddsV }[st.tab]();
   const fixtureScroll = $('.fixture-strip')?.scrollLeft;
+  const openPoints=[...document.querySelectorAll?.('.mc-points[open]')??[]].map(x=>x.dataset.pointsId);
   const keepCashOutOpen = $('#view .cashout-preview')?.open;
   const fr = st.tab === 'match' && st.tv && $('#view .tvbox iframe');
   if (fr) {
@@ -960,6 +993,7 @@ function render() {
       view.append(...t.childNodes);
     } else view.replaceChildren(...t.childNodes);
   } else $('#view').innerHTML = html;
+  for(const d of document.querySelectorAll?.('.mc-points')??[])if(openPoints.includes(d.dataset.pointsId))d.open=true;
   if (fixtureScroll && $('.fixture-strip')) $('.fixture-strip').scrollLeft = fixtureScroll;
   if (keepCashOutOpen && $('#view .cashout-preview')) $('#view .cashout-preview').open=true;
   $('#side').innerHTML = '';
@@ -973,6 +1007,7 @@ setInterval(() => {
     m.oddsAvailable = false;
     changed = true;
   }
+  if (st.tab==='home') for(const m of LIST) if(m.marketOdds?.expiresAt<=Date.now()){m.marketOdds=null;changed=true;}
   if (st.tab==='odds' && ODDS.data) {
     const now=Date.now();
     const ready=!!ODDS.data.retryAt&&ODDS.data.retryAt<=now;
@@ -984,6 +1019,7 @@ setInterval(() => {
 setInterval(() => { if (!ME && !GUEST) return; if (st.tab === 'match') loadMatch(); if (st.tab === 'review') loadReviewScore(); if(st.tab==='odds'&&!document.hidden) loadOdds(false,true); }, 5000);
 setInterval(() => { if (!ME && !GUEST) return; if (ME) loadMe(); if (!document.hidden && (st.tab === 'home' || (st.tab === 'review' && !review.match))) loadList(); }, 15000);
 setInterval(() => { if (ME && st.tab === 'home' && LIST.length === 0) loadList(); }, 3000);
+if (document.body) setMatchTheme(ls.get('match_theme'));
 const setupTicket = new URLSearchParams(location.hash.slice(1)).get('owner-setup');
 if (/^[a-f0-9]{64}$/.test(setupTicket || '')) {
   history.replaceState(null, '', location.pathname + location.search);
