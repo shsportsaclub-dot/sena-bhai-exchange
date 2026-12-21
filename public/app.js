@@ -457,33 +457,45 @@ function mcQuote(m,name,now){
   if (GUEST||isClosed(m)||(m.susp&&!m.rateSuspended)||!q||q.updatedAt>now||!(q.expiresAt>now))return null;
   return q.runners.find(r=>r.name===name&&Number.isFinite(r.back)&&r.back>1&&Number.isFinite(r.lay)&&r.lay>1)??null;
 }
+
+function mcMarketPair(team,q){
+  const name=team.n, short=team.s||name;
+  const price=(side,value)=>'<span class="mc-market-price '+side.toLowerCase()+(q?'':' is-unavailable')+'" aria-label="'+esc(side+(q?' '+value:' unavailable'))+'"><small>'+side+'</small><b>'+(q?esc(value):'—')+'</b></span>';
+  return '<div class="mc-market-team" role="group" aria-label="'+esc(name)+'"><span class="mc-market-name">'+esc(short)+'</span>'+price('Back',q?.back)+price('Lay',q?.lay)+'</div>';
+}
 function mcCard(m){
   const now=Date.now(), closed=isClosed(m), test=/\btest\b/i.test(m.fmt), rows=m.mo?.run??[];
-  const teams=m.teams.slice(0,2).map(t=>{
-    const q=mcQuote(m,t.n,now);
-    return '<span class="mc-team">'+mcLogo(mcKey(t.n),t)+'<span class="mc-team-copy"><strong>'+esc(t.n)+'</strong>'+(q?'<span class="mc-rates"><span class="bk">Back '+q.back+'</span><span class="ly">Lay '+q.lay+'</span></span>':'')+'</span></span>';
-  });
+  const runners=m.teams.slice(0,2).map(t=>({t,q:mcQuote(m,t.n,now)}));
+  const teams=runners.map(({t})=>'<span class="mc-team">'+mcLogo(mcKey(t.n),t)+'<span class="mc-team-copy"><strong>'+esc(t.n)+'</strong></span></span>');
+  const market=closed?'':`<div class="mc-market" aria-label="Match odds, view only"><div class="mc-market-grid${test?' has-draw':''}">${mcMarketPair(runners[0].t,runners[0].q)}${test?'<div class="mc-market-draw" aria-label="Draw odds unavailable"><small>Draw</small><b>—</b></div>':''}${mcMarketPair(runners[1].t,runners[1].q)}</div>${runners.some(({q})=>q)?'<p class="mc-status mc-market-note">Verified market odds · view only</p>':(m.started||m.susp)?'<p class="mc-status mc-market-note">Odds suspended · Market odds unavailable</p>':'<p class="mc-status mc-market-note">Market odds unavailable</p>'}</div>`;
   const time=mcTime(m), score=line(m)||'';
   const status=isResult(m)?[score,m.status].filter(Boolean).join(' · '):(score||m.status||'');
   const points=closed||test||!mayPick(m)||!rows.length?'':`<details class="mc-points" data-points-id="${esc(m.id)}"><summary>${m.oddsSource==='exchange'?'Choose Back / Lay':'Points rates · not market odds'}</summary><div class="home-quotes" aria-label="Points rates"><div class="home-quote-head"><span>Team</span><span>Back</span><span>Lay</span></div>${rows.map(r=>`<div class="home-quote-row"><span class="home-quote-runner">${esc(r.n)}</span>${homeQuote(m,r,'back')}${homeQuote(m,r,'lay')}</div>`).join('')}</div></details>`;
-  return `<article class="mc-match" data-match-id="${esc(m.id)}"><div class="mc-meta">${Number.isFinite(time)?mcDate(time,{hour:'numeric',minute:'2-digit'})+' IST':''} ${test?'· Test Match':''} ${m.started&&!closed?' <span class="live">LIVE</span>':''}</div><button type="button" class="home-match-open" data-match-id="${esc(m.id)}" onclick="S.open(this.dataset.matchId)"><span class="mc-duel">${teams.join('<span class="mc-vs">VS</span>')}</span></button>${status?`<p class="mc-status">${esc(status)}</p>`:''}${closed?'':!m.teams.some(t=>mcQuote(m,t.n,now))?'<p class="mc-status">Market odds unavailable</p>':'<p class="mc-status">Verified market odds · view only</p>'}${points}</article>`;
+  return `<article class="mc-match" data-match-id="${esc(m.id)}"><div class="mc-meta">${Number.isFinite(time)?mcDate(time,{hour:'numeric',minute:'2-digit'})+' IST':''} ${test?'· Test Match':''} ${m.started&&!closed?' <span class="live">LIVE</span>':''}</div><div class="mc-identity"><button type="button" class="home-match-open" data-match-id="${esc(m.id)}" onclick="S.open(this.dataset.matchId)"><span class="mc-duel">${teams.join('<span class="mc-vs">VS</span>')}</span></button>${status?`<p class="mc-status">${esc(status)}</p>`:''}</div>${market}${points}</article>`;
 }
 function mcLayout(list,finished){
   const dateOptions={day:'numeric',month:'long',year:'numeric',weekday:'long'};
   const sorted=list.slice().sort((a,b)=>finished?((b.finishedAt??0)-(a.finishedAt??0)||String(b.time??'').localeCompare(String(a.time??''))):((mcTime(a)||Infinity)-(mcTime(b)||Infinity)||String(a.league).localeCompare(String(b.league))));
-  let html='',day=null,league=null,leagueOpen=false;
+  const days=new Map();
   for(const m of sorted){
     if(!Array.isArray(m.teams)||m.teams.length<2)continue;
     const date=mcDate(mcTime(m),dateOptions), name=m.league||'Cricket';
-    if(date!==day || name!==league){if(leagueOpen)html+='</section>';leagueOpen=true;
-      if(date!==day)html+='<h3 class="mc-day">'+esc(date)+'</h3>';
-      const mark=mcLeague(name);
-      html+='<section class="mc-league"><h4>'+(mark?mcLogo(mark):'')+esc(name)+'</h4>';day=date;league=name;
-    }
-    html+=mcCard(m);
+    if(!days.has(date))days.set(date,new Map());
+    const leagues=days.get(date);
+    if(!leagues.has(name))leagues.set(name,[]);
+    leagues.get(name).push(m);
   }
-  return '<section aria-label="Match Centre" class="mc-layout">'+html+(leagueOpen?'</section>':'')+'</section>';
+  let html='';
+  for(const [day,leagues] of days){
+    html+='<h3 class="mc-day">'+esc(day)+'</h3>';
+    for(const [name,matches] of leagues){
+      const mark=mcLeague(name);
+      html+='<section class="mc-league"><h4>'+(mark?mcLogo(mark):'')+esc(name)+'</h4>'+matches.map(mcCard).join('')+'</section>';
+    }
+  }
+  return '<section aria-label="Match Centre" class="mc-layout mc-compact">'+html+'</section>';
 }
+
 function home() {
   const F = homeFilter(), list = LIST.filter(m => !m.demo).filter(m => F === 'inplay' ? isInPlay(m) : F === 'upcoming' ? !m.started && !isClosed(m) : F === 'done' ? isResult(m) : F === 'tests' ? !isClosed(m)&&/\btest\b/i.test(m.fmt) : !isResult(m));
   const unavailableSport = SPORT_DIRECTORY.find(([id]) => id !== 'all' && F === id)?.[1];
