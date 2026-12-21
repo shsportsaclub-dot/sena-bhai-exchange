@@ -393,3 +393,28 @@ html[data-match-theme=night]{color-scheme:dark}
 [data-match-theme=day] .sena-icon-glyph{filter:none}
 [data-match-theme=day] #sport-directory button[data-category] .sport-mark{--sena-plate:#f8ece5;--sena-rim:#a26e55;--sena-track:#cead98;--sena-ink:#673c2b;--sena-accent:#9a542e}
 [data-match-theme=day] .mc-logo.mc-placeholder{background:#dcecf0;color:#234d62}
+
+/* Compact Match Centre: one row on desktop, runner-labelled quotes on mobile. */
+.mc-compact .mc-match{display:grid;grid-template-columns:1fr;gap:5px;padding:8px 0;align-items:center}
+.mc-compact .mc-identity,.mc-compact .mc-market{min-width:0}
+.mc-compact .mc-identity .home-match-open{padding:0}
+.mc-compact .mc-team{min-width:0}
+.mc-compact .mc-team-copy strong{white-space:normal;overflow-wrap:anywhere}
+.mc-compact .mc-status{margin:4px 0 0}
+.mc-market-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.mc-market-grid.has-draw{grid-template-columns:minmax(0,1fr) minmax(38px,.46fr) minmax(0,1fr)}
+.mc-market-team{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;min-width:0}
+.mc-market-name{grid-column:1/-1;color:var(--mc-muted);font-size:10px;font-weight:750;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mc-market-price,.mc-market-draw{border-radius:5px;display:grid;gap:1px;place-items:center;min-width:0;padding:3px 1px;text-align:center;font-variant-numeric:tabular-nums}
+.mc-market-price small,.mc-market-draw small{font-size:8px;font-weight:700}
+.mc-market-price b,.mc-market-draw b{font-size:12px}
+.mc-market-price.bk{background:#83c9f7;color:#142538}.mc-market-price.ly{background:#efa5c8;color:#30213a}
+.mc-market-price.is-unavailable,.mc-market-draw{background:var(--mc-team);color:var(--mc-muted);border:1px solid var(--mc-line)}
+.mc-market-draw{align-self:end;min-height:29px}
+.mc-compact .mc-market-note{font-size:10px}
+.mc-compact .mc-points{grid-column:1/-1}
+@media(min-width:1000px){
+  .mc-compact .mc-match{grid-template-columns:minmax(82px,.18fr) minmax(240px,1.1fr) minmax(220px,.72fr);column-gap:12px;padding:7px 0}
+  .mc-compact .mc-match:not(:has(.mc-market)) .mc-identity{grid-column:2/-1}
+  .mc-compact .mc-meta{margin:0}
+}
