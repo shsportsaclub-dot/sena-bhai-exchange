@@ -1,4 +1,4 @@
-import { teamLogoSource } from './approved-team-logos.mjs';
+import { teamLogoSource, originalTeamDP } from './approved-team-logos.mjs';
 // Sena Bhai · Free Points Exchange (browser). Points only — no money, no buying, no transfers.
 import { ov, pointPlacementCheck, pointsQuote } from './rates.mjs';
 import { createGuestSlots, GUEST_SYMBOLS, SPIN_POINTS, MATCH_POINTS } from './guest-slots.mjs';
@@ -471,6 +471,8 @@ function mcLeague(name){return /big bash league|\bbbl\b/i.test(name)&&!/women|wb
 function mcLogo(key,team,fixture){
   const checked=team?teamLogoSource(fixture,team):null;
   if(checked)return '<span class="mc-logo" aria-hidden="true"><img src="'+esc(checked)+'" alt="" loading="lazy"></span>';
+  const original=team?originalTeamDP(fixture,team):null;
+  if(original)return '<span class="mc-logo" title="Sena original team artwork; not the official crest" aria-hidden="true"><img src="'+esc(original)+'" alt="" loading="lazy"></span>';
   const flag=team?FIXTURE_FLAGS[key.replace(/-(?:men|women|w)$/,'')]:null;
   if(flag)return '<span class="mc-logo mc-national" aria-hidden="true"><img src="/flags/'+flag+'.svg" alt="" loading="lazy"></span>';
   const img=String(team?.img||'');

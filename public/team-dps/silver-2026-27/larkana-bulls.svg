@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+ <radialGradient id="round" cx=".34" cy=".20" r=".83"><stop stop-color="white" stop-opacity=".66"/><stop offset=".29" stop-color="#c77c36"/><stop offset=".76" stop-color="#563119"/><stop offset="1" stop-color="#110e18"/></radialGradient>
+ <linearGradient id="gold" x2=".86" y2="1"><stop stop-color="#ffedaf"/><stop offset=".27" stop-color="#dca75d"/><stop offset=".53" stop-color="#fff3c0"/><stop offset=".79" stop-color="#a66a30"/><stop offset="1" stop-color="#eabe70"/></linearGradient>
+ <radialGradient id="glint" cx=".37" cy=".19" r=".62"><stop stop-color="#fff4e6" stop-opacity=".31"/><stop offset=".67" stop-color="#fff4e6" stop-opacity="0"/></radialGradient>
+ <pattern id="grain" width="17" height="19" patternUnits="userSpaceOnUse"><circle cx="2" cy="4" r="1.1" fill="#fff" opacity=".19"/><circle cx="11" cy="10" r="1.1" opacity=".19"/><circle cx="8" cy="17" r=".9" fill="#ddd" opacity=".12"/></pattern>
+ <clipPath id="ball"><circle cx="512" cy="512" r="438"/></clipPath>
+</defs>
+<g clip-path="url(#ball)">
+ <circle cx="512" cy="512" r="438" fill="url(#round)"/>
+ <circle cx="512" cy="512" r="438" fill="url(#grain)"/>
+ <circle cx="512" cy="512" r="438" fill="url(#glint)"/>
+ <path d="M532 93C346 147 202 272 166 413c-48 175 23 344 166 449 42 31 86 56 135 69" fill="none" stroke="#150b08" stroke-opacity=".65" stroke-width="48" transform="translate(7 6)"/>
+ <path d="M532 93C346 147 202 272 166 413c-48 175 23 344 166 449 42 31 86 56 135 69" fill="none" stroke="#765126" stroke-width="34"/>
+ <path d="M532 93C346 147 202 272 166 413c-48 175 23 344 166 449 42 31 86 56 135 69" fill="none" stroke="#d6a158" stroke-width="23"/>
+ <path d="M532 93C346 147 202 272 166 413c-48 175 23 344 166 449 42 31 86 56 135 69" fill="none" stroke="#ffdd93" stroke-width="13" stroke-linecap="round" stroke-dasharray="9 16" transform="translate(-4 -2)"/>
+ <path d="M532 93C346 147 202 272 166 413c-48 175 23 344 166 449 42 31 86 56 135 69" fill="none" stroke="#805124" stroke-width="10" stroke-dasharray="10 15" stroke-dashoffset="11" transform="translate(4 4)"/>
+</g>
+<circle cx="512" cy="512" r="437" fill="none" stroke="#140d16" stroke-opacity=".55" stroke-width="2"/>
+<g transform="translate(330 345) scale(1.28)">
+ <path d="M170 92Q75 111 44 35q-6 103 81 121l30 64 25 18 20-62 20 62 25-18 30-64q87-18 81-121-31 76-126 57l-30-12Z" fill="#2b1a1a" opacity=".88" transform="translate(0 8)"/>
+ <path d="M170 92Q75 111 44 35q-6 103 81 121l30 64 25 18 20-62 20 62 25-18 30-64q87-18 81-121-31 76-126 57l-30-12Z" fill="url(#gold)" stroke="#f6dc94" stroke-width="3" stroke-linejoin="round"/>
+ <path d="m121 123 54 13-32 17zm158 0-54 13 32 17zM174 188l26-10 26 10-26 25z" fill="#392419"/>
+</g>
+</svg>
