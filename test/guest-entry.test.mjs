@@ -708,3 +708,20 @@ test('every Sena icon has a distinct relief surface and a visible catchlight',()
  const surfaces=icons.map(mark=>mark.split('class="sena-icon-surface"')[1]?.split('</g>')[0]);
  assert.equal(new Set(surfaces).size,15);
 });
+
+test('score banner renders independently of suspension and disappears on final result',()=>{
+ const {context}=openApp('?demo=1',null,()=>new Promise(()=>{}));
+ const output=vm.runInNewContext(`
+  const fx={id:'score-a',started:true,susp:true};
+  const bare=scoreBannerHTML(fx);
+  fx.scorePhase={code:'review',label:'THIRD UMPIRE · REVIEW'};
+  const reviewBannerHTML=scoreBannerHTML(fx);
+  fx.scorePhase=null;
+  activeBallBanner={mid:fx.id,expiresAt:Date.now()+1000,event:{code:'four',label:'FOUR!'}};
+  [bare,reviewBannerHTML,scoreBannerHTML(fx),scoreBannerHTML({...fx,ended:true})];
+ `,context);
+ assert.equal(output[0],'');
+ assert.match(output[1],/THIRD UMPIRE/);
+ assert.match(output[2],/FOUR!/);
+ assert.equal(output[3],'');
+});

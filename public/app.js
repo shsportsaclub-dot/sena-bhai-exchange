@@ -18,7 +18,7 @@ function setMatchTheme(value){
 function toggleMatchTheme(){setMatchTheme(ls.get('match_theme')==='day'?'night':'day');}
 const ls = { get(k) { try { return localStorage.getItem('sb_' + k) } catch { return null } }, set(k, v) { try { v == null ? localStorage.removeItem('sb_' + k) : localStorage.setItem('sb_' + k, v) } catch { } } };
 let ledger = {entries:[],accounts:[]}, ledgerSeq = 0;
-let TOKEN = ls.get('tok'), ME = null, SET = {}, LIST = [], SOURCE = '', CUR = null, MINE = [], USED = 0, slip = null, lastPx = {}, lastEv = 0;
+let TOKEN = ls.get('tok'), ME = null, SET = {}, LIST = [], SOURCE = '', CUR = null, MINE = [], USED = 0, slip = null, lastPx = {}, activeBallBanner = null;
 let GUEST = false;
 const isClosed = m=>!!(m?.ended||m?.marketClosed);
 const isResult = m=>!!(m?.ended||m?.resultKnown);
@@ -210,7 +210,13 @@ async function loadMatch() {
     if (st.tab !== 'match' || st.mid !== mid || epoch !== matchViewEpoch || j.match?.id !== mid || request < appliedMatchRequest) return;
     appliedMatchRequest = request;
     const prev = CUR; CUR = j.match; MINE = j.mine; USED = Number.isSafeInteger(j.used)?j.used:0;
-    if (st.tab === 'match') { render(); if (CUR.ev && CUR.ev.at !== lastEv && prev) { lastEv = CUR.ev.at; flash(CUR.ev.t); } else if (CUR.ev) lastEv = CUR.ev.at; }
+    const event=CUR.scoreEvent;
+    if(isClosed(CUR)||CUR.scorePhase||!event) activeBallBanner=null;
+    else if(prev&&event.id&&event.id!==prev.scoreEvent?.id){
+      const banner={mid,event,expiresAt:Date.now()+3100};activeBallBanner=banner;
+      setTimeout(()=>{if(activeBallBanner===banner){activeBallBanner=null;if(st.tab==='match'&&st.mid===mid)render();}},3100);
+    }
+    if(st.tab==='match')render();
     if (isClosed(CUR)) {
       if (slip) { slipClose(); toast('Odds closed. No points placed.'); }
       const index=LIST.findIndex(m=>m.id===CUR.id);
@@ -272,11 +278,17 @@ function profileGo(tab,f){
 }
 window.addEventListener?.('keydown',e=>{if(e.key==='Escape'&&$('#wal')?.open){e.preventDefault();closeProfile();}});
 $('#wal')?.addEventListener?.('toggle',()=>{if($('#wal').open)$('#profile-close')?.focus?.({preventScroll:true});});
-function flash(t) { const sb = $('#sb'); if (!sb) return; sb.classList.remove('flash'); void sb.offsetWidth; sb.dataset.ev = t; sb.classList.add('flash'); }
+const SCORE_BANNER_CODES=new Set(['running','review','out','wide','no-ball','extras','four','six','dot','runs']);
+function scoreBannerHTML(m){
+  if(!m.started||m.demo||isClosed(m))return '';
+  const e=activeBallBanner?.mid===m.id&&activeBallBanner.expiresAt>Date.now()?activeBallBanner.event:m.scorePhase;
+  if(!e||!SCORE_BANNER_CODES.has(e.code)||typeof e.label!=='string')return '';
+  return '<div class="ball-event-banner ev-'+e.code+'" role="status"><span>'+esc(e.label)+'</span></div>';
+}
 
 /* ---------- navigation ---------- */
 function go(tab, f) { if (tab === 'arcade' || (['admin','review'].includes(tab) && !management()) || (management() && !['admin','review','ledger','board','odds'].includes(tab)) || (GUEST && !['home','bets','ledger','rules'].includes(tab))) return; st.tab = tab; if (tab === 'odds') ODDS = {busy:true,data:null,error:false,retryReady:false}; if(tab==='bets') st.betFilter=['open','settled'].includes(f)?f:'all'; else if (tab === 'home') st.filter = f ?? null; if (tab !== 'match') { st.mid = null; CUR = null; } slipClose(); render(); scrollTo(0, 0); if (tab === 'home' || tab === 'review') loadList(); if (GUEST) return; if (tab === 'bets') bets(); if (tab === 'board') board(); if (tab === 'admin') admin(); if (tab === 'ledger') loadLedger(); if (tab === 'odds') loadOdds(); }
-function open(id) { if (management()) return; if(oddsChangeNoticeId!==id)oddsChangeNoticeId=null; USED=0; slipClose(); matchViewEpoch++; st.virtual = false; st.tv = true; st.tab = 'match'; st.mid = id; CUR = null; lastEv = 0; render(); scrollTo(0, 0); return loadMatch(); }
+function open(id) { if (management()) return; if(oddsChangeNoticeId!==id)oddsChangeNoticeId=null; USED=0; slipClose(); matchViewEpoch++; st.virtual = false; st.tv = true; st.tab = 'match'; st.mid = id; CUR = null; activeBallBanner = null; render(); scrollTo(0, 0); return loadMatch(); }
 async function openHomeQuote(event, button) {
   event.stopPropagation();
   if (GUEST || ME?.role !== 'user' || !TOKEN) return;
@@ -585,7 +597,7 @@ function sbar(m) {
   const crr = s.b ? (s.r / s.b * 6).toFixed(2) : '0.00';
   return `<div class="sbar" id="sb"><div class="bat"><small>BATTING · ${esc(bt.s)}</small><div class="pl">${(m.batters || []).map(p => `${esc(p.name)}${p.s ? '*' : ''} <b>${p.r}</b>(${p.b})`).join('<br>') || esc(bt.n)}</div></div>
   <div class="mid"><small>${esc(bt.s)} · CRR ${crr}</small><div class="big">${s.r}-${s.w}</div><small>${ov(s.b)} ov${i ? ` · T ${m.target || m.sc[0].r + 1}` : ''}</small></div>
-  <div class="bowl"><small>BOWLING · ${esc(bw.s)}</small><div class="pl">${m.bowler ? `${esc(m.bowler.name)} <b>${m.bowler.w ?? 0}-${m.bowler.r ?? 0}</b>` : esc(bw.n)}</div></div></div>
+  <div class="bowl"><small>BOWLING · ${esc(bw.s)}</small><div class="pl">${m.bowler ? `${esc(m.bowler.name)} <b>${m.bowler.w ?? 0}-${m.bowler.r ?? 0}</b>` : esc(bw.n)}</div></div>${scoreBannerHTML(m)}</div>
   ${(m.strip || []).length ? `<div class="strip">${m.strip.map(x => `<i class="${x === 'W' ? 'w' : x === 4 ? 'f' : x === 6 ? 'x' : typeof x === 'string' ? 'e' : ''}">${x}</i>`).join('')}</div>` : ''}`;
 }
 function px(mk, ri, kind, v, sub, lv) {
@@ -604,7 +616,7 @@ function officialBroadcast(m) {
 }
 function match() {
   const m = CUR; if (!m) return `<button class="back" onclick="S.go('home')">‹ Back</button><div class="card empty">Loading match…</div>`;
-  let h = `<button class="back" onclick="S.go('home')">‹ ${esc(m.league)}</button><div class="mtitle">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</div>` + (/\btest\b/i.test(m.fmt)?'<div class="card">'+esc(line(m)||'Innings scores unavailable')+'</div>':sbar(m)) + `<div class="status">${esc(m.status)}</div>`;
+  let h = `<button class="back" onclick="S.go('home')">‹ ${esc(m.league)}</button><div class="mtitle">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</div>` + (/\btest\b/i.test(m.fmt)?'<div class="card score-test-board">'+esc(line(m)||'Innings scores unavailable')+scoreBannerHTML(m)+'</div>':sbar(m)) + `<div class="status">${esc(m.status)}</div>`;
   if(oddsChangeNoticeId===m.id)h+='<p id="odds-change-notice" class="odds-change-notice" role="status">'+ODDS_CHANGED_NOTICE+'</p>';
   if(m.resultSource && /^https:\/\/(?:www\.)?(?:cricket\.com\.au|icc-cricket\.com|bcci\.tv)\//i.test(m.resultSource)) h += `<p><a href="${esc(m.resultSource)}" target="_blank" rel="noopener noreferrer">Official result</a></p>`;
   if(isClosed(m)) return h + '<div class="card empty">' + (isResult(m) ? 'Match finished. Odds closed.' : 'Odds closed. Awaiting the official result.') + '</div>' + (ME?.role==='user' ? matchReceipts(m) : '');
