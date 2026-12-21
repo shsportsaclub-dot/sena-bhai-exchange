@@ -12,6 +12,7 @@ let GUEST = false;
 const management = () => !GUEST && (ME?.role === 'super' || ME?.role === 'admin');
 let accountsError = '';
 let review = { match: null, bets: [], nextBefore: null, busy: false, error: '' }, reviewSeq = 0;
+let reviewFeed = null;
 const st = { tab: 'home', filter: 'inplay', mid: null, tv: true };
 async function api(p, body, autoLogout = true) {
   const requestToken = TOKEN;
@@ -133,7 +134,7 @@ function exitGuest() {
   if (new URLSearchParams(location.search).get('demo') === '1') { location.assign(location.pathname); return; }
   boot();
 }
-function logout(notice = '') { $('#wal').open = false; resetArcade(); sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; PW_LATER = false; pendingGrants.clear(); ledger={entries:[],accounts:[]};ledgerSeq++; NEWCRED = null; BETS = []; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; accountsError = ''; review = { match: null, bets: [] }; reviewSeq++; TOKEN = null; ME = null; ls.set('tok', null); $('#sport-drawer').open = false; $('#sport-drawer').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
+function logout(notice = '') { $('#wal').open = false; resetArcade(); sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; PW_LATER = false; pendingGrants.clear(); ledger={entries:[],accounts:[]};ledgerSeq++; NEWCRED = null; BETS = []; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; accountsError = ''; review = { match: null, bets: [] }; reviewFeed = null; reviewSeq++; TOKEN = null; ME = null; ls.set('tok', null); $('#sport-drawer').open = false; $('#sport-drawer').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
 function start() {
   $('#account-signout').textContent = 'Logout';
   $('#account-signout').onclick = () => logout();
@@ -443,6 +444,7 @@ async function loadHistory(uid = '', older = false) {
 function reviewBack() {
   if (!management()) return;
   reviewSeq++;
+  reviewFeed = null;
   review = { match: null, bets: [] };
   render();
   void loadList();
@@ -452,8 +454,10 @@ function reviewMatch(id) {
   const match = LIST.find(m => m.id === id && !m.demo);
   if (!match) return;
   review = { match, bets: [], nextBefore: null, busy: false, error: '' };
+  reviewFeed = { id, detail: null, busy: false, error: false };
   scrollTo(0, 0);
   void loadReview();
+  void loadReviewScore();
 }
 async function loadReview(more = false) {
   if (!management() || st.tab !== 'review' || !review.match || review.busy) return;
@@ -472,6 +476,37 @@ async function loadReview(more = false) {
   }
   if (st.tab === 'review') render();
 }
+async function loadReviewScore() {
+  const item = reviewFeed;
+  if (!management() || st.tab !== 'review' || !item || item.busy || document.hidden) return;
+  item.busy = true;
+  try {
+    const j = await api('/api/match?id=' + encodeURIComponent(item.id));
+    if (j.match?.id !== item.id || j.match.demo) throw new Error('Match not available');
+    item.detail = j.match;
+    item.error = false;
+  } catch {
+    item.error = true;
+  } finally {
+    item.busy = false;
+    if (item === reviewFeed && st.tab === 'review' && management()) render();
+  }
+}
+function reviewOdds(detail) {
+  const box = body => '<section aria-label="Demo odds"><h2>Demo odds</h2><p class="sub">Read only · app demo rates, not an external odds feed.</p>' + body + '</section>';
+  if (!detail || detail.ended || detail.susp) return box('<div class="card empty">' +
+    (!detail ? 'Odds unavailable.' : detail.ended ? 'Match finished · odds closed.' : 'Market suspended.') + '</div>');
+  const markets = Array.isArray(detail.markets) ? detail.markets.filter(m => Array.isArray(m.run) && m.run.length) : [];
+  if (!markets.length) return box('<div class="card empty">Odds unavailable.</div>');
+  const price = n => Number.isFinite(n) && n > 0 ? esc(n) : '—';
+  return box(markets.map(m => {
+    const session = m.type === 'fancy', unit = m.type === 'bm' ? ' · rate per 100' : session ? ' · session line' : '';
+    return `<div class="mk"><div class="mkh">${esc(m.name)}${unit}</div>
+      <table class="review-odds"><thead><tr><th>Selection</th><th>${session ? 'No' : 'Back'}</th><th>${session ? 'Yes' : 'Lay'}</th></tr></thead>
+      <tbody>${m.run.map(r => `<tr><th scope="row">${esc(r.n)}</th><td class="bk">${price(session ? r.no : r.b?.[0])}</td>
+        <td class="ly">${price(session ? r.yes : r.l?.[0])}</td></tr>`).join('')}</tbody></table></div>`;
+  }).join(''));
+}
 function reviewV() {
   if (!management()) return '';
   const scope = ME.role === 'super' ? 'All players' : 'Your players only';
@@ -482,8 +517,14 @@ function reviewV() {
       (choices.length ? choices.map(m => `<div class="card"><button type="button" class="mini-btn" data-match-id="${esc(m.id)}" onclick="S.reviewMatch(this.dataset.matchId)">${esc(m.teams.map(t => t.n).join(' v '))}</button><p class="sub">${esc(m.league)}</p></div>`).join('') :
         '<div class="card empty">'+ (!SOURCE ? 'Loading matches…' : SOURCE === 'unavailable' || SOURCE === 'demo' ? 'Match feed unavailable.' : 'No matches available.') +'</div>');
   }
+  const current = reviewFeed?.id === m.id ? reviewFeed : null;
+  const detail = current?.detail ?? m;
+  const board = detail.sc?.[detail.inn] && detail.teams?.[0] && detail.teams?.[1] ? sbar(detail) : '<div class="card empty">Score unavailable.</div>';
   return `<button type="button" class="back" onclick="S.reviewBack()">‹ Match Centre</button>
     <h2>${esc(m.teams.map(t => t.n).join(' v '))}</h2><p class="sub">${esc(m.league)} · ${scope}</p>
+    <section aria-label="Match score"><h2>Match score</h2>${board}
+    <p class="sub">${esc(detail.status || '')}${current?.error ? ' · Updates unavailable' : ''}</p></section>
+    ${reviewOdds(current?.error ? null : current?.detail)}
     <h2>Recorded demo-point bets</h2>
     <button class="mini-btn" type="button" onclick="S.loadReview()" ${review.busy?'disabled':''}>Refresh records</button>
     ${review.error ? `<p role="alert" class="err">${esc(review.error)}</p>` : ''}
@@ -651,7 +692,7 @@ function render() {
   if (fixtureScroll && $('.fixture-strip')) $('.fixture-strip').scrollLeft = fixtureScroll;
   $('#side').innerHTML = st.tab === 'match' ? side() : '';
 }
-setInterval(() => { if (!ME && !GUEST) return; if (st.tab === 'match') loadMatch(); }, 4000);
+setInterval(() => { if (!ME && !GUEST) return; if (st.tab === 'match') loadMatch(); if (st.tab === 'review') loadReviewScore(); }, 5000);
 setInterval(() => { if (!ME && !GUEST) return; if (ME) loadMe(); if (st.tab === 'home') loadList(); }, 15000);
 setInterval(() => { if (ME && st.tab === 'home' && LIST.length === 0) loadList(); }, 3000);
 const setupTicket = new URLSearchParams(location.hash.slice(1)).get('owner-setup');

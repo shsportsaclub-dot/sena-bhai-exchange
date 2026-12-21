@@ -201,3 +201,5 @@ header .logo{height:62px;margin:-4px 0 -2px;filter:drop-shadow(0 2px 4px #0008)}
 .fixture-chip{flex:0 0 clamp(143px,43vw,205px);min-height:46px;scroll-snap-align:start;text-align:left;background:#1e2b41;color:#fff;border:1px solid #506286;border-radius:6px;padding:5px 8px;cursor:pointer}
 .fixture-chip small{color:#b4eacb;font-size:9px;font-weight:800;display:block;letter-spacing:.06em;margin-bottom:2px}
 .fixture-chip span{font-size:11px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.review-odds{width:100%;table-layout:fixed;text-align:center}.review-odds th:first-child{width:50%;text-align:left;overflow-wrap:anywhere}.review-odds td{color:#13101d;font-weight:700}.review-odds .bk{background:#8dd5ff}.review-odds .ly{background:#ffc2d3}

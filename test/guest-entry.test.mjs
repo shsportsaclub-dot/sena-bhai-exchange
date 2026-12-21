@@ -195,3 +195,22 @@ test('admin Match Centre opens only the selected match’s read-only records', a
   assert.match(get('#view').innerHTML,/Odds 2.15/);
   assert.doesNotMatch(get('#view').innerHTML,/wrong-player|Place bet/);
 });
+
+test('management match page shows current score, clearly marked demo odds and recorded stake together', async () => {
+  const stub={id:'cricket-one',teams:[{n:'Alpha',s:'A'},{n:'Beta',s:'B'}],league:'Test',inn:0,batFirst:0,started:true,sc:[{r:42,w:2,b:30}]};
+  const {context,get}=openApp('','test',async path=>{
+    if(path==='/api/me')return response({me:{id:'admin1',role:'admin'}});
+    if(path==='/api/admin/users')return response({users:[],budget:0});
+    if(path==='/api/matches')return response({matches:[stub],source:'live'});
+    if(path==='/api/match?id=cricket-one')return response({match:{...stub,markets:[{name:'Match Odds',type:'odds',run:[{n:'Alpha',b:[1.91],l:[2.12]}]}]}});
+    return response({bets:[{uid:'player1',stake:125,rate:1.80}]});
+  });
+  const tick=()=>new Promise(resolve=>setImmediate(resolve));
+  await tick(); context.S.go('review'); await tick();
+  context.S.reviewMatch('cricket-one'); await tick();
+  const page=get('#view').innerHTML;
+  assert.match(page,/42-2/);
+  assert.match(page,/Demo odds[\s\S]*1\.91[\s\S]*2\.12/);
+  assert.match(page,/player1<\/b> · 125 demo points/);
+  assert.doesNotMatch(page,/slipOpen|Place bet/);
+});
