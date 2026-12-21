@@ -213,10 +213,17 @@ R['POST /api/login'] = (req, b) => {
   if (u.blocked) return [403, { error: 'This ID is blocked. Contact the admin.' }];
   daily(u); return [200, { token: sign(u.id), me: pub(u) }];
 };
+function playerHelpline(user){
+  if(user.role!=='user')return null;
+  const manager=account(user.by);
+  const mobile=manager?.helplineMobile;
+  if(manager?.role!=='admin'||manager.blocked||manager.deletedAt||!/^\+[1-9]\d{7,14}$/.test(mobile||''))return null;
+  return 'https://wa.me/'+mobile.slice(1)+'?text='+encodeURIComponent('Hi, I need help with my Sena Bhai account.');
+}
 R['GET /api/me'] = (req) => {
   const current = session(req); if (!current) return [401, { error: 'Please log in again' }];
   daily(current.u);
-  return [200, { me: pub(current.u), expiresAt: current.expiresAt, serverNow: Date.now() }];
+  return [200, { me:pub(current.u),helplineUrl:playerHelpline(current.u),expiresAt:current.expiresAt,serverNow:Date.now() }];
 };
 R['POST /api/session/activity'] = (req) => {
   const current = session(req); if (!current) return [401, { error: 'Please log in again' }];
@@ -424,7 +431,7 @@ R['GET /api/admin/users'] = admin(me => {
     placementTotals.count++;placementTotals.points+=row.stake;
   }
   return [200,{users:visible.map(u=>({...pub(u),
-    ...(u.role==='admin'?{budget:budget(u),userCount:counts.get(u.id)||0}:{}),
+    ...(u.role==='admin'?{budget:budget(u),userCount:counts.get(u.id)||0,...(superUser?{helplineMobile:u.helplineMobile||''}:{})}:{}),
     ...(u.role==='user'?{placementTotals:totalsByPlayer.get(u.id)}:{}),
     ...(superUser&&u.role==='user'?{managerId:u.by===me.id||account(u.by)?.role==='admin'?u.by:null}:{})
   })).sort((a,b)=>b.created-a.created),placementTotals,...fundingStatus(me)}];
@@ -469,6 +476,19 @@ R['POST /api/admin/create'] = admin(async (me, b) => {
   if(mobile&&Object.values(db.users).some(u=>!u.deletedAt&&u.mobile===mobile))return [409,{error:'This mobile number cannot be assigned'}];
   const u = newUser(id, pw, role, String(b.name || '').trim().slice(0, 30) || id); u.by = me.id; u.needsPasswordChange = true;if(mobile)u.mobile=mobile;
   return await flush() ? [200,{user:pub(u),password:pw}] : [503,{error:'Storage unavailable; account not confirmed'}];
+});
+R['POST /api/admin/whatsapp-helpline'] = admin(async(me,b)=>{
+  if(me.role!=='super')return [403,{error:'Super Admin only'}];
+  const manager=account(b.id);
+  if(manager?.role!=='admin'||manager.deletedAt)return [404,{error:'Choose an Admin account'}];
+  if(typeof b.mobile!=='string')return [400,{error:'Enter a WhatsApp number or leave it blank to remove it'}];
+  const mobile=normalizeMobile(b.mobile);
+  if(mobile===null)return [400,{error:'Enter a 10-digit Indian number or use + and the country code'}];
+  const previous=manager.helplineMobile;
+  if(mobile)manager.helplineMobile=mobile;else delete manager.helplineMobile;
+  if(await flush())return [200,{helplineMobile:mobile}];
+  if((manager.helplineMobile||'')===mobile){if(previous)manager.helplineMobile=previous;else delete manager.helplineMobile;}
+  return [503,{error:'Storage unavailable; Helpline update not confirmed'}];
 });
 R['POST /api/admin/account-mobile'] = admin(async(me,b)=>{
   const u=account(b.id);

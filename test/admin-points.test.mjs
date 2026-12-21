@@ -171,6 +171,26 @@ test('noncash point budgets and account privacy are enforced by the server', asy
     assert.equal((await call('/api/admin/create',b,mobileAccount)).user.mobile,'+919876543210');
     const alertUser=await login('alert-user');
     assert.equal((await call('/api/me',alertUser)).me.mobile,'+919876543210');
+    assert.equal((await call('/api/me',alertUser)).helplineUrl,null);
+    await call('/api/admin/whatsapp-helpline',b,{id:'admin2',mobile:'9876543209'},403);
+    await call('/api/admin/whatsapp-helpline',s,{id:'alert-user',mobile:'9876543209'},404);
+    await call('/api/admin/whatsapp-helpline',s,{id:'admin2',mobile:'invalid'},400);
+    await call('/api/admin/whatsapp-helpline',s,{id:'admin2',mobile:'98765 43209'});
+    const helpline=new URL((await call('/api/me',alertUser)).helplineUrl);
+    assert.equal(helpline.origin,'https://wa.me');
+    assert.equal(helpline.pathname,'/919876543209');
+    assert.match(helpline.searchParams.get('text'),/Sena Bhai/);
+    assert.ok(!helpline.toString().includes('alert-user'));
+    assert.equal((await call('/api/me',u)).helplineUrl,null);
+    assert.equal((await call('/api/me',b)).helplineUrl,null);
+    assert.equal((await call('/api/admin/users',s)).users.find(x=>x.id==='admin2').helplineMobile,'+919876543209');
+    await call('/api/admin/block',s,{id:'admin2',blocked:true});
+    assert.equal((await call('/api/me',alertUser)).helplineUrl,null);
+    await call('/api/admin/block',s,{id:'admin2',blocked:false});
+    await call('/api/admin/whatsapp-helpline',s,{id:'admin2',mobile:''});
+    assert.equal((await call('/api/me',alertUser)).helplineUrl,null);
+    await call('/api/admin/whatsapp-helpline',s,{id:'admin2',mobile:'+447700900122'});
+
     assert.ok(!(await call('/api/admin/users',a)).users.some(x=>x.mobile==='+919876543210'));
     await call('/api/admin/account-mobile',a,{id:'alert-user',mobile:'+447700900123'},404);
     assert.equal((await call('/api/admin/account-mobile',b,{id:'alert-user',mobile:'+447700900123'})).user.mobile,'+447700900123');
@@ -205,7 +225,9 @@ test('noncash point budgets and account privacy are enforced by the server', asy
     await call('/api/admin/block',a,{id:'unused-user',blocked:false},404);
     assert.ok(!(await call('/api/admin/users',a)).users.some(u=>u.id==='unused-user'));
     await stop();
-    const removed=JSON.parse(await readFile(file,'utf8')).users['unused-user'];
+    const saved=JSON.parse(await readFile(file,'utf8'));
+    assert.equal(saved.users.admin2.helplineMobile,'+447700900122');
+    const removed=saved.users['unused-user'];
     assert.ok(removed.deletedAt&&removed.blocked);
     assert.equal(Object.hasOwn(removed,'hash'),false);
 
