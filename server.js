@@ -8,8 +8,13 @@ import { buildMarkets, demoBalanceCheck, settleOutcome, ov } from './public/rate
 import { matches, refreshList, refreshDetail, demoStep } from './feed.mjs';
 import * as feed from './feed.mjs';
 import { accountLedger } from './ledger.mjs';
-import { createIptvMatcher } from './iptv.mjs';
-const iptvForMatch = createIptvMatcher(process.env.SENA_IPTV_PROGRAMMES_JSON);
+import { createProgrammeSync } from './iptv-sync.mjs';
+const iptvSync = createProgrammeSync({
+  config:process.env.SENA_IPTV_PROGRAMMES_JSON,
+  guideUrl:process.env.SENA_IPTV_GUIDE_URL
+});
+const iptvForMatch = iptvSync.match;
+iptvSync.start();
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const PORT = +process.env.PORT || 8090;
