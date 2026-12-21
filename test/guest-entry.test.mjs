@@ -606,3 +606,13 @@ test('a newer price closes the old slip, shows a notification and never silently
  assert.match(get('#view').innerHTML,/Odds changed\. No bet placed\. Select the new odds and place again/);
  await context.S.place();assert.equal(posts.length,1);
 });
+
+test('signed-in Home has no recurring free-points banner and management gets a separate visibility control',()=>{
+ const {context}=openApp('?demo=1',null,async()=>response({source:'live',matches:[]}));
+ const view=source=>vm.runInNewContext(source,context);
+ assert.doesNotMatch(view("GUEST=false; ME={role:'user',id:'p'}; SOURCE='live'; home()"),/no money, no deposits, no withdrawals/);
+ assert.match(view("ME={role:'super'}; matchVisibilityControl({visibilityControl:{ownHidden:false,hidden:false}})"),/All viewers[\s\S]*Hide match/);
+ assert.match(view("ME={role:'admin'}; matchVisibilityControl({visibilityControl:{ownHidden:true,hidden:true}})"),/Your users only[\s\S]*Show match/);
+ assert.match(view("matchVisibilityControl({visibilityControl:{globalHidden:true,hidden:true}})"),/Hidden by Super Admin[\s\S]*disabled/);
+ assert.equal(view("ME={role:'user'}; matchVisibilityControl({visibilityControl:{ownHidden:false}})"),'');
+});

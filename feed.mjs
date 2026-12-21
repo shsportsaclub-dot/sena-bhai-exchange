@@ -91,7 +91,7 @@ export async function refreshDetail(m) {
 // Session runs at the moment an over finishes are remembered, so a late poll still settles on the right number.
 export function trackLines(m) {
   const s = m.sc[m.inn]; m.overRuns = m.overRuns || {};
-  for (const o of [3, 6, 10, 15, 20, 30, 40, 50]) { const k = m.inn + '_' + o; if (!(k in m.overRuns) && s.b >= o * 6 && s.b < o * 6 + 6) m.overRuns[k] = s.r; }
+  for (const o of [3, 6, 10, 15, 20, 30, 40, 50]) { const k = m.inn + '_' + o; if (!(k in m.overRuns) && s.b === o * 6) m.overRuns[k] = s.r; }
   m.plines = m.plines || {};
   for (const x of m.batters || []) { const k = x.name + '_' + m.inn; if (!(m.plines[k] > x.r)) m.plines[k] = x.r + 10 + Math.round(Math.random() * 12); }
 }

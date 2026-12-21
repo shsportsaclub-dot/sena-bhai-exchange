@@ -1,4 +1,4 @@
-import {marketClosed} from './market-close.mjs';
+import {isSuperOverPhase,marketClosed} from './market-close.mjs';
 import {makeExchangeOdds} from './exchange-odds.mjs';
 
 const URL=key=>'https://api.the-odds-api.com/v4/sports/'+key+'/odds?bookmakers=betfair_ex_uk&markets=h2h&oddsFormat=decimal';
@@ -31,7 +31,7 @@ export function cricketOddsKey(m){
   if(!/\btour of\b|\bin [a-z ]+ \d{4}/.test(league))return null;
   return /^t20i?$/.test(fmt)?'cricket_international_t20':/^(?:odi|one day international)$/.test(fmt)?'cricket_odi':null;
 }
-const liveFixtures=(fixtures,at)=>fixtures.filter(m=>!m.demo&&!marketClosed(m)&&
+const liveFixtures=(fixtures,at)=>fixtures.filter(m=>!m.demo&&!marketClosed(m)&&!isSuperOverPhase(m)&&
   (m.seenAt==null || (m.seenAt<=at && at-m.seenAt<FRESH))&&Array.isArray(m.teams)&&
   m.teams.length===2&&m.teams.every(t=>typeof t.n==='string'&&t.n)&&typeof m.time==='string'&&cricketOddsKey(m));
 const open=(m,at)=>!(m.susp===true || (typeof m.susp==='number'&&m.susp>at));

@@ -9,7 +9,7 @@ import { matches, refreshList, refreshDetail, demoStep } from './feed.mjs';
 import * as feed from './feed.mjs';
 import { accountLedger } from './ledger.mjs';
 import { createProgrammeSync } from './iptv-sync.mjs';
-import {controlFor,setSuspension,freshMatchMarket,verifiedSelection} from './verified-points.mjs';
+import {controlFor,setSuspension,freshMatchMarket,verifiedSelection,isMatchVisible,visibilityFor,setMatchVisibility} from './verified-points.mjs';
 import { marketClosed, resultKnown } from './market-close.mjs';
 import { createOddsTab } from './odds-tab.mjs';
 import { rememberResult, recentResults } from './result-archive.mjs';
@@ -131,7 +131,7 @@ function view(m, full, quote=null, actor=null) {
   o.oddsAvailable=!!verified;
   o.pointsMarketEnabled=!!(verified&&actor?.role==='user'&&!control.suspended);
   if(control.suspended){o.susp=true;o.rateSuspended=true;}
-  if(actor?.role==='admin'||actor?.role==='super')o.rateControl=control;
+  if(actor?.role==='admin'||actor?.role==='super'){o.rateControl=control;o.visibilityControl=visibilityFor(db,actor,m.id);}
   if(verified){o.oddsExpiresAt=quote.expiresAt;o.marketOdds=quote;}
   o.mo = mk[0] ?? null;
   if (full) Object.assign(o, { markets: mk, batters: m.batters || [], bowler: m.bowler, strip: m.strip || [], target: m.target, venue: m.venue, ev: m.evAt && Date.now() - m.evAt < 9000 ? { t: m.ev, at: m.evAt } : null, live: !!m.live, tvVideoId: !m.demo && Object.hasOwn(db.tvStreams ?? {}, m.id) ? db.tvStreams[m.id].videoId : null });
@@ -225,44 +225,53 @@ R['POST /api/password'] = (req, b) => {
   replacePassword(u, b.password, false); save(); return [200, { token: sign(u.id) }];
 };
 R['GET /api/market-odds'] = async (req, q) => {
-  if (!who(req)) return [401, {error:'Sign in to view market odds'}];
-  return [200, await marketOddsTab.read(() => [...matches.values()], q.refresh==='1')];
+  const actor=who(req);if(!actor)return [401,{error:'Sign in to view market odds'}];
+  const out=await marketOddsTab.read(()=>[...matches.values()].filter(m=>isMatchVisible(db,actor,m.id)),q.refresh==='1');
+  const current=who(req);if(!current)return [401,{error:'Sign in to view market odds'}];
+  return [200,{...out,matches:out.matches.filter(m=>isMatchVisible(db,current,m.id))}];
 };
 async function cachedQuotes(actor,refresh=false){
   if(!actor||!marketOddsTab.configured)return new Map();
-  const {matches:list}=await marketOddsTab.read(()=>[...matches.values()],refresh);
+  const {matches:list}=await marketOddsTab.read(()=>[...matches.values()].filter(m=>isMatchVisible(db,actor,m.id)),refresh);
   return new Map(list.filter(q=>q.runners).map(q=>[q.id,q]));
 }
 R['GET /api/matches'] = async req => {
   const first=who(req);
-  const quotes=await cachedQuotes(first,first?.role==='user'?'auto':false), actor=who(req);
-  const current=[...matches.values()].map(m=>view(m,false,actor?quotes.get(m.id):null,actor));
+  // Score requests must not wait on the odds vendor. Polling will pick up a fresh cache later.
+  if(first?.role==='user')void cachedQuotes(first,'auto').catch(()=>{});
+  const quotes=await cachedQuotes(first), actor=who(req);
+  const current=[...matches.values()].filter(m=>isMatchVisible(db,actor,m.id)).map(m=>view(m,false,actor?quotes.get(m.id):null,actor));
   const history=recentResults(db.results);
   const archivedTimes=new Map(history.map(m=>[m.id,m.finishedAt]));
   const currentIds=new Set(current.map(m=>m.id));
   const rows=current.map(m=>({...m,finishedAt:archivedTimes.get(m.id)})).concat(history.filter(m=>!currentIds.has(m.id)));
   rows.push(...missingOfficialTests(rows));
-  return [200,{source:feed.source,matches:rows.sort((a,b)=>(b.started&&!b.ended)-(a.started&&!a.ended)||a.rank-b.rank)}];
+  return [200,{source:feed.source,matches:rows.filter(m=>isMatchVisible(db,actor,m.id)).sort((a,b)=>(b.started&&!b.ended)-(a.started&&!a.ended)||a.rank-b.rank)}];
 };
-R['GET /api/iptv-match'] = (_req, b) => {
-  const m = matches.get(String(b.id || ''));
+R['GET /api/iptv-match'] = (req, b) => {
+  const id=String(b.id||'');
+  if(!isMatchVisible(db,who(req),id))return [404,{error:'Match not found'}];
+  const m = matches.get(id);
   const stream = m && !marketClosed(m) ? iptvForMatch(m) : null;
   return stream ? [200, { stream }] : [404, { error:'No approved video for this match' }];
 };
 R['GET /api/match'] = async (req, b) => {
   const id=String(b.id||''), m=matches.get(id);
+  if(!isMatchVisible(db,who(req),id))return [404,{error:'Match not found'}];
   if(!m){
     const archived=(Object.hasOwn(db.results,id)?db.results[id]:null)??officialTests.find(m=>m.id===id);
     if(!archived)return [404,{error:'Match not found'}];
     const user=who(req);
-    return [200,{match:archived,mine:user?db.bets.filter(x=>x.uid===user.id&&x.mid===id):[]}];
+    const match=isAdmin(user)?{...archived,visibilityControl:visibilityFor(db,user,id)}:archived;
+    return [200,{match,mine:user?db.bets.filter(x=>x.uid===user.id&&x.mid===id):[]}];
   }
   const first = !watching.has(m.id); watching.set(m.id, Date.now());
   if (m.live && (first || Date.now() - (m.detailAt || 0) > 12e3)) await refreshDetail(m);
   archiveResult(matches.get(m.id)||m);
   settleAll();
   const cached=await cachedQuotes(who(req));
-  const u=who(req), mine=u?db.bets.filter(x=>x.uid===u.id&&x.mid===m.id):[];
+  const u=who(req);if(!isMatchVisible(db,u,id))return [404,{error:'Match not found'}];
+  const mine=u?db.bets.filter(x=>x.uid===u.id&&x.mid===m.id):[];
   return [200,{match:view(matches.get(m.id)||m,true,u?cached.get(m.id):null,u),mine,used:u?matchAmountUsed(mine,u.id,m.id):0}];
 };
 R['POST /api/bet'] = async (req, b) => {
@@ -272,7 +281,7 @@ R['POST /api/bet'] = async (req, b) => {
   const cached=await cachedQuotes(first);
   const u=who(req);if(!u||u.id!==first.id)return [401,{error:'Login'}];
   if(ownerResetInFlight||storageFailed)return [503,{error:'Storage unavailable'}];
-  const m=matches.get(id);if(!m)return [404,{error:'Match not found'}];
+  const m=matches.get(id);if(!m||!isMatchVisible(db,u,id))return [404,{error:'Match not found'}];
   if(feed.isTestFormat(m.fmt))return [409,{error:'Test matches are score view only'}];
   const result=verifiedSelection(db,u,m,cached.get(id),b);
   if(!result.ok)return [409,{error:result.error,code:result.code}];
@@ -303,6 +312,17 @@ R['POST /api/admin/match-suspension'] = admin(async (me,b)=>{
   if(await flush())return [200,{control:state}];
   if(controlFor(db,me,id).ownSuspended===b.suspend)setSuspension(db,me,id,prior);
   return [503,{error:'Storage unavailable; update not confirmed'}];
+});
+R['POST /api/admin/match-visibility'] = admin(async (me,b)=>{
+  const id=typeof b.id==='string'?b.id:'';
+  const target=matches.get(id)??(Object.hasOwn(db.results,id)?db.results[id]:null)??officialTests.find(m=>m.id===id);
+  if(!target||target.demo)return [404,{error:'Match not found'}];
+  if(typeof b.show!=='boolean')return [400,{error:'Choose Show or Hide'}];
+  const before=visibilityFor(db,me,id).ownHidden;
+  const control=setMatchVisibility(db,me,id,b.show);
+  if(await flush())return [200,{control}];
+  if(visibilityFor(db,me,id).ownHidden===!b.show)setMatchVisibility(db,me,id,!before);
+  return [503,{error:'Storage unavailable; visibility change not confirmed'}];
 });
 R['GET /api/admin/users'] = admin(me => {
   const all=Object.values(db.users), superUser=me.role==='super';

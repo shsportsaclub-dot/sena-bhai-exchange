@@ -37,3 +37,23 @@ test('placement is possible only for the exact fresh open market and an unchange
  assert.equal(check(quote).ok,false);
  assert.equal(check(quote,f,request,other).ok,true);
 });
+
+test('match visibility does not depend on a missing quote or on a placement suspension',async()=>{
+ const {isMatchVisible,setMatchVisibility}=await import('../verified-points.mjs');
+ const db={};
+ assert.equal(isMatchVisible(db,p,f.id),true);
+ setSuspension(db,root,f.id,true);
+ assert.equal(isMatchVisible(db,p,f.id),true);
+ setMatchVisibility(db,a,f.id,false);
+ assert.equal(isMatchVisible(db,p,f.id),false);
+ assert.equal(isMatchVisible(db,other,f.id),true);
+ assert.equal(isMatchVisible(db,a,f.id),true);
+ setMatchVisibility(db,root,f.id,false);setMatchVisibility(db,a,f.id,true);
+ assert.equal(isMatchVisible(db,p,f.id),false);
+ assert.equal(isMatchVisible(db,other,f.id),false);
+ assert.equal(isMatchVisible(db,null,f.id),false);
+ assert.equal(isMatchVisible(db,root,f.id),true);
+ setMatchVisibility(db,root,f.id,true);
+ assert.equal(isMatchVisible(db,p,f.id),true);
+ assert.equal(controlFor(db,p,f.id).suspended,true);
+});

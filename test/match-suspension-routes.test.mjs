@@ -48,6 +48,22 @@ test('no live odds means no placement; both match controls enforce their scope a
   assert.equal((await control(root,false)).status,200);
   assert.equal((await detail(q)).json.match.rateSuspended,undefined);
   assert.equal((await detail(p)).json.match.rateSuspended,true);
+  const show=(token,enabled)=>call('/api/admin/match-visibility',token,{id:fixture.id,show:enabled});
+  assert.equal((await detail(p)).status,200,'suspended odds do not hide score');
+  assert.equal((await show(p,false)).status,403);
+  assert.equal((await show(a,false)).status,200);
+  assert.equal((await detail(p)).status,404);
+  assert.equal((await detail(q)).status,200);
+  assert.equal((await detail(a)).json.match.visibilityControl.ownHidden,true);
+  assert.equal((await show(root,false)).status,200);
+  assert.equal((await show(a,true)).json.control.hidden,true);
+  assert.equal((await detail(q)).status,404);
+  assert.equal((await detail(null)).status,404);
+  assert.equal((await call('/api/matches',q)).json.matches.some(m=>m.id===fixture.id),false);
+  assert.equal((await call('/api/matches',root)).json.matches.some(m=>m.id===fixture.id),true);
+  assert.equal((await show(root,true)).status,200);
+  assert.equal((await detail(q)).status,200);
+  assert.equal((await detail(p)).json.match.rateSuspended,true);
   const me=(await call('/api/me',p)).json.me;assert.equal(me.pts,100);
   assert.equal((await call('/api/mybets',p)).json.bets.length,0);
  }finally{
