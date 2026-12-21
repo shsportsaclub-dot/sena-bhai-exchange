@@ -332,6 +332,7 @@ function home() {
   let h = GUEST ? '<div class="banner"><p>Guest preview · <b>1,000 demo points</b> · <button type="button" class="mini-btn" onclick="S.exitGuest()">Sign in</button></p></div>' : '<div class="banner"><p>Free points only · <b>no money, no deposits, no withdrawals</b>.</p></div>';
   if (unavailableSport) return h + '<h2>' + unavailableSport + '</h2><div class="card empty">No feed connected for this sport.</div>';
   if (SOURCE === 'demo' || SOURCE === 'unavailable') return h + '<div role="status" class="card empty">Match feed unavailable. Try again shortly.</div>';
+  h += '<div class="form"><a class="btn ghost" href="/match-centre-preview">Open new Match Centre layout</a></div>';
   h += fixtureStrip();
   if (!SOURCE) h += '<div class="card empty">Loading matches…</div>';
   else if (!list.length) h += '<div class="card empty">No matches here right now.</div>';

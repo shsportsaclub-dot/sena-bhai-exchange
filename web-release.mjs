@@ -18,6 +18,8 @@ export function createWebRelease(dir, renderCommit) {
   };
   const revision=validWebRevision(renderCommit)?renderCommit:fallbackHash();
   const html=Buffer.from(index.replaceAll('__SENA_WEB_REVISION__',revision));
+  let reviewHtml=null;
+  try{reviewHtml=fs.readFileSync(path.join(dir,'previews','match-centre.html'));}catch{}
   let signedApk=null;
   try {
     const bytes=fs.readFileSync(path.join(dir,'release','SenaBhai-test.apk'));
@@ -30,6 +32,16 @@ export function createWebRelease(dir, renderCommit) {
   function serve(req,res,pathname) {
     if(req.method!=='GET'&&req.method!=='HEAD') return false;
     if(pathname==='/'||pathname==='/index.html') { shell(req,res); return true; }
+    if(pathname==='/match-centre-preview'){
+      if(!reviewHtml){res.writeHead(404,{'cache-control':'no-store'});res.end();return true;}
+      res.writeHead(200,{
+        'content-type':'text/html; charset=utf-8','content-length':reviewHtml.length,
+        'cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer',
+        'content-security-policy':"default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+      });
+      res.end(req.method==='HEAD'?undefined:reviewHtml);
+      return true;
+    }
     if(pathname!==ANDROID_DOWNLOAD) return false;
     if(!signedApk) { res.writeHead(503,{'content-type':'text/plain; charset=utf-8','cache-control':'no-store'}); res.end(req.method==='HEAD'?undefined:'Sena Bhai APK is unavailable. Please try again later.'); return true; }
     res.writeHead(200,{

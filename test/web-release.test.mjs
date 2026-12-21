@@ -33,6 +33,7 @@ test('login shell publishes a same-origin direct signed APK and coherent release
   assert.match(html,new RegExp('src="app\\.js\\?v='+rev+'"'));
   const app=await (await fetch(base+'/app.js')).text();
   assert.match(app,/href="\/downloads\/SenaBhai-test\.apk"/);
+  assert.match(app,/href="\/match-centre-preview"/);
   assert.doesNotMatch(app,/mename-shs-backend\/releases\/download\/android-9/);
   const version=await fetch(base+'/api/web-version');
   assert.equal(version.status,200);
@@ -46,6 +47,13 @@ test('login shell publishes a same-origin direct signed APK and coherent release
   const binary=Buffer.from(await r.arrayBuffer());
   assert.equal(binary.subarray(0,4).toString('hex'),'504b0304');
   assert.equal(createHash('sha256').update(binary).digest('hex'),sha);
+  const preview=await fetch(base+'/match-centre-preview');
+  assert.equal(preview.status,200);
+  assert.match(preview.headers.get('content-security-policy'),/form-action 'none'/);
+  const reviewBody=await preview.text();
+  assert.match(reviewBody,/id="theme-switch"/);
+  assert.match(reviewBody,/Illustrative rates/);
+  assert.doesNotMatch(reviewBody,/api\/bet|type="password"/);
   const meta=await fetch(base+'/downloads/SenaBhai-test.apk',{method:'HEAD'});
   assert.equal(meta.status,200);
   assert.equal(Number(meta.headers.get('content-length')),binary.length);
