@@ -47,7 +47,7 @@ test('profile logout invokes existing sign-out and admin shortcut is role-gated'
 test('the Super Admin own account and distribution screen do not render a numeric wallet',()=>{
  const start=app.indexOf('function boardV()');
  const end=app.indexOf('function rulesV()',start);
- const ctx=vm.createContext({ME:{role:'super',id:'owner',name:'Owner',pts:54321,won:0,lost:0},BOARD:[],fmt:String,esc:String});
+ const ctx=vm.createContext({ME:{role:'super',id:'owner',name:'Owner',pts:54321,won:0,lost:0},BOARD:[],fmt:String,esc:String,passwordInput:()=>''});
  vm.runInContext(app.slice(start,end),ctx);
  assert.doesNotMatch(vm.runInContext('boardV()',ctx),/54321|My points/);
  assert.doesNotMatch(app,/My remaining allocation/);

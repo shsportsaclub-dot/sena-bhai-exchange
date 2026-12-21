@@ -40,6 +40,7 @@ test('direct demo opens at 1,000 and preserves an existing sign-in without authe
 test('guest entry still works after the login session check fails', async () => {
   const {get,storage} = openApp('',null,async p=>p==='/api/setup'?response({needAdmin:false}):p==='/api/login'?response({token:'partial',me:{id:'player'}}):response({error:'Try again'},false));
   await new Promise(resolve=>setImmediate(resolve));
+  get('#sign-in-code-entry').value=get('#sign-in-code-display').textContent;
   await get('#go').onclick();
   get('#guest').onclick();
   assert.match(get('#view').innerHTML, /Guest preview/);
@@ -150,7 +151,8 @@ for (const role of ['super','admin','user']) {
       return response({matches:[],source:'live'});
     });
     await new Promise(resolve=>setImmediate(resolve));
-    await get('#go').onclick();
+    get('#sign-in-code-entry').value=get('#sign-in-code-display').textContent;
+  await get('#go').onclick();
     await new Promise(resolve=>setImmediate(resolve));
     if(role==='user'){
       assert.equal(get('#sports').hidden,false);

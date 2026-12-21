@@ -481,3 +481,11 @@ html:has(.match-tv-dock .tvbox.is-theater){overflow:hidden}
 .sm-team img,.sm-ini{width:32px;height:32px;object-fit:contain;border-radius:6px;background:#fff1;display:grid;place-items:center;font:800 11px system-ui}.sm-team strong{font-size:20px;font-variant-numeric:tabular-nums}
 [data-match-theme=day] .sm-team{background:#eaf1fc;border-color:#93a5c1;color:#142747}
 .sl-row{display:block;width:100%;text-align:left;color:inherit}.sl-row .mc-team{justify-content:center;font-weight:700}.sl-row:hover .mc-team{border-color:var(--gold)}
+
+.password-field{display:block;position:relative}
+.password-field input{padding-right:48px}
+.password-eye{position:absolute;right:2px;top:0;width:44px;height:44px;display:grid;place-items:center;color:var(--mu)}
+.password-eye[aria-pressed=false] .eye-slash{display:none}
+.screen-code-row{display:flex;justify-content:center;align-items:center;gap:10px;margin:6px 0}
+.screen-code-row output{font-weight:800;letter-spacing:.18em;font-variant-numeric:tabular-nums}
+#screen-code-note{margin-bottom:8px}

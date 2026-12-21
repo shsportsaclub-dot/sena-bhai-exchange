@@ -78,8 +78,8 @@ test('noncash point budgets and account privacy are enforced by the server', asy
     assert.equal(data.pointGrants.filter(x=>x.requestId===ownerAllocation.requestId).length,1);
     data.pointReserve=0; // A depleted historical reserve must not limit new Super Admin payouts.
     data.bets=[
-      {id:'one-a',uid:'player1',mid:'match-a',match:'India vs Sri Lanka',runner:'India',kind:'back',stake:12,rate:1.9,st:'win',at:2000},
-      {id:'two-a',uid:'player2',mid:'match-a',match:'India vs Sri Lanka',runner:'Sri Lanka',kind:'lay',stake:23,rate:2.1,st:'loss',at:1000},
+      {id:'one-a',uid:'player1',mid:'match-a',match:'India vs Sri Lanka',runner:'India',kind:'back',stake:12,rate:1.9,st:'win',at:Date.now()-2000},
+      {id:'two-a',uid:'player2',mid:'match-a',match:'India vs Sri Lanka',runner:'Sri Lanka',kind:'lay',stake:23,rate:2.1,st:'loss',at:Date.now()-3000},
       {id:'one-b',uid:'player1',mid:'match-b',stake:34,st:'void'}
     ];
     await writeFile(file,JSON.stringify(data));
@@ -135,6 +135,11 @@ test('noncash point budgets and account privacy are enforced by the server', asy
     await stop();
     const archive=JSON.parse(await readFile(file,'utf8'));
     const now=Date.now()-1000;
+    archive.bets.push(
+      {id:'deadline-final',uid:'player1',mid:'expired',at:now-365*86400000,st:'won',pl:80,stake:20},
+      {id:'deadline-open',uid:'player1',mid:'pending',at:now-365*86400000,st:null,stake:20}
+    );
+    const oldBalance=archive.users.player1.pts;
     for(let i=0;i<305;i++) archive.bets.push({id:'history-'+i,uid:'player1',mid:'old-match',match:'India vs Sri Lanka',runner:'India',kind:'back',type:'match',rate:1.8,stake:20,risk:20,at:now-i,st:i%2?'win':null});
     await writeFile(file,JSON.stringify(archive));
     app=start();await ready();
@@ -144,8 +149,16 @@ test('noncash point budgets and account privacy are enforced by the server', asy
       const page=await call('/api/mybets?limit=50&filter=all'+(next?'&before='+next:''),u);
       ids.push(...page.bets.map(b=>b.id));next=page.nextBefore;
     } while(next);
-    assert.equal(ids.length,307);
-    assert.equal(new Set(ids).size,307);
+    assert.equal(ids.length,308);
+    assert.equal(new Set(ids).size,308);
+    assert.ok(!ids.includes('deadline-final')&&ids.includes('deadline-open'));
+    const persisted=JSON.parse(await readFile(file,'utf8'));
+    assert.ok(!persisted.bets.some(b=>b.id==='deadline-final'));
+    assert.equal(persisted.users.player1.pts,oldBalance);
+    const recent=await call('/api/mybets?from=&to=&mid=old-match',u);
+    assert.equal(recent.bets.length,100);
+    assert.ok(recent.bets.every(row=>row.mid==='old-match'));
+    assert.ok(recent.matches.every(m=>m.id!=='expired'));
     assert.ok(ids.includes('history-0')&&ids.includes('history-304')&&!ids.includes('two-a'));
     const open=await call('/api/mybets?limit=50&filter=open',u);
     assert.ok(open.bets.length===50&&open.bets.every(b=>!b.st));
@@ -153,6 +166,24 @@ test('noncash point budgets and account privacy are enforced by the server', asy
     assert.ok(settled.bets.length===50&&settled.bets.every(b=>b.st));
     await call('/api/mybets?limit=50&before=two-a',u,null,400);
     await call('/api/mybets?limit=50&filter=settled&before=history-0',u,null,400);
+    await call('/api/admin/delete-account',b,{id:'player1',confirmation:'player1'},404);
+    await call('/api/admin/delete-account',a,{id:'player1',confirmation:'wrong'},400);
+    await call('/api/admin/delete-account',a,{id:'player1',confirmation:'player1'},409);
+    await call('/api/admin/delete-account',s,{id:'admin1',confirmation:'admin1'},409);
+    await call('/api/admin/delete-account',s,{id:'owner1',confirmation:'owner1'},404);
+    await create(a,'unused-user','user');
+    const unused=await login('unused-user');
+    assert.equal((await call('/api/admin/delete-account',a,{id:'unused-user',confirmation:'unused-user'})).deleted,true);
+    assert.equal((await call('/api/admin/delete-account',a,{id:'unused-user',confirmation:'unused-user'})).deleted,true);
+    await call('/api/me',unused,null,401);
+    await call('/api/login',null,{id:'unused-user',password:'SecurePass123'},401);
+    await call('/api/admin/block',a,{id:'unused-user',blocked:false},404);
+    assert.ok(!(await call('/api/admin/users',a)).users.some(u=>u.id==='unused-user'));
+    await stop();
+    const removed=JSON.parse(await readFile(file,'utf8')).users['unused-user'];
+    assert.ok(removed.deletedAt&&removed.blocked);
+    assert.equal(Object.hasOwn(removed,'hash'),false);
+
 
   } finally {
     await stop();await rm(d,{recursive:true,force:true});
