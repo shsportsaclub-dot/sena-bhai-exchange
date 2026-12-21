@@ -30,3 +30,11 @@ test('reference-only, wrong-file and remote artwork cannot appear in Match Centr
   assert.ok(readFileSync(new URL('../public'+path,import.meta.url)).length>32);
  }
 });
+
+test('the original in-app DP does not impersonate an approved crest or cross to another season',()=>{
+  const team={n:'Larkana Bulls'};
+  assert.equal(logos.teamLogoSource(base,team),null);
+  assert.equal(logos.originalTeamDP(base,team),'/team-dps/silver-2026-27/larkana-bulls.svg');
+  assert.equal(logos.originalTeamDP({...base,league:'National T20 Cup Gold 2026'},team),null);
+  assert.equal(logos.originalTeamDP(base,{n:'Sialkot Stallions'}),null);
+});
