@@ -456,3 +456,22 @@ test('compact Match Centre uses only fresh exact-team market quotes and disables
  assert.match(render('tFixture.marketOdds.expiresAt=0; mcCard(tFixture)'),/Market odds unavailable/);
  assert.doesNotMatch(render('tFixture.ended=true; mcCard(tFixture)'),/Market odds unavailable|Back 1\.25/);
 });
+
+test('unfunded stake still previews profit, total return and risk without placing points',async()=>{
+ const calls=[];
+ const {context,get}=openApp('?demo=1',null,async(p,opts)=>{calls.push(opts?.method);return response({source:'live',matches:[]});});
+ await new Promise(r=>setImmediate(r));
+ vm.runInNewContext(`GUEST=false; ME={role:'user',pts:0}; TOKEN='t'; CUR={id:'fixture',teams:[{n:'Tamil Nadu'},{n:'Andhra'}],markets:[{key:'mo',type:'odds',name:'Match Odds',run:[{n:'Tamil Nadu',b:[1.97],l:[1.98]}]}]}; slipOpen('mo',0,'back',0); S.setStake(100);`,context);
+ assert.match(get('#calc').innerHTML,/Tamil Nadu wins[\s\S]*\+97[\s\S]*197[\s\S]*−100/);
+ assert.match(get('#calc').innerHTML,/Not placed|not been placed/i);
+ assert.match(get('#calc').innerHTML,/Not enough points/);
+ assert.equal(get('#pl').disabled,true);
+ await context.S.place();
+ assert.equal(calls.includes('POST'),false);
+ vm.runInNewContext("slipOpen('mo',0,'lay',0); S.setStake(100);",context);
+ assert.match(get('#calc').innerHTML,/Tamil Nadu loses[\s\S]*\+100[\s\S]*198[\s\S]*−98/);
+ assert.equal(get('#pl').disabled,true);
+ vm.runInNewContext("ME.pts=200; S.setStake(100);",context);
+ assert.equal(get('#pl').disabled,false);
+ assert.equal(calls.includes('POST'),false);
+});

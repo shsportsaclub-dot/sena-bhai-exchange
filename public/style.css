@@ -268,3 +268,12 @@ header .logo{height:62px;margin:-4px 0 -2px;filter:drop-shadow(0 2px 4px #0008)}
 .mc-points{margin-top:5px;color:var(--mc-muted)}.mc-points summary{cursor:pointer;font-size:12px}
 .sport-drawer summary,.mc-theme{width:34px;height:34px;min-height:34px;padding:0;display:grid;place-items:center}
 .mc-shortcuts{display:flex;gap:6px;margin:6px 0}.mc-shortcuts button{background:#182846;color:#edf5ff;border:1px solid #526786;border-radius:7px;padding:5px 9px;font-size:12px;min-height:30px}
+
+/* A hypothetical points return is visible even when placement is disabled. */
+.slip-preflight-label{display:block;font-weight:750;font-size:12px;margin:4px 0 5px}
+.slip-preflight-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.slip-preflight-grid>div{display:grid;gap:3px;border:1px solid #61587b;padding:6px 8px;border-radius:7px;text-align:left}
+.slip-preflight-grid small,.slip-preflight-grid span{color:#d1cbe3;font-size:11px;overflow-wrap:anywhere}
+.slip-preflight-grid strong{font-size:15px;overflow-wrap:anywhere}
+.preview-plus{color:#76e7a3}.preview-minus{color:#ff9ba4}
+.slip-preview-warning{margin:5px 0 0;color:#ffbf8e;font-size:12px}
