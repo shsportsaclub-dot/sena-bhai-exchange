@@ -13,6 +13,7 @@ const management = () => !GUEST && (ME?.role === 'super' || ME?.role === 'admin'
 let accountsError = '';
 let review = { match: null, bets: [], nextBefore: null, busy: false, error: '' }, reviewSeq = 0;
 let reviewFeed = null;
+let oddsRequest = 0, ODDS = {busy:false,data:null,error:false,retryReady:false};
 const st = { tab: 'home', filter: 'inplay', mid: null, tv: true };
 async function api(p, body, autoLogout = true) {
   const requestToken = TOKEN;
@@ -23,7 +24,7 @@ async function api(p, body, autoLogout = true) {
   if (!r.ok) throw new Error(j.error || 'Error'); return j;
 }
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('on'), 2600); }
-window.S = { go, open, openHomeQuote, claimTv, showVirtual: () => { st.virtual = true; render(); }, slipOpen, slipClose, place, setStake, logout, exitGuest, arcadeAction, sport, filterSports, reviewMatch, reviewBack, loadReview, filterReview, jumpReview, adm: {} };
+window.S = { go, open, openHomeQuote, claimTv, showVirtual: () => { st.virtual = true; render(); }, slipOpen, slipClose, place, setStake, logout, exitGuest, arcadeAction, sport, filterSports, reviewMatch, reviewBack, loadReview, filterReview, jumpReview, loadOdds, adm: {} };
 
 /* ---------- idle session ---------- */
 const SESSION_PACE_MS = 5000;
@@ -204,7 +205,7 @@ function wallet() {
 function flash(t) { const sb = $('#sb'); if (!sb) return; sb.classList.remove('flash'); void sb.offsetWidth; sb.dataset.ev = t; sb.classList.add('flash'); }
 
 /* ---------- navigation ---------- */
-function go(tab, f) { if (tab === 'arcade' || (['admin','review'].includes(tab) && !management()) || (management() && !['admin','review','ledger','board'].includes(tab)) || (GUEST && !['home','bets','ledger','rules'].includes(tab))) return; st.tab = tab; if (f) st.filter = f; if (tab !== 'match') { st.mid = null; CUR = null; } slipClose(); render(); scrollTo(0, 0); if (tab === 'home' || tab === 'review') loadList(); if (GUEST) return; if (tab === 'bets') bets(); if (tab === 'board') board(); if (tab === 'admin') admin(); if (tab === 'ledger') loadLedger(); }
+function go(tab, f) { if (tab === 'arcade' || (['admin','review'].includes(tab) && !management()) || (management() && !['admin','review','ledger','board','odds'].includes(tab)) || (GUEST && !['home','bets','ledger','rules'].includes(tab))) return; st.tab = tab; if (tab === 'odds') ODDS = {busy:true,data:null,error:false,retryReady:false}; if (f) st.filter = f; if (tab !== 'match') { st.mid = null; CUR = null; } slipClose(); render(); scrollTo(0, 0); if (tab === 'home' || tab === 'review') loadList(); if (GUEST) return; if (tab === 'bets') bets(); if (tab === 'board') board(); if (tab === 'admin') admin(); if (tab === 'ledger') loadLedger(); if (tab === 'odds') loadOdds(); }
 function open(id) { if (management()) return; slipClose(); matchViewEpoch++; st.virtual = false; st.tv = true; st.tab = 'match'; st.mid = id; CUR = null; lastEv = 0; render(); scrollTo(0, 0); return loadMatch(); }
 async function openHomeQuote(event, button) {
   event.stopPropagation();
@@ -218,9 +219,10 @@ async function openHomeQuote(event, button) {
   const market = CUR.markets?.find(m => m.key === 'mo' && m.type === 'odds');
   const rows = market?.run ?? [], ri = rows.findIndex(r => r.n === runner);
   const price = rows[ri]?.[side === 'back' ? 'b' : 'l']?.[0];
-  if (ri < 0 || rows.filter(r => r.n === runner).length !== 1 || !Number.isFinite(price) || price !== Number(quote))
-    return toast('Rate changed. Select the current rate.');
-  slipOpen(market.key, ri, side, 0);
+  if (ri < 0 || rows.filter(r => r.n === runner).length !== 1 || !Number.isFinite(price) || price <= 1)
+    return toast('This rate is unavailable');
+  const previous = Number(quote);
+  slipOpen(market.key, ri, side, 0, Number.isFinite(previous) && previous !== price ? previous : null);
 }
 function claimTv() { st.tv = !st.tv; render(); }
 const SPORT_DIRECTORY = [
@@ -250,15 +252,47 @@ function fixtureStrip() {
 function nav() {
   if (!$('#sport-directory').innerHTML) filterSports('');
   $('#sports').innerHTML = [['inplay', '🔴 In-Play'], ['upcoming', '📅 Upcoming'], ['all', '🏏 Cricket'], ['done', '✅ Results'], ['football', 'Football / Soccer'], ['volleyball', 'Volleyball']].map(([k, n]) => `<button class="${st.filter === k && st.tab === 'home' ? 'on' : ''}" onclick="S.go('home','${k}')">${n}</button>`).join('');
-  const I = { ledger:'<path d="M4 3h16v18H4z M7 7v2h10V7zm0 5v2h10v-2z"/>', home: '<path d="M3 11l9-8 9 8v10h-6v-6H9v6H3z"/>', bets: '<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/>', board: '<path d="M4 21V10h4v11zm6 0V4h4v17zm6 0v-7h4v7z"/>', rules: '<path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/>', admin: '<path d="M12 12a4 4 0 100-8 4 4 0 000 8zm-8 9c0-4 4-6 8-6s8 2 8 6z"/>' };
+  const I = { odds:'<path d="M3 20h18v1H3zm2-2V9h3v9zm5 0V5h3v13zm5 0v-6h3v6z"/>', ledger:'<path d="M4 3h16v18H4z M7 7v2h10V7zm0 5v2h10v-2z"/>', home: '<path d="M3 11l9-8 9 8v10h-6v-6H9v6H3z"/>', bets: '<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/>', board: '<path d="M4 21V10h4v11zm6 0V4h4v17zm6 0v-7h4v7z"/>', rules: '<path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/>', admin: '<path d="M12 12a4 4 0 100-8 4 4 0 000 8zm-8 9c0-4 4-6 8-6s8 2 8 6z"/>' };
   const tabs = management()
     ? [['admin', ME.role === 'super' ? 'Super Admin' : 'Admin'], ['review', 'Match Centre'], ['ledger', 'Ledger'], ['board', 'Account']]
     : [['home', 'Home'], ['bets', 'My Bets'], ['ledger','Ledger'], ['rules', 'Rules']];
+  if (!GUEST) tabs.splice(management() ? 2 : 1, 0, ['odds','Odds']);
   $('#tabs').innerHTML = tabs.map(([k, n]) => `<button class="${st.tab === k || (k === 'home' && st.tab === 'match') ? 'on' : ''}" onclick="S.go('${k}')"><svg viewBox="0 0 24 24" fill="currentColor">${I[k] || I.home}</svg>${n}</button>`).join('');
 }
 
 /* ---------- views ---------- */
 const line = m => { if (!m.started && !m.sc[0].b) return ''; const a = m.teams[m.batFirst], b = m.teams[1 - m.batFirst], s = m.sc; return `${a.s} ${s[0].r}/${s[0].w} (${ov(s[0].b)})` + (m.inn || s[1].b ? ` · ${b.s} ${s[1].r}/${s[1].w} (${ov(s[1].b)})` : ''); };
+async function loadOdds(refresh=false) {
+  if (st.tab !== 'odds' || !ME || GUEST || !TOKEN) return;
+  const req = ++oddsRequest, epoch = sessionEpoch;
+  ODDS = {...ODDS,busy:true,error:false};render();
+  try {
+    const data = await api('/api/market-odds' + (refresh ? '?refresh=1' : ''));
+    if (req !== oddsRequest || epoch !== sessionEpoch || st.tab !== 'odds') return;
+    ODDS={busy:false,data,error:false,retryReady:false};
+  } catch {
+    if (req !== oddsRequest || epoch !== sessionEpoch || st.tab !== 'odds') return;
+    ODDS={busy:false,data:null,error:true,retryReady:false};
+  }
+  render();
+}
+function oddsDate(value) {
+  const ms=typeof value==='number'?value:Date.parse(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/.test(value)?value+'Z':value);
+  return Number.isFinite(ms) ? new Intl.DateTimeFormat('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit',second:'2-digit',timeZone:'Asia/Kolkata'}).format(ms)+' IST' : 'Time unavailable';
+}
+function oddsV() {
+  const d=ODDS.data, now=Date.now(), wait=d?.retryAt>now;
+  const text='<h2>Market Odds</h2><p class="sub">Betfair Exchange · Big Bash League · View only. Points are placed separately in Home.</p>';
+  const action=`<button type="button" class="btn ghost" onclick="S.loadOdds(true)" ${ODDS.busy || wait ? 'disabled' : ''}>${ODDS.busy?'Checking…':'Refresh market rates'}</button>`;
+  const status=ODDS.error?'Odds unavailable. Try again.':!d?'Checking market availability…':!d.configured?'Market feed is not enabled.':!d.matches?.length?'No eligible BBL fixtures.':wait?'Next refresh available at '+oddsDate(d.retryAt)+'.':'Prices expire after 60 seconds without a new market update.';
+  const matches=(d?.matches??[]).map(m=>{
+    const quoted=Array.isArray(m.runners)&&m.expiresAt>now&&m.updatedAt<=now;
+    return `<article class="card market-odds-card"><h3>${esc(m.teams.join(' vs '))}</h3><p class="sub">${esc(oddsDate(m.startTime))}</p>${quoted ?
+      `<table class="review-odds" aria-label="Verified market Back and Lay"><thead><tr><th scope="col">Team</th><th scope="col">Back</th><th scope="col">Lay</th></tr></thead><tbody>${m.runners.map(r=>`<tr><th scope="row">${esc(r.name)}</th><td class="bk">${reviewPrice(r.back)}</td><td class="ly">${reviewPrice(r.lay)}</td></tr>`).join('')}</tbody></table><p class="sub">Source update: ${esc(oddsDate(m.updatedAt))}</p>` :
+      '<p class="sub">Odds unavailable</p>'}</article>`;
+  }).join('');
+  return `${text}${(ODDS.error||d?.configured)?action:''}<p class="sub" role="status">${esc(status)}</p>${matches}`;
+}
 function homeQuote(m, r, side) {
   const isBack = side === 'back', label = isBack ? 'Back' : 'Lay', css = isBack ? 'bk' : 'ly';
   const price = r[isBack ? 'b' : 'l']?.[0];
@@ -278,8 +312,13 @@ function home() {
   const g = {}; for (const m of list) (g[m.league] = g[m.league] || []).push(m);
   for (const [lg, ms] of Object.entries(g)) {
     h += `<h2>${F === 'inplay' ? '<span class="dot"></span>' : ''}${esc(lg)}</h2>`;
-    for (const m of ms) h += `<div class="card" data-match-id="${esc(m.id)}" onclick="S.open(this.dataset.matchId)"><div class="mrow"><div><div class="t">${m.started && !m.ended ? '<span class="live">LIVE</span>' : ''}${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</div><div class="s">${esc(line(m) || m.status || (m.time ? new Date(m.time + (m.time.endsWith('Z') ? '' : 'Z')).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''))}</div></div>
-      <div class="mini">${m.ended ? '' : m.oddsSource === 'exchange' ? exchangeCardOdds(m) : (m.mo?.run ?? []).map(r => homeQuote(m,r,'back') + homeQuote(m,r,'lay')).join('<i></i>')}</div></div></div>`;
+    for (const m of ms) {
+      const score = line(m) || m.status || (m.time ? new Date(m.time + (m.time.endsWith('Z') ? '' : 'Z')).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
+      const rows = m.mo?.run ?? [];
+      h += `<div class="card home-match-card" data-match-id="${esc(m.id)}"><button type="button" class="home-match-open" data-match-id="${esc(m.id)}" onclick="S.open(this.dataset.matchId)"><span class="t">${m.started && !m.ended ? '<span class="live">LIVE</span>' : ''}${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</span><span class="s">${esc(score)}</span></button>
+        ${m.ended ? '' : m.oddsSource === 'exchange' ? exchangeCardOdds(m) : !rows.length ? '' : `<div class="home-quotes" aria-label="Points rates"><div class="home-quote-head"><span>Team</span><span>Back</span><span>Lay</span></div>
+        ${rows.map(r => `<div class="home-quote-row"><span class="home-quote-runner">${esc(r.n)}</span>${homeQuote(m,r,'back')}${homeQuote(m,r,'lay')}</div>`).join('')}</div>`}</div>`;
+    }
   }
   return h;
 }
@@ -776,16 +815,20 @@ S.adm.pwNow = () => { go('board'); $('#op')?.focus(); };
 S.adm.pw = async () => { try { const j = await api('/api/password', { old: $('#op').value, password: $('#np').value }); TOKEN = j.token; ls.set('tok', TOKEN); await loadMe(); toast('Password changed'); $('#op').value = $('#np').value = ''; render(); } catch (e) { $('#perr').textContent = e.message; } };
 
 /* ---------- bet slip ---------- */
-function slipOpen(mkKey, ri, kind, lv) {
+function slipOpen(mkKey, ri, kind, lv, previousRate = null) {
   if (GUEST || ME?.role !== 'user' || CUR?.oddsSource === 'exchange') return;
   const m = CUR; if (!m || m.susp || m.ended) return toast('Market suspended');
   const mk = m.markets?.find(x => x.key === mkKey), r = mk?.run?.[ri];
   if (!r) return;
-  slip = mk.type === 'fancy' ? { mk: r.key, mkName: r.n, type: 'fancy', kind, line: kind === 'no' ? r.no : r.yes, runner: `${r.n} ${kind.toUpperCase()}` } : { mk: mk.key, mkName: mk.name, type: mk.type, kind, rate: (kind === 'back' ? r.b : r.l)[lv || 0], runner: r.n };
+  const rate = (kind === 'back' ? r.b : r.l)?.[lv || 0];
+  if (mk.type !== 'fancy' && (!['back','lay'].includes(kind) || !Number.isFinite(rate) || rate <= 0 || (mk.type === 'odds' && rate <= 1))) return;
+  if (mk.type === 'fancy' && !['yes','no'].includes(kind)) return;
+  slip = mk.type === 'fancy' ? { mk: r.key, mkName: r.n, type: 'fancy', kind, line: kind === 'no' ? r.no : r.yes, runner: `${r.n} ${kind.toUpperCase()}` } : { mk: mk.key, mkName: mk.name, type: mk.type, kind, rate, runner: r.n };
   slip.choice = `${m.id}:${mk.key}:${ri}:${kind}:${lv || 0}`;
   paintQuoteChoice();
   const e = $('#slip'), isB = kind === 'back' || kind === 'yes'; e.className = 'slip on ' + (isB ? 'b' : 'l');
   e.innerHTML = `<div class="hd"><span><span class="tag ${isB ? 'b' : 'l'}">${kind.toUpperCase()}</span> ${esc(slip.runner)}</span><button onclick="S.slipClose()">✕</button></div><div class="sub" style="margin:-4px 0 8px">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)} · ${esc(slip.mkName)}</div>
+  ${previousRate === null ? '' : `<p class="quote-change" role="status">Rate changed from ${previousRate} to ${slip.rate}. Review updated rate before placing points.</p>`}
   <div class="row"><div><label>${slip.type === 'fancy' ? 'Line' : slip.type === 'bm' ? 'Rate' : 'Odds'}</label><input value="${slip.type === 'fancy' ? slip.line : slip.rate}" readonly></div><div><label>Points</label><input id="stk" type="number" inputmode="numeric" value="${Math.min(100, Math.floor(ME.pts))}"></div></div>
   <div class="chips">${[50, 100, 200, 500, 1000, 2000].filter(c => c <= ME.pts).map(c => `<button onclick="S.setStake(${c})">${c}</button>`).join('')}</div><div class="pr" id="calc"></div>
   <div class="act"><button class="btn ghost" onclick="S.slipClose()">Cancel</button><button class="btn" id="pl" onclick="S.place()">Place bet</button></div>`;
@@ -813,7 +856,7 @@ function render() {
   if (!ME && !GUEST) return; nav(); wallet();
   const reminder = ME?.needsPasswordChange && !PW_LATER ? '<div class="form" role="status"><b>You signed in with a temporary password.</b><p class="sub">Choose your own password, or continue and change it later.</p><button class="btn" onclick="S.adm.pwNow()">Change password</button> <button class="btn ghost" onclick="S.adm.pwLater()">Later</button></div>' : '';
   const guestAccount = GUEST && (st.tab === 'bets' || st.tab === 'ledger');
-  const html = guestAccount ? '<div class="card empty">Sign in to view your account.<br><button type="button" class="btn ghost" onclick="S.exitGuest()">Sign in</button></div>' : reminder + { home, match, bets: betsV, ledger: ledgerV, board: boardV, rules: rulesV, admin: adminV, review: reviewV }[st.tab]();
+  const html = guestAccount ? '<div class="card empty">Sign in to view your account.<br><button type="button" class="btn ghost" onclick="S.exitGuest()">Sign in</button></div>' : reminder + { home, match, bets: betsV, ledger: ledgerV, board: boardV, rules: rulesV, admin: adminV, review: reviewV, odds: oddsV }[st.tab]();
   const fixtureScroll = $('.fixture-strip')?.scrollLeft;
   const fr = st.tab === 'match' && st.tv && $('#view .tvbox iframe');
   if (fr) {
@@ -837,6 +880,12 @@ setInterval(() => {
   for (const m of visible) if (m?.oddsSource === 'exchange' && m.oddsAvailable && !freshExchange(m)) {
     m.oddsAvailable = false;
     changed = true;
+  }
+  if (st.tab==='odds' && ODDS.data) {
+    const now=Date.now();
+    const ready=!!ODDS.data.retryAt&&ODDS.data.retryAt<=now;
+    for(const m of ODDS.data.matches??[]) if(m.runners&&m.expiresAt<=now){m.runners=null;changed=true;}
+    if(ready&&!ODDS.retryReady){ODDS.retryReady=true;changed=true;}
   }
   if (changed) render();
 }, 1000);
