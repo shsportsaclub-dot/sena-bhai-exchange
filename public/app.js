@@ -1,3 +1,4 @@
+import { teamLogoSource } from './approved-team-logos.mjs';
 // Sena Bhai · Free Points Exchange (browser). Points only — no money, no buying, no transfers.
 import { ov, pointPlacementCheck, pointsQuote } from './rates.mjs';
 import { createGuestSlots, GUEST_SYMBOLS, SPIN_POINTS, MATCH_POINTS } from './guest-slots.mjs';
@@ -401,7 +402,7 @@ function fixtureStrip() {
     const description=quotes.map((q,i)=>q?`${m.teams[i].n}, Back ${q.back}, Lay ${q.lay}`:'').filter(Boolean).join('; ');
     const team=(t,i)=>{
       const short=String(t.s||t.n.split(/\s+/).map(x=>x[0]).join('')).slice(0,7).toUpperCase();
-      const key=mcKey(t.n), logo=mcLogo(key,t), q=quotes[i];
+      const key=mcKey(t.n), logo=mcLogo(key,t,m), q=quotes[i];
       return `<span class="fixture-team"><span class="fixture-team-head">${logo}<strong>${esc(short)}</strong></span>${q?`<span class="fixture-prices"><span class="bk" title="Back ${q.back}">${q.back}</span><span class="ly" title="Lay ${q.lay}">${q.lay}</span></span>`:'<span class="fixture-prices is-unavailable"><span class="bk" title="Back odds unavailable">—</span><span class="ly" title="Lay odds unavailable">—</span></span>'}</span>`;
     };
     return `<button type="button" class="fixture-chip" aria-label="${esc(name)} · ${status}" ${description?`aria-description="${esc(description)}"`:''} data-match-id="${esc(m.id)}" onclick="S.open(this.dataset.matchId)"><small>${status}</small><span class="fixture-versus">${m.teams.map(team).join('<span class="fixture-vs" aria-hidden="true">VS</span>')}</span></button>`;
@@ -467,7 +468,9 @@ const FIXTURE_FLAGS={india:'in','sri-lanka':'lk','south-africa':'za','new-zealan
 function mcTime(m){const t=m.time||'';return Date.parse(/^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d)?$/.test(t)?t+'Z':t);}
 function mcDate(ms,opts){return Number.isFinite(ms)?new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',...opts}).format(ms):'Date unavailable';}
 function mcLeague(name){return /big bash league|\bbbl\b/i.test(name)&&!/women|wbbl/i.test(name)?'bbl':/vijay hazare/i.test(name)?'vijay-hazare':/icc cricket world cup qualifier|icc world test championship/i.test(name)?'icc':'';}
-function mcLogo(key,team){
+function mcLogo(key,team,fixture){
+  const checked=team?teamLogoSource(fixture,team):null;
+  if(checked)return '<span class="mc-logo" aria-hidden="true"><img src="'+esc(checked)+'" alt="" loading="lazy"></span>';
   const flag=team?FIXTURE_FLAGS[key.replace(/-(?:men|women|w)$/,'')]:null;
   if(flag)return '<span class="mc-logo mc-national" aria-hidden="true"><img src="/flags/'+flag+'.svg" alt="" loading="lazy"></span>';
   const img=String(team?.img||'');
@@ -496,7 +499,7 @@ function mcMarketPair(team,q){
 function mcCard(m){
   const now=Date.now(), closed=isClosed(m), test=/\btest\b/i.test(m.fmt), rows=m.mo?.run??[];
   const runners=m.teams.slice(0,2).map(t=>({t,q:mcQuote(m,t.n,now)}));
-  const teams=runners.map(({t})=>'<span class="mc-team">'+mcLogo(mcKey(t.n),t)+'<span class="mc-team-copy"><strong>'+esc(t.n)+'</strong></span></span>');
+  const teams=runners.map(({t})=>'<span class="mc-team">'+mcLogo(mcKey(t.n),t,m)+'<span class="mc-team-copy"><strong>'+esc(t.n)+'</strong></span></span>');
   const market=closed?'':`<div class="mc-market" aria-label="Match odds, view only"><div class="mc-market-grid${test?' has-draw':''}">${mcMarketPair(runners[0].t,runners[0].q)}${test?'<div class="mc-market-draw" aria-label="Draw odds unavailable"><small>Draw</small><b>—</b></div>':''}${mcMarketPair(runners[1].t,runners[1].q)}</div>${runners.some(({q})=>q)?'<p class="mc-status mc-market-note">Verified market odds · view only</p>':(m.started||m.susp)?'<p class="mc-status mc-market-note">Odds suspended · Market odds unavailable</p>':'<p class="mc-status mc-market-note">Market odds unavailable</p>'}</div>`;
   const time=mcTime(m), score=line(m)||'';
   const status=isResult(m)?[score,m.status].filter(Boolean).join(' · '):(score||m.status||'');

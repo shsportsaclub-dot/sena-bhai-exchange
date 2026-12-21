@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import * as slots from '../public/guest-slots.mjs';
 import * as blackjackDemo from '../public/blackjack-demo.mjs';
 import * as rates from '../public/rates.mjs';
+import * as teamLogos from '../public/approved-team-logos.mjs';
 import * as receipts from '../public/points-receipt.mjs';
 
 const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8').replace(/^import .*;$/gm, '');
@@ -17,7 +18,7 @@ function openApp(search, storedToken, fetch) {
   const storage = new Map(storedToken ? [['sb_tok', storedToken]] : []);
   const context = {addEventListener() {}};
   Object.assign(context, {
-    ...slots, ...rates, ...blackjackDemo, ...receipts, window:context, fetch, URLSearchParams, AbortSignal, location: {hash:'',search,pathname:'/'},
+    ...slots, ...rates, ...blackjackDemo, ...receipts, ...teamLogos, window:context, fetch, URLSearchParams, AbortSignal, location: {hash:'',search,pathname:'/'},
     history: {replaceState() {}},
     document: {querySelector:id=>id.includes(' iframe')?null:get(id),addEventListener() {}},
     localStorage: {getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
