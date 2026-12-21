@@ -55,7 +55,7 @@ export function createSportsFeed({ fetchImpl = (...a) => fetch(...a), base = BAS
     return pending.get(sport);
   }
   // matches worth showing: live first, then today's and coming ones; finished ones only for a few hours
-  const keep = m => !m.ended || (Date.parse(m.time) || 0) > now() - 6 * 3600e3;
+  const keep = m => { const t = Date.parse(m.time) || 0; return m.live || (m.ended ? t > now() - 6 * 3600e3 : t < now() + 7 * 864e5 && t > now() - 864e5); };   // live, finished in the last 6 hours, or starting within a week
   async function all() {
     const out = {};
     await Promise.all(Object.keys(SPORT_FEEDS).map(async k => { const L = (await rows(k).catch(() => [])).filter(keep); out[k] = L.sort((x, y) => (y.live - x.live) || (x.ended - y.ended) || String(x.time).localeCompare(String(y.time))); }));

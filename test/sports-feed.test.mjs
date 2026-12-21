@@ -15,7 +15,9 @@ test('scoreboard rows: football home left, tennis players with set scores, finis
 test('feed: one bad league does not hide the others, and answers from cache while refreshing', async () => {
   let calls = 0; const fetchImpl = async u => { calls++; if (/esp\.1/.test(u)) throw Error('down'); if (/eng\.1/.test(u)) return new Response(JSON.stringify(fx('soccer-eng.1.json'))); return new Response('{"events":[]}'); };
   let t = Date.parse('2026-12-21T17:00:00Z'); const F = createSportsFeed({ fetchImpl, now: () => t });
-  const all = await F.all(); assert.equal(all.football.length, 2); assert.equal(all.football[0].live, true, 'live first');
+  const all = await F.all(); assert.equal(all.football.length, 2);
+  const later = Date.parse('2027-02-01T00:00:00Z'); assert.deepEqual((await createSportsFeed({ fetchImpl, now: () => later }).all()).football.map(m => m.id), ['x:football:704501'], 'only the live one stays; stale fixtures are left out');
+  const early = Date.parse('2026-12-01T00:00:00Z'); assert.deepEqual((await createSportsFeed({ fetchImpl, now: () => early }).all()).football.map(m => m.id), ['x:football:704501'], 'fixtures more than a week away are left out'); assert.equal(all.football[0].live, true, 'live first');
   const n = calls; await F.all(); assert.equal(calls, n, 'cached for a minute');
   assert.equal((await F.find('x:football:704501')).teams[0].n, 'Arsenal');
 });
