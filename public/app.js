@@ -277,6 +277,8 @@ $('#profile-photo-input')?.addEventListener?.('change',async event=>{
 });
 function wallet() {
   if (GUEST) {
+    $('#pts').hidden=false;
+    $('#wal > summary')?.setAttribute?.('aria-label','Profile and points');
     $('#pts').textContent = fmt(1000);
     paintProfileAvatar('Guest');
     $('#profile-details').hidden=true;
@@ -284,16 +286,19 @@ function wallet() {
     return;
   }
   if (!ME) return;
-  const adminMode=management();
-  $('#pts').textContent = adminMode&&Number.isFinite(ADM?.budget)?fmt(ADM.budget):fmt(ME.pts);
+  const adminMode=management(),owner=ME.role==='super';
+  $('#pts').hidden=owner;
+  $('#wal > summary')?.setAttribute?.('aria-label',owner?'Profile':'Profile and points');
+  $('#pts').textContent = owner?'':adminMode&&Number.isFinite(ADM?.budget)?fmt(ADM.budget):fmt(ME.pts);
   paintProfileAvatar(ME.name||ME.id,ME.id);
   const net = Math.round((Number(ME.won) || 0) - (Number(ME.lost) || 0));
   $('#profile-details').hidden=false;
   $('#profile-player-links').hidden=adminMode;
   $('#profile-name').textContent=ME.name||ME.id;
   $('#profile-id').textContent=ME.id||'';
-  $('#profile-balance-label').textContent=ME.role==='super'?'Points reserve':adminMode?'Available allocation':'Available points';
-  $('#profile-points').textContent=adminMode?(Number.isFinite(ADM?.budget)?fmt(ADM.budget):'—'):fmt(ME.pts);
+  $('#profile-balance').hidden=owner;
+  $('#profile-balance-label').textContent=adminMode?'Available allocation':'Available points';
+  $('#profile-points').textContent=owner?'':adminMode?(Number.isFinite(ADM?.budget)?fmt(ADM.budget):'—'):fmt(ME.pts);
   $('#profile-risk').textContent=fmt(ME.exposure||0);
   $('#profile-net').textContent=pointSign(net);
   $('#profile-net').className=pointTone(net);
@@ -829,7 +834,7 @@ function betsV(){
    +(mode!=='open'?`<h2>Settled (${d.length})</h2>${receiptGroups(d,{includeMatch:true})||'<div class="card empty">Nothing settled yet</div>'}`:'');
 }
 function boardV() { const net = ME.won - ME.lost;
-  return `<h2>My points</h2><div class="card"><table><tr><td>${esc(ME.name)} (${esc(ME.id)})</td><td><b style="color:var(--gold)">${fmt(ME.pts)}</b></td></tr><tr><td>In open bets</td><td>${fmt(ME.exposure)}</td></tr><tr><td>Won / Lost</td><td><span class="pos">+${fmt(ME.won)}</span> / <span class="neg">-${fmt(ME.lost)}</span></td></tr><tr><td>Net</td><td class="${net >= 0 ? 'pos' : 'neg'}">${net >= 0 ? '+' : ''}${fmt(net)}</td></tr></table></div>
+  return `${ME.role==='super'?'':`<h2>My points</h2><div class="card"><table><tr><td>${esc(ME.name)} (${esc(ME.id)})</td><td><b style="color:var(--gold)">${fmt(ME.pts)}</b></td></tr><tr><td>In open bets</td><td>${fmt(ME.exposure)}</td></tr><tr><td>Won / Lost</td><td><span class="pos">+${fmt(ME.won)}</span> / <span class="neg">-${fmt(ME.lost)}</span></td></tr><tr><td>Net</td><td class="${net >= 0 ? 'pos' : 'neg'}">${net >= 0 ? '+' : ''}${fmt(net)}</td></tr></table></div>`}
   <h2>Leaderboard</h2><div class="card">${BOARD.length ? `<table><tr><th>#</th><th>Player</th><th>Points</th><th>Net</th></tr>${BOARD.map((u, i) => `<tr${u.id === ME.id ? ' style="background:#2b1250"' : ''}><td>${i + 1}</td><td>${esc(u.name)}</td><td>${fmt(u.pts)}</td><td class="${u.net >= 0 ? 'pos' : 'neg'}">${u.net >= 0 ? '+' : ''}${fmt(u.net)}</td></tr>`).join('')}</table>` : '<div class="empty">Loading…</div>'}</div>
   <div class="form"><b>Change my password</b><div class="two" style="margin-top:8px"><input id="op" type="password" placeholder="Old password" autocomplete="current-password"><input id="np" type="password" placeholder="New password" autocomplete="new-password"></div><p class="sub">At least ${ME.role === 'user' ? 6 : 10} characters, including a capital letter and a number.</p><div class="err" id="perr"></div><button class="btn" onclick="S.adm.pw()">Save</button> <button class="btn ghost" onclick="S.logout()">Logout</button></div>`; }
 function rulesV() { return `${androidDownloads()}<div class="lock"><div>🔒</div><div><b>Free points only.</b> Your Admin adds demo points to your ID. No one can buy, sell, withdraw or transfer points. Points have no cash value.</div></div>
@@ -847,7 +852,7 @@ function ledgerRow(row) {
   const ts=esc(ledgerTime(row.at));
   if (['points','allocation','return'].includes(row.kind)) {
     const from=esc(row.fromAccount ?? 'Admin'), to=esc(row.toAccount ?? (row.kind==='return'?'Funding Admin reserve':'Player'));
-    return `<article class="form ledger-row"><b>${row.kind==='allocation'?'Admin allocation':row.kind==='return'?'Points returned':'Points grant'}</b><div>${from} → ${to} · ${showPoint(row.amount)} demo points</div><small class="sub">${ts}</small></article>`;
+    return `<article class="form ledger-row"><b>${row.kind==='allocation'?'Admin allocation':row.kind==='return'?'Points returned':'Points grant'}</b><div>${from} → ${to} · ${showPoint(row.amount)} demo points</div><small class="sub">${ts}${row.funding==='super-unlimited'?' · Issued by Super Admin':''}</small></article>`;
   }
   const price=row.marketType==='fancy' ? (row.line==null ? '—' : 'Line '+row.line) :
     (row.rate==null ? '—' : row.marketType==='bm' ? 'Rate '+row.rate+' / 100' : 'Odds '+row.rate);
@@ -1194,7 +1199,7 @@ function adminV() {
     ...(users.some(u=>!u.managerId)?[group('Manager not recorded',users.filter(u=>!u.managerId))]:[])
   ].join(''):rows(users,'user');
   return `${heading}${accountsError ? retry : ''}
-    <div class="card" style="padding:12px"><b>${owner ? 'Super Admin reserve' : 'My remaining allocation'}: ${fmt(ADM.budget)}</b><p class="sub">Demo points only. No cash value.</p></div>
+    ${owner ? '' : `<div class="card" style="padding:12px"><b>My remaining allocation: ${fmt(ADM.budget)}</b><p class="sub">Demo points only. No cash value.</p></div>`}
     <h2 id="user-accounts">Create Account</h2><div class="form">${NEWCRED ? `<div class="cred">ID: ${esc(NEWCRED.id)}<br>Temporary password: ${esc(NEWCRED.pw)}<br><span class="sub">Share privately with this account holder. They will be prompted to change it.</span> <button class="mini-btn" onclick="S.adm.hideCredential()">Hide</button></div>` : ''}
     <div class="two"><div><label for="cn">Name</label><input id="cn" placeholder="Account name"></div><div><label for="ci">Login ID</label><input id="ci" placeholder="e.g. ravi01" autocapitalize="none"></div></div>
     <label for="cp">Temporary password (optional)</label><input id="cp" type="password" autocomplete="new-password" placeholder="Leave blank for a unique password"><div class="sub">User: 6+ characters. Admin: 10+. Both need a capital letter and a number.</div>
@@ -1226,10 +1231,12 @@ S.adm.setTv = async (button, remove = false) => {
   finally { button.disabled = false; }
 };
 S.adm.grant = async (button, id, allocate=false) => {
-  const input = prompt((allocate ? 'Allocate points to ' : 'Add points to ') + id + ' (available: ' + fmt(ADM.budget) + '):');
+  const owner=ME.role==='super';
+  const input = prompt((allocate ? 'Allocate points to ' : 'Add points to ') + id + (owner ? ':':' (available: '+fmt(ADM.budget)+'):'));
   if (input == null) return;
   const amount=Number(input);
-  if (!/^\d+$/.test(input.trim()) || !Number.isSafeInteger(amount) || amount < 1 || amount > ADM.budget) return toast('Enter whole points within your available allocation');
+  if (!/^\d+$/.test(input.trim()) || !Number.isSafeInteger(amount) || amount < 1) return toast('Enter a positive whole number of points');
+  if (!owner && amount > ADM.budget) return toast('Enter whole points within your available allocation');
   const pendingKey=JSON.stringify([ME.id,allocate,id,amount]);
   const requestId=pendingGrants.get(pendingKey) ?? crypto.randomUUID();
   pendingGrants.set(pendingKey,requestId);

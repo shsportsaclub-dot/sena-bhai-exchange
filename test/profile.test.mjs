@@ -15,11 +15,16 @@ test('wallet renders net from settled wins less losses, not from balance or expo
  const env={ ls:{get:()=>null},GUEST:false,window:{},ADM:null,management:()=>env.ME.role!=='user',
    pointSign:n=>(n<0?'−':n>0?'+':'')+Math.abs(n)+' pts',pointTone:n=>n>0?'pos':n<0?'neg':'neutral', $:k=>{if(!nodes.has(k)) nodes.set(k,{});return nodes.get(k);},fmt:n=>String(n),ME:{role:'super',name:'Owner',pts:900,exposure:50,won:120,lost:100}};
  const ctx=vm.createContext(env);vm.runInContext(body+'wallet()',ctx);
- assert.equal(nodes.get('#pts').textContent,'900');
+ assert.equal(nodes.get('#pts').hidden,true);
+ assert.equal(nodes.get('#pts').textContent,'');
+ assert.equal(nodes.get('#profile-balance').hidden,true);
  assert.equal(nodes.get('#profile-net').textContent,'+20 pts');
  assert.equal(nodes.get('#profile-net').className,'pos');
  assert.equal(nodes.get('#manage-accounts').hidden,false);
  env.ME.role='user';env.ME.won=10; vm.runInContext('wallet()',ctx);
+ assert.equal(nodes.get('#pts').hidden,false);
+ assert.equal(nodes.get('#pts').textContent,'900');
+ assert.equal(nodes.get('#profile-balance').hidden,false);
  assert.equal(nodes.get('#profile-net').textContent,'−90 pts');
  assert.equal(nodes.get('#profile-net').className,'neg');
  assert.equal(nodes.get('#manage-accounts').hidden,true);
@@ -31,4 +36,13 @@ test('profile logout invokes existing sign-out and admin shortcut is role-gated'
  assert.match(app,/#account-signout'\)\.onclick[\s\S]{0,220}logout\(\)/);
  assert.match(app,/#manage-accounts'\)\.onclick[\s\S]{0,220}go\('admin'\)/);
  assert.match(app,/id="user-accounts"/);
+});
+
+test('the Super Admin own account and distribution screen do not render a numeric wallet',()=>{
+ const start=app.indexOf('function boardV()');
+ const end=app.indexOf('function rulesV()',start);
+ const ctx=vm.createContext({ME:{role:'super',id:'owner',name:'Owner',pts:54321,won:0,lost:0},BOARD:[],fmt:String,esc:String});
+ vm.runInContext(app.slice(start,end),ctx);
+ assert.doesNotMatch(vm.runInContext('boardV()',ctx),/54321|My points/);
+ assert.match(app,/owner \? '' : .*My remaining allocation/);
 });

@@ -1,4 +1,4 @@
-// Sena Bhai: noncash demo points only. The owner allocates from a fixed reserve.
+// Sena Bhai: noncash points only. Only the Super Admin can issue points without a funding balance.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -36,10 +36,11 @@ const DB_URL = process.env.DATABASE_URL || '';
 const ownerSetupHash = process.env.SENA_OWNER_SETUP_HASH || '';
 const ownerSetupExpiry = Date.parse(process.env.SENA_OWNER_SETUP_EXPIRES || '');
 let ownerResetInFlight = false;
-const POINT_POOL = 10_000_000_000_000;
+const ADMIN_GRANT_MAX = 10_000_000_000_000;
+// Legacy reserve is retained in storage for existing backups, not used for new Super Admin issuance.
 
 /* ---------- storage: JSON file, or Postgres (Neon) when DATABASE_URL is set ---------- */
-const freshState = () => ({ pointReserve: POINT_POOL, users: {}, bets: [], results: {}, settings: { welcome: 1000, daily: 100, maxBet: 500, matchLimit: 2000, minBet: 10 }, matchLimits: {}, secret: '', lines: {} });
+const freshState = () => ({ pointReserve: ADMIN_GRANT_MAX, users: {}, bets: [], results: {}, settings: { welcome: 1000, daily: 100, maxBet: 500, matchLimit: 2000, minBet: 10 }, matchLimits: {}, secret: '', lines: {} });
 let db = freshState();
 let pg = null, storedSnapshot = null, storageFailed = false;
 async function load() {
@@ -119,8 +120,8 @@ const okId = s => /^[a-z0-9_.@-]{3,40}$/.test(s);
 const suspended = m => m.ended || (m.susp && m.susp > Date.now());
 const ownPlayer = (me,u) => !!u && u.role === 'user' && (me.role === 'super' || u.by === me.id);
 const account = id => typeof id === 'string' && Object.hasOwn(db.users,id) ? db.users[id] : null;
-const budget = u => u.role === 'super' ? db.pointReserve : (u.pointBudget ?? 0);
-const wholePoints = n => Number.isSafeInteger(n) && n > 0 && n <= POINT_POOL;
+const budget = u => u.pointBudget ?? 0;
+const fundingStatus = u => u.role === 'super' ? {unlimitedFunding:true} : {budget:budget(u)};
 function view(m, full, quote=null, actor=null) {
   const closed=marketClosed(m);
   const o = { id: m.id, demo: !!m.demo, league: m.league, teams: m.teams, fmt: m.fmt, balls: m.balls, started: m.started, ended: m.ended, inn: m.inn, sc: m.sc, batFirst: m.batFirst, status: m.marketFinal || m.statusText, time: m.time, susp: closed || suspended(m), rank: m.rank, marketClosed: closed, resultKnown: resultKnown(m) };
@@ -373,7 +374,7 @@ R['GET /api/admin/users'] = admin(me => {
   return [200,{users:visible.map(u=>({...pub(u),
     ...(u.role==='admin'?{budget:budget(u),userCount:counts.get(u.id)||0}:{}),
     ...(superUser&&u.role==='user'?{managerId:u.by===me.id||account(u.by)?.role==='admin'?u.by:null}:{})
-  })).sort((a,b)=>b.created-a.created),budget:budget(me)}];
+  })).sort((a,b)=>b.created-a.created),...fundingStatus(me)}];
 });
 function youtubeVideoId(input) {
   if (typeof input !== 'string' || input.length > 2048) return null;
@@ -415,23 +416,23 @@ R['POST /api/admin/create'] = admin(async (me, b) => {
 });
 async function distribute(me, target, amount, isAllocation, requestId) {
   if (DB_URL && !pg) return [503,{error:'Primary storage unavailable'}];
-  if (!wholePoints(amount)) return [400,{error:'Enter a positive whole number of demo points'}];
+  const superFunding=me.role==='super';
+  if (!Number.isSafeInteger(amount) || amount<=0 || (!superFunding&&amount>ADMIN_GRANT_MAX)) return [400,{error:'Enter a positive whole number of demo points within the supported range'}];
   if (typeof requestId !== 'string' || !/^[a-zA-Z0-9-]{8,64}$/.test(requestId)) return [400,{error:'Missing or invalid allocation request ID'}];
   const kind=isAllocation ? 'allocation' : 'grant';
   db.pointGrants ??= [];
   const prior=db.pointGrants.find(x=>x.grantedBy===me.id && x.requestId===requestId);
-  const result=()=>[200,{user:pub(target),budget:budget(me),...(isAllocation ? {allocatedBudget:budget(target)} : {})}];
+  const result=()=>[200,{user:pub(target),...fundingStatus(me),...(isAllocation ? {allocatedBudget:budget(target)} : {})}];
   if (prior) {
     if(prior.playerId!==target.id || prior.amount!==amount || prior.kind!==kind) return [409,{error:'This request ID already has a different allocation'}];
     return await flush() ? result() : [503,{error:'Storage unavailable. Refresh before retrying.'}];
   }
-  if (amount > budget(me)) return [400,{error:'Not enough remaining demo points'}];
+  if (!superFunding && amount > budget(me)) return [400,{error:'Not enough remaining demo points'}];
   const credited = isAllocation ? budget(target) + amount : target.pts + amount;
   if (!Number.isSafeInteger(Math.ceil(credited))) return [400,{error:'Balance is too high'}];
-  if (me.role === 'super') db.pointReserve -= amount;
-  else me.pointBudget -= amount;
+  if (!superFunding) me.pointBudget = budget(me) - amount;
   if (isAllocation) target.pointBudget = credited; else target.pts = credited;
-  db.pointGrants.push({playerId:target.id,grantedBy:me.id,kind,amount,requestId,at:Date.now()});
+  db.pointGrants.push({playerId:target.id,grantedBy:me.id,kind,amount,requestId,at:Date.now(),...(superFunding?{funding:'super-unlimited'}:{})});
   return await flush() ? result() : [503,{error:'Storage unavailable. Refresh before retrying.'}];
 }
 R['POST /api/admin/allocate'] = admin((me,b) => {
@@ -465,9 +466,10 @@ R['POST /api/admin/reset-points'] = admin(async (me,b) => {
      (u.role==='admin'?g.kind==='allocation':(!g.kind||g.kind==='grant'))).map(g=>g.grantedBy));
   if (recipientIds.size!==1) return [409,{error:'A single original funding account could not be verified. No points were moved.'}];
   const recipient=account([...recipientIds][0]);
-  if(!isAdmin(recipient)||recipient.id===u.id||!Number.isSafeInteger(budget(recipient)+amount)) return [409,{error:'Original funding reserve could not be verified'}];
+  if(!isAdmin(recipient)||recipient.id===u.id||(recipient.role==='admin'&&!Number.isSafeInteger(budget(recipient)+amount))) return [409,{error:'Original funding reserve could not be verified'}];
   if(u.role==='admin')u.pointBudget=balance-amount;else u.pts=balance-amount;
-  if(recipient.role==='super')db.pointReserve+=amount;else recipient.pointBudget=budget(recipient)+amount;
+  // A return to the issuer remains in the ledger; only finite Admin allocations get a balance credit.
+  if(recipient.role==='admin')recipient.pointBudget=budget(recipient)+amount;
   db.pointGrants.push({kind:'return',grantedBy:u.id,playerId:recipient.id,resetBy:me.id,expected:balance,full:amount===balance,amount,requestId:b.requestId,at:Date.now()});
   return await flush()?reply(amount):[503,{error:'Storage unavailable; return not confirmed'}];
 });
