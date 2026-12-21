@@ -42,7 +42,7 @@ async function api(p, body, autoLogout = true) {
   } finally { if(body) pendingWrites--; }
 }
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('on'), 2600); }
-window.S = { go, open, toggleMatchTheme, openHomeQuote, claimTv, showVirtual: () => { st.virtual = true; render(); }, slipOpen, slipClose, place, setStake, addStake, logout, exitGuest, arcadeAction, sport, filterSports, reviewMatch, reviewBack, loadReview, filterReview, jumpReview, loadOdds, adm: {} };
+window.S = { go, open, toggleMatchTheme, pageFixtures, openHomeQuote, claimTv, showVirtual: () => { st.virtual = true; render(); }, slipOpen, slipClose, place, setStake, addStake, logout, exitGuest, arcadeAction, sport, filterSports, reviewMatch, reviewBack, loadReview, filterReview, jumpReview, loadOdds, adm: {} };
 
 /* ---------- idle session ---------- */
 const SESSION_PACE_MS = 5000;
@@ -273,25 +273,49 @@ function sport(id) {
   $('#sport-drawer').open = false;
   go('home',id);
 }
+let fixturePage=0;
+function fixturePageSize(){
+  const w=Number(window.innerWidth)||1280;
+  return w<650?2:w<1050?4:6;
+}
+function fixtureList(){
+  return LIST.filter(m=>!m.demo&&!isClosed(m)&&m.teams?.length===2)
+    .sort((a,b)=>Number(!!b.started)-Number(!!a.started)||(mcTime(a)||Infinity)-(mcTime(b)||Infinity));
+}
+function pageFixtures(delta){
+  if(delta!==-1&&delta!==1)return;
+  const last=Math.max(0,Math.ceil(fixtureList().length/fixturePageSize())-1);
+  const next=Math.max(0,Math.min(last,fixturePage+delta));
+  if(next===fixturePage)return;
+  fixturePage=next;render();
+  const preferred=delta>0&&fixturePage<last?'#fixture-next':fixturePage>0?'#fixture-prev':'#fixture-next';
+  $(preferred)?.focus?.({preventScroll:true});
+}
 function fixtureStrip() {
   if (SOURCE === 'demo' || SOURCE === 'unavailable') return '';
-  const upcoming = LIST.filter(m => !m.demo && !m.started && !isClosed(m)).slice(0,4);
-  const live = LIST.filter(m => !m.demo && m.started && !isClosed(m)).slice(0,6-upcoming.length);
-  const cards = [...live,...upcoming];
-  if (!cards.length) return '';
-  return `<section class="fixture-tray" aria-label="Live and upcoming matches"><div class="fixture-label">Match Centre</div><div class="fixture-grid">${cards.map(m => {
+  const full=fixtureList(), size=fixturePageSize();
+  if (!full.length) return '';
+  const last=Math.max(0,Math.ceil(full.length/size)-1);
+  fixturePage=Math.min(last,fixturePage);
+  const first=fixturePage*size,cards=full.slice(first,first+size),now=Date.now();
+  return `<section class="fixture-tray" aria-label="Live and upcoming matches">
+    <div class="fixture-top"><div class="fixture-label">Match Centre</div><div class="fixture-pager">
+      <button type="button" id="fixture-prev" aria-label="Previous matches" onclick="S.pageFixtures(-1)" ${fixturePage===0?'disabled':''}>‹</button>
+      <span class="fixture-range" aria-live="polite">${first+1}–${first+cards.length} / ${full.length}</span>
+      <button type="button" id="fixture-next" aria-label="Next matches" onclick="S.pageFixtures(1)" ${fixturePage===last?'disabled':''}>›</button>
+    </div></div><div class="fixture-grid" style="--fixture-columns:${Math.min(size,cards.length)}">${cards.map(m => {
     const status=m.started?'LIVE':'UPCOMING';
-    const name=m.teams.map(t=>t.n).join(' vs ');
-    const team=t=>{
+    const name=m.teams.map(t=>t.n).join(' vs '), quotes=m.teams.map(t=>mcQuote(m,t.n,now));
+    const description=quotes.map((q,i)=>q?`${m.teams[i].n}, Back ${q.back}, Lay ${q.lay}`:'').filter(Boolean).join('; ');
+    const team=(t,i)=>{
       const short=String(t.s||t.n.split(/\s+/).map(x=>x[0]).join('')).slice(0,7).toUpperCase();
-      const marks={india:'🇮🇳','sri-lanka':'🇱🇰','south-africa':'🇿🇦','new-zealand':'🇳🇿',bangladesh:'🇧🇩',australia:'🇦🇺'};
-      const key=mcKey(t.n), flag=marks[key.replace(/-(?:men|women)$/,'')];
-      const logo=flag?`<span class="fixture-flag" aria-hidden="true">${flag}</span>`:mcLogo(key,t);
-      return `<span class="fixture-team">${logo}<strong>${esc(short)}</strong></span>`;
+      const key=mcKey(t.n), logo=mcLogo(key,t), q=quotes[i];
+      return `<span class="fixture-team"><span class="fixture-team-head">${logo}<strong>${esc(short)}</strong></span>${q?`<span class="fixture-prices"><span class="bk" title="Back ${q.back}">${q.back}</span><span class="ly" title="Lay ${q.lay}">${q.lay}</span></span>`:''}</span>`;
     };
-    return `<button type="button" class="fixture-chip" aria-label="${esc(name)} · ${status}" data-match-id="${esc(m.id)}" onclick="S.open(this.dataset.matchId)"><small>${status}</small><span class="fixture-versus">${m.teams.slice(0,2).map(team).join('<span class="fixture-vs" aria-hidden="true">VS</span>')}</span></button>`;
+    return `<button type="button" class="fixture-chip" aria-label="${esc(name)} · ${status}" ${description?`aria-description="${esc(description)}"`:''} data-match-id="${esc(m.id)}" onclick="S.open(this.dataset.matchId)"><small>${status}</small><span class="fixture-versus">${m.teams.map(team).join('<span class="fixture-vs" aria-hidden="true">VS</span>')}</span></button>`;
   }).join('')}</div></section>`;
 }
+window.addEventListener?.('resize',()=>{if(st.tab==='home'&&(ME||GUEST))render();});
 function nav() {
   if (!$('#sport-directory').innerHTML) filterSports('');
   $('#sports').innerHTML = [['inplay', '🔴 In-Play'], ['upcoming', '📅 Upcoming'], ['all', '🏏 Cricket'], ['done', '✅ Results'], ['football', 'Football / Soccer'], ['volleyball', 'Volleyball']].map(([k, n]) => `<button class="${st.filter === k && st.tab === 'home' ? 'on' : ''}" onclick="S.go('home','${k}')">${n}</button>`).join('');
@@ -347,10 +371,13 @@ function homeQuote(m, r, side) {
   return `<button type="button" class="${css}" aria-label="${label} ${esc(r.n)} ${price}" data-match-id="${esc(m.id)}" data-runner="${esc(r.n)}" data-side="${side}" data-quote="${price}" onclick="S.openHomeQuote(event,this)">${price}</button>`;
 }
 function mcKey(name){return String(name??'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');}
+const FIXTURE_FLAGS={india:'in','sri-lanka':'lk','south-africa':'za','new-zealand':'nz',bangladesh:'bd',australia:'au',england:'gb-eng',pakistan:'pk',afghanistan:'af',ireland:'ie',zimbabwe:'zw',nepal:'np',canada:'ca',uganda:'ug',kuwait:'kw'};
 function mcTime(m){const t=m.time||'';return Date.parse(/^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d)?$/.test(t)?t+'Z':t);}
 function mcDate(ms,opts){return Number.isFinite(ms)?new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',...opts}).format(ms):'Date unavailable';}
 function mcLeague(name){return /big bash league|\bbbl\b/i.test(name)&&!/women|wbbl/i.test(name)?'bbl':/vijay hazare/i.test(name)?'vijay-hazare':/icc cricket world cup qualifier|icc world test championship/i.test(name)?'icc':'';}
 function mcLogo(key,team){
+  const flag=team?FIXTURE_FLAGS[key.replace(/-(?:men|women|w)$/,'')]:null;
+  if(flag)return '<span class="mc-logo mc-national" aria-hidden="true"><img src="/flags/'+flag+'.svg" alt="" loading="lazy"></span>';
   const img=String(team?.img||'');
   const fallback=/^https:\/\/[\w.-]+(?:\/|$)/i.test(img)?'<img src="'+esc(img)+'" alt="" loading="lazy" referrerpolicy="no-referrer">':'';
   return '<span class="mc-logo" data-mark="'+esc(key)+'" aria-hidden="true">'+fallback+'</span>';
