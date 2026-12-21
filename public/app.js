@@ -1,5 +1,5 @@
 // Sena Bhai · Free Points Exchange (browser). Points only — no money, no buying, no transfers.
-import { ov, demoBalanceCheck } from './rates.mjs';
+import { ov, demoBalanceCheck, pointsQuote } from './rates.mjs';
 import { createGuestSlots, GUEST_SYMBOLS, SPIN_POINTS, MATCH_POINTS } from './guest-slots.mjs';
 import { createBlackjack, DEAL_POINTS } from './blackjack-demo.mjs';
 import { nextWebUrl, validWebRevision } from './web-update.mjs';
@@ -928,21 +928,35 @@ function slipOpen(mkKey, ri, kind, lv, previousRate = null) {
   e.innerHTML = `<div class="hd"><span><span class="tag ${isB ? 'b' : 'l'}">${kind.toUpperCase()}</span> ${esc(slip.runner)}</span><button onclick="S.slipClose()">✕</button></div><div class="sub" style="margin:-4px 0 8px">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)} · ${esc(slip.mkName)}</div>
   ${previousRate === null ? '' : `<p class="quote-change" role="status">Rate changed from ${previousRate} to ${slip.rate}. Review updated rate before placing points.</p>`}
   <div class="row"><div><label>${slip.type === 'fancy' ? 'Line' : slip.type === 'bm' ? 'Rate' : 'Odds'}</label><input value="${slip.type === 'fancy' ? slip.line : slip.rate}" readonly></div><div><label>Points</label><input id="stk" type="number" inputmode="numeric" value="${Math.min(100, Math.floor(ME.pts))}"></div></div>
-  <div class="chips">${[50, 100, 200, 500, 1000, 2000].filter(c => c <= ME.pts).map(c => `<button onclick="S.setStake(${c})">${c}</button>`).join('')}</div><div class="pr" id="calc"></div>
+  <div class="chips">${[50, 100, 200, 500, 1000, 2000].filter(c => c <= ME.pts).map(c => `<button onclick="S.setStake(${c})">${c}</button>`).join('')}</div><div class="pr" id="calc" aria-live="polite"></div>
   <div class="act"><button class="btn ghost" onclick="S.slipClose()">Cancel</button><button class="btn" id="pl" onclick="S.place()">Place bet</button></div>`;
   $('#stk').oninput = calc; calc();
 }
 function setStake(v) { $('#stk').value = v; calc(); }
 function calc() {
   if(!slip || !$('#stk')) return;
-  const check=demoBalanceCheck({...slip,stake:Number($('#stk').value)},ME.pts);
-  $('#calc').textContent=check.error || `Potential win +${fmt(check.win)} · Required ${fmt(check.risk)} · Available ${fmt(ME.pts)} demo points`;
-  $('#pl').disabled=!!check.error;
+  const order={...slip,stake:Number($('#stk').value)}, quote=pointsQuote(order);
+  const check=demoBalanceCheck(order,ME.pts);
+  const warning=check.error==='Not enough demo points'
+    ? 'Not enough points to place. Available: '+fmt(ME.pts)+' pts.'
+    : check.error?.replace('demo points','points');
+  const condition=slip.type==='fancy' ? 'If this selection wins'
+    : 'If '+slip.runner+(slip.kind==='lay'?' loses':' wins');
+  const lossCondition=slip.type==='fancy'?'If this selection loses':'If '+slip.runner+(slip.kind==='lay'?' wins':' loses');
+  $('#calc').innerHTML=quote.error
+    ? '<span class="slip-preflight-label">Review · Not placed</span><p>'+esc(warning)+'</p>'
+    : '<span class="slip-preflight-label">Review · Not placed</span>'
+      +'<div class="slip-preflight-grid">'
+      +'<div><small>'+esc(condition)+'</small><strong class="preview-plus">+'+fmt(quote.win)+' pts</strong><span>Total returned: '+fmt(quote.risk+quote.win)+' pts</span></div>'
+      +'<div><small>'+esc(lossCondition)+'</small><strong class="preview-minus">−'+fmt(quote.risk)+' pts</strong><span>Points held if placed: '+fmt(quote.risk)+' pts</span></div></div>'
+      +(warning?'<p class="slip-preview-warning">'+esc(warning)+'</p>':'');
+  $('#pl').disabled=!!(check.error||slip.submitting);
 }
 async function place() {
   if(GUEST||ME?.role!=='user'||!CUR||isClosed(CUR)||CUR.susp||CUR.oddsSource==='exchange')return;
   const b=slip,button=$('#pl');
-  if(!b||!button||button.disabled)return;
+  if(!b||!button||button.disabled||b.submitting)return;
+  b.submitting=true;
   const mid=CUR.id,viewEpoch=matchViewEpoch,epoch=sessionEpoch;
   const sameView=()=>st.tab==='match'&&CUR?.id===mid&&matchViewEpoch===viewEpoch;
   button.disabled=true;
@@ -963,7 +977,8 @@ async function place() {
   }catch(e){
     if(epoch!==sessionEpoch)return;
     toast(e.message);
-    if(sameView()&&slip===b){if($('#pl'))$('#pl').disabled=false;loadMatch();}
+    b.submitting=false;
+    if(sameView()&&slip===b){calc();loadMatch();}
   }
 }
 function paintQuoteChoice() {
