@@ -867,7 +867,7 @@ function sbar(m) {
   return `<div class="sbar" id="sb"><div class="bat"><small>BATTING · ${esc(bt.s)}</small><div class="pl">${(m.batters || []).map(p => `${esc(p.name)}${p.s ? '*' : ''} <b>${p.r}</b>(${p.b})`).join('<br>') || esc(bt.n)}</div></div>
   <div class="mid"><small>${esc(bt.s)} · CRR ${crr}</small><div class="big">${s.r}-${s.w}</div><small>${ov(s.b)} ov${i ? ` · T ${m.target || m.sc[0].r + 1}` : ''}</small></div>
   <div class="bowl"><small>BOWLING · ${esc(bw.s)}</small><div class="pl">${m.bowler ? `${esc(m.bowler.name)} <b>${m.bowler.w ?? 0}-${m.bowler.r ?? 0}</b>` : esc(bw.n)}</div></div>${scoreBannerHTML(m)}</div>
-  ${(m.strip || []).length ? `<div class="strip">${m.strip.map(x => `<i class="${x === 'W' ? 'w' : x === 4 ? 'f' : x === 6 ? 'x' : typeof x === 'string' ? 'e' : ''}">${x}</i>`).join('')}</div>` : ''}`;
+  ${!m.ballTimeline?.length && (m.strip || []).length ? `<div class="strip">${m.strip.map(x => `<i class="${x === 'W' ? 'w' : x === 4 ? 'f' : x === 6 ? 'x' : typeof x === 'string' ? 'e' : ''}">${x}</i>`).join('')}</div>` : ''}`;
 }
 function px(mk, ri, kind, v, sub, lv) {
   const key = `${CUR.id}:${mk.key}:${ri}:${kind}:${lv || 0}`, old = lastPx[key]; lastPx[key] = v; const c = old == null || old === v ? '' : (v > old ? 'up' : 'dn');
@@ -952,9 +952,22 @@ function matchTvDock(m, frame, placeholder){
     .replace('</iframe></div>','</iframe><button type="button" class="match-tv-full" aria-pressed="false" onclick="S.tvFullView(this)">⛶ Full view</button></div></div>'):'';
   return `<aside class="match-tv-dock${player?' is-playing':''}" data-tv-match="${esc(m.id)}" aria-label="Match Live TV"><div class="tvbar"><span>📺 Live TV</span><button class="sw ${st.tv ? 'on' : ''}" type="button" aria-label="Live TV" role="switch" aria-checked="${st.tv}" onclick="S.claimTv()"><i></i></button></div>${player||placeholder}</aside>`;
 }
+function ballTimelineV(m){
+  const rows=Array.isArray(m.ballTimeline)?m.ballTimeline:[];
+  if(!rows.length)return `<section class="ball-timeline" aria-label="Ball by ball"><h3>Ball by ball</h3><p class="sub">${m.started?'No verified deliveries in the feed.':'Waiting for the first recorded ball.'}</p></section>`;
+  const ballClass=new Set(['four','six','out','dot','wide','no-ball','extras']);
+  const lines=groups=>groups.map(g=>`<div class="timeline-over">
+    <h4>${g.stage==='super'?'Super Over · ':''}Innings ${esc(g.inning)} · Over ${esc(g.over)}</h4>
+    <ol>${g.balls.map(b=>`<li class="${ballClass.has(b.code)?'timeline-'+b.code:''}"><small>${esc(b.label)}</small><b>${esc(b.result)}</b></li>`).join('')}</ol>
+    ${g.complete?`<p class="timeline-end">End of over ${esc(g.over)}</p>`:''}</div>`).join('');
+  return `<section class="ball-timeline" aria-label="Ball by ball"><h3>Ball by ball</h3>
+    ${rows.length>6?`<details class="timeline-earlier" data-timeline-match="${esc(m.id)}"><summary>Earlier overs</summary>${lines(rows.slice(0,-6))}</details>`:''}
+    ${lines(rows.slice(-6))}</section>`;
+}
 function match() {
   const m = CUR; if (!m) return `<button class="back" onclick="S.go('home')">‹ Back</button><div class="card empty">Loading match…</div>`;
   let h = `<button class="back" onclick="S.go('home')">‹ ${esc(m.league)}</button><div class="mtitle">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</div>` + (/\btest\b/i.test(m.fmt)?'<div class="card score-test-board">'+esc(line(m)||'Innings scores unavailable')+scoreBannerHTML(m)+'</div>':sbar(m)) + `<div class="status">${esc(m.status)}</div>`;
+  h+=ballTimelineV(m);
   if(ME?.role==='user'&&!isClosed(m)){
     const rows=matchOutcomePreview(MINE.filter(b=>b.mid===m.id),m.teams.map(t=>t.n));
     h+=teamOutcomePanel(rows.map(({team,placed,userNet})=>({team,placed,net:userNet})),false);
@@ -1297,6 +1310,7 @@ async function loadReviewScore() {
       const live = document.getElementById?.('review-live');
       if (!live) render();
       else {
+        const expanded=live.querySelector('.timeline-earlier[open]')?.dataset?.timelineMatch;
         const next = reviewLivePanel(review.match);
         if (live.dataset.markup !== next) {
           const currentVideo = live.querySelector('.tvbox iframe');
@@ -1309,6 +1323,7 @@ async function loadReviewScore() {
               if (replacement) live.querySelector('#' + id)?.replaceWith(replacement);
             }
           } else live.innerHTML = next;
+          const earlier=live.querySelector('.timeline-earlier');if(expanded&&earlier?.dataset?.timelineMatch===expanded)earlier.open=true;
           live.dataset.markup = next;
         }
       }
@@ -1401,16 +1416,21 @@ function reviewOdds(detail, source = detail?.oddsSource) {
         <td class="ly">${reviewPrice(session ? r.yes : r.l?.[0])}</td></tr>`).join('')}</tbody></table></div>`;
   }).join(''));
 }
-function teamOutcomePanel(rows,managementView){
-  if(!Array.isArray(rows)||rows.length!==2)return '';
-  return `<section class="team-outcomes" aria-label="${managementView?'Admin net if a team wins':'Your net if a team wins'}"><h3>${managementView?'Admin net if a team wins':'Your net if a team wins'}</h3><div class="team-outcome-grid">${rows.map(row=>`
-    <div class="team-outcome"><strong>${esc(row.team)}</strong>
-    <small>${managementView?'User points placed':'Your points placed'}: <b class="pos">${fmt(row.placed)}</b></small>
-    <b class="${pointTone(row.net)}">${pointSign(row.net)}</b><small>If this team wins</small></div>`).join('')}</div>
-    <p class="sub">Open match placements at saved rates · Fancy / Session not included.</p></section>`;
+function teamOutcomePanel(rows,managementView,m){
+  const hasNet=Array.isArray(rows)&&rows.length===2;
+  if(!hasNet&&!managementView)return '';
+  if(!hasNet)rows=(m?.teams??[]).slice(0,2).map(t=>({team:t.n}));
+  if(rows.length!==2)return '';
+  const now=Date.now();
+  return `<section class="team-outcomes" aria-label="${managementView?'Admin net if a team wins':'Your net if a team wins'}"><h3>${hasNet?(managementView?'Admin net if a team wins':'Your net if a team wins'):'Team odds'}</h3><div class="team-outcome-grid">${rows.map(row=>`
+    <div class="team-outcome"><strong${managementView?' class="review-team-name"':''}>${esc(row.team)}</strong>
+    ${managementView?(mcQuoteMarkup(freshExchange(m)?mcQuote(m,row.team,now):null)||'<small class="sub">Odds unavailable</small>'):''}
+    ${hasNet?`<small>${managementView?'User points placed':'Your points placed'}: <b class="pos">${fmt(row.placed)}</b></small>
+    <b class="${pointTone(row.net)}">${pointSign(row.net)}</b><small>If this team wins</small>`:''}</div>`).join('')}</div>
+    ${hasNet?'<p class="sub">Open match placements at saved rates · Fancy / Session not included.</p>':''}</section>`;
 }
 function reviewPlacementTotals(summary){
-  const show=(title,rows)=>rows.length?`<h3>${title}</h3><ul>${rows.map(row=>`<li><strong>${esc(row.runner)}</strong> ${row.kind?`<span class="tag ${['back','yes'].includes(row.kind)?'b':'l'}">${esc(row.kind.toUpperCase())}</span>`:''}
+  const show=(title,rows)=>rows.length?`<h3>${title}</h3><ul>${rows.map(row=>`<li><strong class="review-team-name">${esc(row.runner)}</strong> ${row.kind?`<span class="tag ${['back','yes'].includes(row.kind)?'b':'l'}">${esc(row.kind.toUpperCase())}</span>`:''}
     <b>${fmt(row.points)} pts</b> · ${fmt(row.count)} ${row.count===1?'placement':'placements'}${row.market?`<small class="sub"> · ${esc(row.market)}</small>`:''}</li>`).join('')}</ul>`:'';
   const rows=summary?.markets??[];
   return `<section id="review-placement-totals" class="card review-placement-totals" tabindex="-1"><h2>Points placed on this match</h2>
@@ -1422,7 +1442,7 @@ function reviewLivePanel(m) {
   const detail = current?.detail ?? m;
   const board = detail.sc?.[detail.inn] && detail.teams?.[0] && detail.teams?.[1] ? sbar(detail) : '<div class="card empty">Score unavailable.</div>';
   return `<section id="review-summary" tabindex="-1" aria-label="Match score"><h2>Match score</h2>${board}
-    <p class="sub">${esc(detail.status || '')}${current?.error ? ' · Updates unavailable' : ''}</p>${!isClosed(detail)&&!current?.error?teamOutcomePanel(current?.teamOutcomes,true):''}</section>
+    <p class="sub">${esc(detail.status || '')}${current?.error ? ' · Updates unavailable' : ''}</p>${!isClosed(detail)?teamOutcomePanel(current?.error?null:current?.teamOutcomes,true,current?.error?{...detail,oddsAvailable:false}:detail):''}${ballTimelineV(detail)}</section>
     ${reviewPlacementTotals(current?.placementSummary??review.summary)}
     ${isClosed(detail) ? '' : approvedIptvFrame(current?.error ? null : current?.detail) || officialBroadcast(m)}
     <div id="review-rates" tabindex="-1">${matchVisibilityControl(detail)}${matchSuspensionControl(detail)}${reviewOdds(current?.error ? null : detail, detail.oddsSource)}</div>`;
@@ -1931,6 +1951,7 @@ function render() {
   const guestAccount = GUEST && (st.tab === 'bets' || st.tab === 'ledger');
   const html = guestAccount ? '<div class="card empty">Sign in to view your account.<br><button type="button" class="btn ghost" onclick="S.exitGuest()">Sign in</button></div>' : reminder + { home, match, smatch: smatchV, bets: betsV, ledger: ledgerV, board: boardV, rules: rulesV, admin: adminV, review: reviewV, odds: oddsV }[st.tab]();
   const openPoints=[...document.querySelectorAll?.('.mc-points[open]')??[]].map(x=>x.dataset.pointsId);
+  const earlierMatch=$('#view .timeline-earlier[open]')?.dataset?.timelineMatch;
   const keepCashOutOpen = $('#view .cashout-preview')?.open;
   const fr=(st.tab==='match'||st.tab==='smatch')&&st.tv&&$('#view .match-tv-dock iframe');
   if(fr){
@@ -1944,6 +1965,7 @@ function render() {
     }else{finishTvFullView();view.replaceChildren(...t.childNodes);}
   }else{finishTvFullView();$('#view').innerHTML=html;}
   for(const d of document.querySelectorAll?.('.mc-points')??[])if(openPoints.includes(d.dataset.pointsId))d.open=true;
+  const earlier=$('#view .timeline-earlier');if(earlierMatch&&earlier?.dataset?.timelineMatch===earlierMatch)earlier.open=true;
   if (keepCashOutOpen && $('#view .cashout-preview')) $('#view .cashout-preview').open=true;
   $('#side').innerHTML = '';
   paintSide();loadSports();

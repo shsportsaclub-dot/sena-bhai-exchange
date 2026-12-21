@@ -45,3 +45,37 @@ export function observeBallEvents(m,j,now=Date.now()){
     m.scorePhase=null;
   }
 }
+
+const numeric=value=>typeof value==='number'?value:typeof value==='string'&&/^\d+(?:\.\d+)?$/.test(value)?Number(value):NaN;
+const on=value=>value===true||value===1||value==='1';
+export function buildBallTimeline(input,format=''){
+  const unique=new Map();
+  for(const [i,raw] of (Array.isArray(input)?input:[]).slice(-6000).entries()){
+    const inn=numeric(raw?.inning??raw?.innings??raw?.scoreboard),over=numeric(raw?.over),ball=numeric(raw?.ball);
+    if(!Number.isInteger(inn)||inn<1||inn>20||!Number.isInteger(over)||over<0||over>999||!Number.isFinite(ball)||ball<0||ball>=7)continue;
+    const wide=on(raw.wide),nb=on(raw.noball);
+    if(ball===0&&!wide&&!nb)continue;
+    const ext=typeof raw.xtype==='string'?raw.xtype.toLowerCase():'';
+    const wicket=on(raw.wicket)||on(raw.out);
+    const runs=numeric(raw.runs??(!wide&&!nb&&!['b','lb'].includes(ext)?raw.bruns??raw.batsman_run:null));
+    const n=Number.isSafeInteger(runs)&&runs>=0&&runs<=30?runs:null;
+    const extra=wide?'Wd':nb?'Nb':ext==='lb'?'LB':ext==='b'?'B':'';
+    if(n===null&&!extra&&!wicket)continue;
+    const trailing=n>0?' +'+n:'';
+    const result=extra?extra+trailing+(wicket?' · W':''):wicket?'W'+trailing:String(n);
+    const code=wide?'wide':nb?'no-ball':wicket?'out':extra?'extras':n===4&&on(raw.four)?'four':n===6&&on(raw.six)?'six':n===0?'dot':'runs';
+    const stage=on(raw.superOver)||/super[- _]?over/i.test(raw.stage??'')?'super':'regular';
+    const key=keyFor(raw);
+    unique.set(key?stage+'|'+inn+'|'+key:'row|'+i,{inn,over,ball,stage,result,code,n,legal:!wide&&!nb&&Number.isInteger(ball)});
+  }
+  const groups=new Map();
+  const rows=[...unique.values()].sort((a,b)=>(a.stage==='super')-(b.stage==='super')||compare(a,b));
+  for(const row of rows){
+    const k=[row.stage,row.inn,row.over].join('|');
+    if(!groups.has(k))groups.set(k,{inning:row.inn,over:row.over+1,stage:row.stage,balls:[],slots:new Set()});
+    const group=groups.get(k);
+    group.balls.push({label:row.over+'.'+row.ball,result:row.result,code:row.code});
+    if(row.legal)group.slots.add(row.ball);
+  }
+  return [...groups.values()].map(({slots,...group})=>({...group,complete:!/hundred/i.test(format)&&[1,2,3,4,5,6].every(n=>slots.has(n))}));
+}
