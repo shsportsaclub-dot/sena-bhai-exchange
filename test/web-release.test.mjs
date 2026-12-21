@@ -59,6 +59,7 @@ test('login shell installs as a web app and preserves the old signed APK endpoin
   assert.equal(m.start_url,'/');assert.equal(m.scope,'/');assert.equal(m.display,'standalone');
   assert.equal(m.short_name,'Sena Bhai');
   assert.ok(m.icons.some(x=>x.purpose==='maskable'));
+  assert.ok(m.icons.every(x=>new URL(x.src,base).searchParams.get("art")==="seena-launcher-v2"));
   for(const icon of [...m.icons,{src:'/sena-touch-180.png',sizes:'180x180'},{src:'/sena-tab-32.png',sizes:'32x32'}]){
     const png=await fetch(new URL(icon.src,base));assert.equal(png.headers.get('content-type'),'image/png');
     const bytes=Buffer.from(await png.arrayBuffer()),[w,h]=icon.sizes.split('x').map(Number);
