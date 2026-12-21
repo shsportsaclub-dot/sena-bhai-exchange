@@ -459,6 +459,24 @@ test('compact Match Centre uses only fresh exact-team market quotes and disables
  assert.doesNotMatch(render('tFixture.ended=true; mcCard(tFixture)'),/Market odds unavailable|Back 1\.25/);
 });
 
+test('one quote group per team shows only that team’s available exchange prices',()=>{
+ const {context}=openApp('?demo=1',null,()=>new Promise(()=>{}));
+ const [card,ticker]=vm.runInNewContext(`
+   GUEST=false; SOURCE='live'; innerWidth=390; const now=Date.now();
+   const f={id:'by-team',started:true,inn:0,batFirst:0,sc:[{b:1,r:1,w:0},{b:0,r:0,w:0}],oddsSource:'exchange',oddsAvailable:true,oddsExpiresAt:now+60000,pointsMarketEnabled:true,
+     teams:[{n:'Adelaide Strikers',s:'ADS'},{n:'Sydney Thunder',s:'SYT'}],
+     mo:{run:[{n:'Adelaide Strikers',b:[1.76],l:[1.82]}]},
+     marketOdds:{updatedAt:now-100,expiresAt:now+60000,runners:[
+       {name:'Sydney Thunder',back:0,lay:2.32},{name:'Draw',back:9.99,lay:10},{name:'Adelaide Strikers',back:1.76,lay:null}]}};
+   LIST=[f]; [mcCard(f),fixtureStrip()]
+ `,context);
+ assert.match(card,/Adelaide Strikers[^]*?Back 1\.76[^]*?class="mc-vs"[^]*?Sydney Thunder[^]*?Lay 2\.32/);
+ assert.doesNotMatch(card,/Lay null|Back 0|9\.99|Choose Back|mc-points|1\.82/);
+ assert.equal((card.match(/class="mc-rates"/g)||[]).length,2);
+ assert.match(ticker,/ADS[^]*?title="Back 1\.76"[^]*?class="fixture-vs"[^]*?SYT[^]*?title="Lay 2\.32"/);
+ assert.doesNotMatch(ticker,/null|undefined|title="Back 0"|title="Lay 10"/);
+});
+
 test('unfunded stake still previews profit, total return and risk without placing points',async()=>{
  const calls=[];
  const {context,get}=openApp('?demo=1',null,async(p,opts)=>{calls.push(opts?.method);return response({source:'live',matches:[]});});
@@ -553,9 +571,7 @@ test('fixture paging offers previous and next and puts only current verified rat
  render('S.pageFixtures(1)');
  const next=render('fixtureStrip()');
  assert.match(next,/data-match-id="m3"/);assert.doesNotMatch(next,/data-match-id="m1"|Back 1\.5/);
- assert.match(next,/fixture-prices is-unavailable/);
- assert.match(next,/<span class="bk"[^>]*>—<\/span>/);
- assert.match(next,/<span class="ly"[^>]*>—<\/span>/);
+ assert.doesNotMatch(next,/fixture-prices|title="(?:Back|Lay) odds unavailable"/);
 });
 
 test('profile panel shows only the signed-in user’s own balance and profit/loss',async()=>{

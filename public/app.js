@@ -399,11 +399,11 @@ function fixtureStrip() {
     </div></div><div class="fixture-grid" style="--fixture-columns:${Math.min(size,cards.length)}">${cards.map(m => {
     const status=m.started?'LIVE':'UPCOMING';
     const name=m.teams.map(t=>t.n).join(' vs '), quotes=m.teams.map(t=>mcQuote(m,t.n,now));
-    const description=quotes.map((q,i)=>q?`${m.teams[i].n}, Back ${q.back}, Lay ${q.lay}`:'').filter(Boolean).join('; ');
+    const description=quotes.map((q,i)=>q?[m.teams[i].n,...q.map(({label,price})=>label+' '+price)].join(', '):'').filter(Boolean).join('; ');
     const team=(t,i)=>{
       const short=String(t.s||t.n.split(/\s+/).map(x=>x[0]).join('')).slice(0,7).toUpperCase();
       const key=mcKey(t.n), logo=mcLogo(key,t,m), q=quotes[i];
-      return `<span class="fixture-team"><span class="fixture-team-head">${logo}<strong>${esc(short)}</strong></span>${q?`<span class="fixture-prices"><span class="bk" title="Back ${q.back}">${q.back}</span><span class="ly" title="Lay ${q.lay}">${q.lay}</span></span>`:'<span class="fixture-prices is-unavailable"><span class="bk" title="Back odds unavailable">—</span><span class="ly" title="Lay odds unavailable">—</span></span>'}</span>`;
+      return `<span class="fixture-team"><span class="fixture-team-head">${logo}<strong>${esc(short)}</strong></span>${mcQuoteMarkup(q,true)}</span>`;
     };
     return `<button type="button" class="fixture-chip" aria-label="${esc(name)} · ${status}" ${description?`aria-description="${esc(description)}"`:''} data-match-id="${esc(m.id)}" onclick="S.open(this.dataset.matchId)"><small>${status}</small><span class="fixture-versus">${m.teams.map(team).join('<span class="fixture-vs" aria-hidden="true">VS</span>')}</span></button>`;
   }).join('')}</div></section>`;
@@ -489,19 +489,29 @@ const freshExchange = m => m?.oddsAvailable === true && Number.isFinite(m.oddsEx
 function mayPick(m){return !!m&&!isClosed(m)&&!m.susp&&(m.oddsSource!=='exchange'||m.pointsMarketEnabled===true&&freshExchange(m));}
 function mcQuote(m,name,now){
   const q=m.marketOdds;
-  if (GUEST||isClosed(m)||(m.susp&&!m.rateSuspended)||!q||q.updatedAt>now||!(q.expiresAt>now))return null;
-  return q.runners.find(r=>r.name===name&&Number.isFinite(r.back)&&r.back>1&&Number.isFinite(r.lay)&&r.lay>1)??null;
+  if(GUEST||isClosed(m)||(m.susp&&!m.rateSuspended)||!Number.isFinite(q?.updatedAt)||q.updatedAt>now||!Number.isFinite(q.expiresAt)||q.expiresAt<=now||!Array.isArray(q.runners))return null;
+  const matches=q.runners.filter(r=>r?.name===name);
+  if(matches.length!==1)return null;
+  const row=matches[0];
+  const prices=[{label:'Back',style:'bk',price:row.back},{label:'Lay',style:'ly',price:row.lay}]
+    .filter(({price})=>Number.isFinite(price)&&price>1);
+  return prices.length?prices:null;
+}
+function mcQuoteMarkup(prices,ticker=false){
+  if(!prices)return '';
+  return '<span class="'+(ticker?'fixture-prices':'mc-rates')+'">'+prices.map(({label,style,price})=>
+    '<span class="'+style+'"'+(ticker?' title="'+label+' '+price+'"':'')+'>'+(ticker?'':label+' ')+price+'</span>').join('')+'</span>';
 }
 
 function mcCard(m){
   const now=Date.now(), closed=isClosed(m), test=/\btest\b/i.test(m.fmt), rows=m.mo?.run??[];
   const teams=m.teams.slice(0,2).map(t=>{
     const q=mcQuote(m,t.n,now);
-    return '<span class="mc-team">'+mcLogo(mcKey(t.n),t,m)+'<span class="mc-team-copy"><strong>'+esc(t.n)+'</strong>'+(q?'<span class="mc-rates"><span class="bk">Back '+q.back+'</span><span class="ly">Lay '+q.lay+'</span></span>':'')+'</span></span>';
+    return '<span class="mc-team">'+mcLogo(mcKey(t.n),t,m)+'<span class="mc-team-copy"><strong>'+esc(t.n)+'</strong>'+mcQuoteMarkup(q)+'</span></span>';
   });
   const time=mcTime(m), score=line(m)||'';
   const status=isResult(m)?[score,m.status].filter(Boolean).join(' · '):(score||m.status||'');
-  const points=closed||test||!mayPick(m)||!rows.length?'':`<details class="mc-points" data-points-id="${esc(m.id)}"><summary>${m.oddsSource==='exchange'?'Choose Back / Lay':'Points rates · not market odds'}</summary><div class="home-quotes" aria-label="Points rates"><div class="home-quote-head"><span>Team</span><span>Back</span><span>Lay</span></div>${rows.map(r=>`<div class="home-quote-row"><span class="home-quote-runner">${esc(r.n)}</span>${homeQuote(m,r,'back')}${homeQuote(m,r,'lay')}</div>`).join('')}</div></details>`;
+  const points=closed||test||m.oddsSource==='exchange'||!mayPick(m)||!rows.length?'':`<details class="mc-points" data-points-id="${esc(m.id)}"><summary>Points rates · not market odds</summary><div class="home-quotes" aria-label="Points rates"><div class="home-quote-head"><span>Team</span><span>Back</span><span>Lay</span></div>${rows.map(r=>`<div class="home-quote-row"><span class="home-quote-runner">${esc(r.n)}</span>${homeQuote(m,r,'back')}${homeQuote(m,r,'lay')}</div>`).join('')}</div></details>`;
   return `<article class="mc-match" data-match-id="${esc(m.id)}"><div class="mc-meta">${Number.isFinite(time)?mcDate(time,{hour:'numeric',minute:'2-digit'})+' IST':''} ${test?'· Test Match':''} ${m.started&&!closed?' <span class="live">LIVE</span>':''}</div><button type="button" class="home-match-open" data-match-id="${esc(m.id)}" onclick="S.open(this.dataset.matchId)"><span class="mc-duel">${teams.join('<span class="mc-vs">VS</span>')}</span></button>${status?`<p class="mc-status">${esc(status)}</p>`:''}${closed?'':!m.teams.some(t=>mcQuote(m,t.n,now))?'<p class="mc-status">Market odds unavailable</p>':'<p class="mc-status">Verified market odds · view only</p>'}${points}</article>`;
 }
 function mcLayout(list,finished){
