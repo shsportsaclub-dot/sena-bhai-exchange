@@ -15,8 +15,7 @@
   <details id="sport-drawer" class="sport-drawer" hidden>
     <summary aria-label="All Sports"><span aria-hidden="true">☰</span></summary>
     <section class="sport-panel" aria-labelledby="sport-directory-title">
-      <h2 id="sport-directory-title">All Sports</h2>
-      <button id="mc-theme" class="mc-theme" type="button" aria-label="Switch Day or Night mode" onclick="S.toggleMatchTheme()">☀</button>
+      <div class="sport-theme-row"><h2 id="sport-directory-title">All Sports</h2><button id="mc-theme" class="mc-theme" type="button" aria-label="Switch to Day mode" onclick="S.toggleMatchTheme()">☀</button></div>
       <label for="sport-search">Find a sport</label>
       <input type="search" id="sport-search" placeholder="Search sports" autocomplete="off" oninput="S.filterSports(this.value)">
       <div id="sport-directory"></div>

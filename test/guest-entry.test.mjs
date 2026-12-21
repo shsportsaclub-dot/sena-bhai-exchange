@@ -512,3 +512,23 @@ test('quick point buttons add to draft, remain visible with zero balance, and Cl
  assert.equal(get('#pl').disabled,true);
  assert.equal(calls.includes('POST'),false);
 });
+
+test('Day and Night persist and apply to the entire document and main surfaces',()=>{
+ const {context,get,storage}=openApp('?demo=1',null,async()=>response({source:'live',matches:[]}));
+ const root={},body={},button={};
+ context.document.documentElement={setAttribute:(k,v)=>root[k]=v};
+ context.document.body={setAttribute:(k,v)=>body[k]=v};
+ get('#mc-theme').setAttribute=(k,v)=>button[k]=v;
+ context.S.toggleMatchTheme();
+ assert.equal(root['data-match-theme'],'day');
+ assert.equal(body['data-match-theme'],'day');
+ assert.equal(button['aria-label'],'Switch to Night mode');
+ assert.equal(storage.get('sb_match_theme'),'day');
+ context.S.toggleMatchTheme();
+ assert.equal(root['data-match-theme'],'night');
+ assert.equal(storage.get('sb_match_theme'),'night');
+ const css=readFileSync(new URL('../public/style.css',import.meta.url),'utf8');
+ assert.match(css,/html\[data-match-theme=day\]\{[^}]*--bg:/);
+ assert.match(css,/\[data-match-theme=day\] \.slip/);
+ assert.match(css,/\[data-match-theme=day\] \.bar2/);
+});

@@ -1,17 +1,51 @@
 import {marketClosed} from './market-close.mjs';
 import {makeExchangeOdds} from './exchange-odds.mjs';
 
-const URL='https://api.the-odds-api.com/v4/sports/cricket_big_bash/odds?bookmakers=betfair_ex_uk&markets=h2h&oddsFormat=decimal';
+const URL=key=>'https://api.the-odds-api.com/v4/sports/'+key+'/odds?bookmakers=betfair_ex_uk&markets=h2h&oddsFormat=decimal';
 const MIN=300_000, MAX=12, FRESH=60_000;
-const league=m=>/^big bash league(?:\s|$)/i.test(m?.league||'');
-const liveFixtures=(fixtures,at)=>fixtures.filter(m=>league(m)&&!m.demo&&!marketClosed(m)&&
+const competitions=[
+  [/^big bash league(?:\s|$)/i,'cricket_big_bash'],
+  [/^(?:indian premier league|ipl)(?:\s|$)/i,'cricket_ipl'],
+  [/^(?:pakistan super league|psl)(?:\s|$)/i,'cricket_psl'],
+  [/^(?:caribbean premier league|cpl)(?:\s|$)/i,'cricket_caribbean_premier_league'],
+  [/^(?:vitality )?t20 blast(?:\s|$)/i,'cricket_t20_blast'],
+  [/^the hundred\s*(?:[-·:]\s*)?women(?:'s)?(?:\s|$)/i,'cricket_the_hundred_womens'],
+  [/^the hundred(?:\s|$)/i,'cricket_the_hundred'],
+  [/^(?:icc )?women(?:'s)? (?:cricket )?world cup(?:\s|$)/i,'cricket_icc_world_cup_womens'],
+  [/^icc (?:men(?:'s)? )?(?:cricket )?world cup(?:\s|$)/i,'cricket_icc_world_cup'],
+  [/^(?:icc )?(?:women(?:'s)? t20 world cup|t20 women(?:'s)? world cup)(?:\s|$)/i,'cricket_t20_world_cup_womens'],
+  [/^(?:icc )?(?:men(?:'s)? )?t20 world cup(?:\s|$)/i,'cricket_t20_world_cup'],
+  [/^icc (?:men(?:'s)? )?champions trophy(?:\s|$)/i,'cricket_icc_trophy'],
+  [/^(?:men(?:'s)? )?asia cup(?:\s|$)/i,'cricket_asia_cup']
+];
+const nations=new Set('afghanistan|australia|bangladesh|canada|england|india|ireland|kuwait|namibia|nepal|netherlands|new zealand|oman|pakistan|scotland|south africa|sri lanka|uganda|united arab emirates|united states|usa|west indies|zimbabwe'.split('|'));
+const canonical=x=>String(x??'').normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' ');
+const country=x=>canonical(x).replace(/ (?:men|women|w)$/,'');
+export function cricketOddsKey(m){
+  const league=canonical(m?.league),fmt=canonical(m?.fmt);
+  if(!league||/\bqualif|\bplay-?off\b/.test(league)||!/^(?:|t20i?|odi|one day international)$/.test(fmt))return null;
+  if(/\bwomen\b/.test(league)&&!/the hundred|world cup/.test(league)&&!/\btour of\b/.test(league)&&!/\bin [a-z ]+ \d{4}/.test(league))return null;
+  for(const [pattern,key] of competitions)if(pattern.test(league))return key;
+  const countries=m?.teams?.map(t=>country(t.n))??[];
+  if(countries.length!==2||!countries.every(c=>nations.has(c)&&league.includes(c)))return null;
+  if(!/\btour of\b|\bin [a-z ]+ \d{4}/.test(league))return null;
+  return /^t20i?$/.test(fmt)?'cricket_international_t20':/^(?:odi|one day international)$/.test(fmt)?'cricket_odi':null;
+}
+const liveFixtures=(fixtures,at)=>fixtures.filter(m=>!m.demo&&!marketClosed(m)&&
   (m.seenAt==null || (m.seenAt<=at && at-m.seenAt<FRESH))&&Array.isArray(m.teams)&&
-  m.teams.length===2&&m.teams.every(t=>typeof t.n==='string'&&t.n)&&typeof m.time==='string');
+  m.teams.length===2&&m.teams.every(t=>typeof t.n==='string'&&t.n)&&typeof m.time==='string'&&cricketOddsKey(m));
 const open=(m,at)=>!(m.susp===true || (typeof m.susp==='number'&&m.susp>at));
+
 export function createOddsTab({enabled=false,key,now=Date.now,fetchImpl=fetch}={}){
   const configured=!!(enabled&&key?.trim());
-  const engine=makeExchangeOdds({url:configured?URL:undefined,key:key?.trim(),exchangeKey:'betfair_ex_uk',now,fetchImpl});
-  let count=0, last=-Infinity, day='', pending=null;
+  const engines=new Map();
+  function engine(keyName){
+    if(!engines.has(keyName))engines.set(keyName,makeExchangeOdds({
+      url:configured?URL(keyName):undefined,key:key?.trim(),exchangeKey:'betfair_ex_uk',sportKey:keyName,now,fetchImpl
+    }));
+    return engines.get(keyName);
+  }
+  let count=0,last=-Infinity,day='',pending=null;
   const date=at=>new Date(at).toISOString().slice(0,10);
   const next=at=>Math.max(0,last+MIN,count>=MAX?Date.parse(date(at)+'T00:00:00Z')+86400_000:0);
   const resetDay=at=>{if(day!==date(at)){day=date(at);count=0;}};
@@ -19,16 +53,22 @@ export function createOddsTab({enabled=false,key,now=Date.now,fetchImpl=fetch}={
     let at=now();resetDay(at);
     if(configured && refresh){
       if(pending)await pending;
-      else if(at>=next(at)&&liveFixtures(getMatches(),at).some(m=>open(m,at))){
-        last=at;count++;
-        pending=engine.refresh().finally(()=>{pending=null;});
-        await pending;
+      else if(at>=next(at)){
+        const slots=[...new Set(liveFixtures(getMatches(),at).filter(m=>open(m,at)).map(cricketOddsKey))].slice(0,MAX-count);
+        if(slots.length){
+          last=at;count+=slots.length;
+          pending=Promise.all(slots.map(k=>engine(k).refresh())).finally(()=>{pending=null;});
+          await pending;
+        }
       }
     }
     at=now();resetDay(at);
     const fixtures=liveFixtures(getMatches(),at);
+    const byKey=new Map();
+    for(const f of fixtures){const k=cricketOddsKey(f);if(!byKey.has(k))byKey.set(k,[]);byKey.get(k).push(f);}
     const matches=fixtures.sort((a,b)=>a.time.localeCompare(b.time)).map(m=>{
-      const q=open(m,at)?engine.resolve(m,fixtures,at):null;
+      const k=cricketOddsKey(m);
+      const q=configured&&open(m,at)?engine(k).resolve(m,byKey.get(k),at):null;
       return {id:m.id,teams:m.teams.map(t=>t.n),startTime:m.time,
         updatedAt:q?q.expiresAt-FRESH:null,expiresAt:q?.expiresAt??null,
         runners:q?q.market.run.map(x=>({name:x.n,back:x.b[0],lay:x.l[0]})):null};

@@ -64,3 +64,29 @@ test('health exposes configured status for deployment checks without odds or sec
  assert.ok(health.includes('marketOddsEnabled: marketOddsTab.configured'));
  assert.ok(!health.includes('process.env'));
 });
+
+test('covered cricket leagues and international formats match independently, without borrowing quotes',async()=>{
+ const {createOddsTab}=await import('../odds-tab.mjs');
+ const at=Date.parse(start),calls=[];
+ const international={id:'ind-sl',league:'Sri Lanka tour of India 2026',fmt:'t20',time:start,teams:[{n:'India'},{n:'Sri Lanka'}]};
+ const odi={id:'wi-odi',league:'India Women tour of South Africa 2026',fmt:'odi',time:start,teams:[{n:'South Africa Women'},{n:'India Women'}]};
+ const unsupported={id:'domestic',league:'Vijay Hazare Trophy Elite 2026-27',fmt:'odi',time:start,teams:[{n:'Karnataka'},{n:'Kerala'}]};
+ const qualifiers={...odi,id:'qualifiers',league:'ICC World Cup Qualifier Playoff'};
+ const staleId={...international,id:'wrong-time',time:'2026-12-21T08:16:00Z'};
+ const make=(teams,key)=>market(at).map(e=>({...e,sport_key:key,home_team:teams[0].n,away_team:teams[1].n,bookmakers:e.bookmakers.map(b=>({...b,markets:b.markets.map(m=>({...m,outcomes:m.outcomes.map((o,i)=>({...o,name:teams[i].n}))}))}))}));
+ const s=createOddsTab({enabled:true,key:'key',now:()=>at,fetchImpl:async(url)=>{
+  const key=new URL(url).pathname.split('/')[3];calls.push(key);
+  if(key==='cricket_big_bash')return Response.json(make(fixture.teams,key));
+  if(key==='cricket_international_t20')return Response.json(make(international.teams,key));
+  if(key==='cricket_odi')return Response.json(make(odi.teams,'cricket_international_t20'));
+  throw Error(key);
+ }});
+ const read=()=>[fixture,international,odi,unsupported,qualifiers,staleId];
+ const out=await s.read(read,true);
+ assert.deepEqual(calls.sort(),['cricket_big_bash','cricket_international_t20','cricket_odi']);
+ assert.equal(out.matches.find(x=>x.id==='ind-sl').runners[0].name,'India');
+ assert.equal(out.matches.find(x=>x.id==='wrong-time').runners,null);
+ assert.equal(out.matches.find(x=>x.id==='wi-odi').runners,null);
+ assert.ok(!out.matches.some(x=>['domestic','qualifiers'].includes(x.id)));
+ await s.read(read,true);assert.equal(calls.length,3);
+});

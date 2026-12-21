@@ -10,10 +10,11 @@ function stamp(value,utcDefault=false){
 }
 function identity(names,time){const x=names.map(norm).sort();return x.length===2&&x[0]&&x[1]&&x[0]!==x[1]&&Number.isFinite(time)?JSON.stringify([x,time]):null;}
 const inKey=m=>!m?.demo&&!m?.ended?identity(Array.isArray(m?.teams)?m.teams.map(t=>t?.n):[],stamp(m?.time,true)):null;
-export function indexExchange(data,exchangeKey){
+export function indexExchange(data,exchangeKey,sportKey){
   if(!Array.isArray(data))throw Error('Invalid exchange feed');
   const idx=new Map();
   for(const e of data){
+    if(sportKey&&e?.sport_key!=null&&e.sport_key!==sportKey)continue;
     const id=identity([e?.home_team,e?.away_team],stamp(e?.commence_time));
     if(!id)continue;if(idx.has(id)){idx.set(id,null);continue;}idx.set(id,null);
     const books=(Array.isArray(e.bookmakers)?e.bookmakers:[]).filter(b=>b?.key===exchangeKey);
@@ -34,7 +35,7 @@ export function indexExchange(data,exchangeKey){
   }
   return idx;
 }
-export function makeExchangeOdds({url,key,exchangeKey,pollMs,fetchImpl=fetch,now=Date.now}={}){
+export function makeExchangeOdds({url,key,exchangeKey,sportKey,pollMs,fetchImpl=fetch,now=Date.now}={}){
   const enabled=!!url;
   let endpoint;try{const u=new URL(url);if(u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&!u.hash&&![...u.searchParams.keys()].some(k=>/^(api[_-]?key|token|access_token)$/i.test(k)))endpoint=u.href;}catch{}
   const polling=Number.isFinite(+pollMs)&&+pollMs>=10_000&&+pollMs<=86_400_000?+pollMs:15_000;
@@ -51,7 +52,7 @@ export function makeExchangeOdds({url,key,exchangeKey,pollMs,fetchImpl=fetch,now
         }
         const reader=r.body.getReader(),parts=[];let length=0;
         try{for(;;){const {done,value}=await reader.read();if(done)break;length+=value.byteLength;if(length>LIMIT){await reader.cancel();throw Error('Odds feed too large');}parts.push(value);}}finally{reader.releaseLock();}
-        snapshot=indexExchange(JSON.parse(Buffer.concat(parts,length).toString('utf8')),exchangeKey);return true;
+        snapshot=indexExchange(JSON.parse(Buffer.concat(parts,length).toString('utf8')),exchangeKey,sportKey);return true;
       }catch{snapshot=new Map();return false;}
     })().finally(()=>{pending=null});return pending;
   }
