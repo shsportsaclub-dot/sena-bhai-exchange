@@ -330,3 +330,46 @@ test('external exchange mode labels verified rates and removes stale rates and a
   assert.doesNotMatch(stale,/1\.91|1\.96|Demo odds|slipOpen/);
   assert.match(vm.runInNewContext("CUR.oddsSource='demo'; CUR.markets=[]; match()",context),/Demo odds/);
 });
+
+test('signed-in Home opens only the tapped Lay selection, without submitting points', async () => {
+  const market={key:'mo',type:'odds',name:'Match Odds',run:[
+    {n:'Alpha',b:[1.8],l:[1.9]},{n:'Beta',b:[2.1],l:[2.2]}
+  ]};
+  const fixture={id:'fixture-a',teams:[{n:'Alpha',s:'ALP'},{n:'Beta',s:'BET'}],league:'League',
+    batFirst:0,inn:0,sc:[{b:1,r:0,w:0},{b:0,r:0,w:0}],started:true,oddsSource:'demo',mo:market,markets:[market]};
+  const requests=[];
+  const {context,get}=openApp('?demo=1',null,async (path,opts)=>{
+    requests.push([path,opts?.method]);
+    return response(path.startsWith('/api/match?')?{match:fixture,mine:[],used:0}:{source:'live',matches:[fixture]});
+  });
+  await new Promise(resolve=>setImmediate(resolve));
+  vm.runInNewContext("GUEST=false; ME={role:'user',pts:1000}; TOKEN='test'; render()",context);
+  const html=get('#view').innerHTML;
+  assert.match(html,/<button[^>]+aria-label="Lay Beta 2.2"[^>]*>/);
+  const button=html.match(/<button[^>]+aria-label="Lay Beta 2.2"[^>]*>/)[0];
+  const handler=button.match(/onclick="([^"]+)"/)[1];
+  let stopped=0;
+  context.tap={stopPropagation(){stopped++;}};
+  context.button={dataset:{matchId:'fixture-a',runner:'Beta',side:'lay',quote:'2.2'}};
+  vm.runInNewContext('(function(event){'+handler+'}).call(button,tap)',context);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(stopped,1);
+  assert.match(get('#slip').className,/slip on l/);
+  assert.match(get('#slip').innerHTML,/LAY<\/span> Beta/);
+  assert.match(get('#slip').innerHTML,/value="2.2"/);
+  assert.deepEqual(requests.filter(([p])=>p.startsWith('/api/match?')),[['/api/match?id=fixture-a','GET']]);
+  assert.equal(requests.some(([,m])=>m==='POST'),false);
+  await context.S.openHomeQuote(context.tap,{dataset:{matchId:'fixture-a',runner:'Alpha',side:'back',quote:'1.8'}});
+  assert.match(get('#slip').className,/slip on b/);
+  assert.match(get('#slip').innerHTML,/BACK<\/span> Alpha/);
+  assert.equal((vm.runInNewContext('match()',context).match(/aria-pressed="true"/g) ?? []).length,1);
+  vm.runInNewContext("toast = t => { lastPx.note=t; }",context);
+  await context.S.openHomeQuote(context.tap,{dataset:{matchId:'fixture-a',runner:'Beta',side:'lay',quote:'2.3'}});
+  assert.equal(get('#slip').className,'slip');
+  assert.equal(vm.runInNewContext('lastPx.note',context),'Rate changed. Select the current rate.');
+  assert.equal(requests.some(([,m])=>m==='POST'),false);
+  for(const state of ["GUEST=true", "GUEST=false; ME={role:'admin'}",
+      "ME={role:'user'}; LIST[0].susp=true", "LIST[0].susp=false; LIST[0].oddsSource='exchange'"]){
+    assert.doesNotMatch(vm.runInNewContext(state+'; home()',context),/openHomeQuote/);
+  }
+});
