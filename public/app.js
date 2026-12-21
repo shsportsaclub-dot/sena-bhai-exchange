@@ -158,7 +158,7 @@ async function loadList() {
     const j = await api('/api/matches');
     LIST = Array.isArray(j.matches) ? j.matches.filter(m => !m.demo) : [];
     SOURCE = j.source || 'live';
-  } catch { if (SOURCE && SOURCE !== 'unavailable') return; SOURCE = 'unavailable'; }
+  } catch { if (SOURCE && SOURCE !== 'unavailable' && !(st.tab === 'review' && !review.match)) return; SOURCE = 'unavailable'; }
   if (st.tab === 'home' || (st.tab === 'review' && !review.match)) render();
   const picker = ME?.role === 'super' && document.getElementById?.('tv-match');
   if (picker) {
@@ -516,19 +516,39 @@ async function loadReviewScore() {
     }
   }
 }
+const reviewPrice = n => Number.isFinite(n) && n > 0 ? esc(n) : '—';
+function reviewMatchCard(m) {
+  const score = m.started ? (m.sc ?? []).slice(0,2).flatMap((s, i) => {
+    if (!s || (i > 0 && !m.inn && !s.b) || ![s.r,s.w,s.b].every(Number.isFinite)) return [];
+    const team = m.teams[i === 0 ? m.batFirst : 1 - m.batFirst];
+    return [`${team?.s || team?.n || ''} ${s.r}/${s.w} (${ov(s.b)})`.trim()];
+  }).join(' · ') : '';
+  const state = m.ended ? 'Finished' : m.started ? 'Live' : 'Upcoming';
+  const market = m.mo?.type === 'odds' && Array.isArray(m.mo.run) ? m.mo.run : [];
+  const info = m.ended ? 'Odds closed' : m.susp ? 'Market suspended' : 'Odds unavailable';
+  return `<article class="card review-match-card">
+    <div class="review-card-top"><button type="button" class="mini-btn" data-match-id="${esc(m.id)}" onclick="S.reviewMatch(this.dataset.matchId)">${esc(m.teams.map(t => t.n).join(' v '))}</button>
+      <span class="sub">${state}</span></div>
+    <p class="sub">${esc(m.league)}</p>
+    <p class="review-card-score">${esc(score || m.status || (m.started && !m.ended ? 'Score unavailable' : ''))}</p>
+    ${!m.ended && !m.susp && market.length ? `<table class="review-odds" aria-label="Match demo odds">
+      <thead><tr><th scope="col">Demo odds</th><th scope="col">Back</th><th scope="col">Lay</th></tr></thead>
+      <tbody>${market.map(r=>`<tr><th scope="row">${esc(r.n)}</th><td class="bk">${reviewPrice(r.b?.[0])}</td><td class="ly">${reviewPrice(r.l?.[0])}</td></tr>`).join('')}</tbody></table>`
+      : `<p class="sub">${info}</p>`}
+    </article>`;
+}
 function reviewOdds(detail) {
   const box = body => '<section aria-label="Demo odds"><h2>Demo odds</h2><p class="sub">Read only · app demo rates, not an external odds feed.</p>' + body + '</section>';
   if (!detail || detail.ended || detail.susp) return box('<div class="card empty">' +
     (!detail ? 'Odds unavailable.' : detail.ended ? 'Match finished · odds closed.' : 'Market suspended.') + '</div>');
   const markets = Array.isArray(detail.markets) ? detail.markets.filter(m => Array.isArray(m.run) && m.run.length) : [];
   if (!markets.length) return box('<div class="card empty">Odds unavailable.</div>');
-  const price = n => Number.isFinite(n) && n > 0 ? esc(n) : '—';
   return box(markets.map(m => {
     const session = m.type === 'fancy', unit = m.type === 'bm' ? ' · rate per 100' : session ? ' · session line' : '';
     return `<div class="mk"><div class="mkh">${esc(m.name)}${unit}</div>
       <table class="review-odds"><thead><tr><th>Selection</th><th>${session ? 'No' : 'Back'}</th><th>${session ? 'Yes' : 'Lay'}</th></tr></thead>
-      <tbody>${m.run.map(r => `<tr><th scope="row">${esc(r.n)}</th><td class="bk">${price(session ? r.no : r.b?.[0])}</td>
-        <td class="ly">${price(session ? r.yes : r.l?.[0])}</td></tr>`).join('')}</tbody></table></div>`;
+      <tbody>${m.run.map(r => `<tr><th scope="row">${esc(r.n)}</th><td class="bk">${reviewPrice(session ? r.no : r.b?.[0])}</td>
+        <td class="ly">${reviewPrice(session ? r.yes : r.l?.[0])}</td></tr>`).join('')}</tbody></table></div>`;
   }).join(''));
 }
 function reviewLivePanel(m) {
@@ -548,7 +568,7 @@ function reviewV() {
   if (!m) {
     const choices = SOURCE !== 'demo' && SOURCE !== 'unavailable' ? LIST.filter(m => !m.demo) : [];
     return `<h2>Match Centre</h2><p class="sub">Recorded demo-point bets · ${scope}</p>` +
-      (choices.length ? choices.map(m => `<div class="card"><button type="button" class="mini-btn" data-match-id="${esc(m.id)}" onclick="S.reviewMatch(this.dataset.matchId)">${esc(m.teams.map(t => t.n).join(' v '))}</button><p class="sub">${esc(m.league)}</p></div>`).join('') :
+      (choices.length ? choices.map(reviewMatchCard).join('') :
         '<div class="card empty">'+ (!SOURCE ? 'Loading matches…' : SOURCE === 'unavailable' || SOURCE === 'demo' ? 'Match feed unavailable.' : 'No matches available.') +'</div>');
   }
   const hints = (ADM?.users || []).filter(u => u.role === 'user' && u.id)
@@ -737,7 +757,7 @@ function render() {
   $('#side').innerHTML = st.tab === 'match' ? side() : '';
 }
 setInterval(() => { if (!ME && !GUEST) return; if (st.tab === 'match') loadMatch(); if (st.tab === 'review') loadReviewScore(); }, 5000);
-setInterval(() => { if (!ME && !GUEST) return; if (ME) loadMe(); if (st.tab === 'home') loadList(); }, 15000);
+setInterval(() => { if (!ME && !GUEST) return; if (ME) loadMe(); if (!document.hidden && (st.tab === 'home' || (st.tab === 'review' && !review.match))) loadList(); }, 15000);
 setInterval(() => { if (ME && st.tab === 'home' && LIST.length === 0) loadList(); }, 3000);
 const setupTicket = new URLSearchParams(location.hash.slice(1)).get('owner-setup');
 if (/^[a-f0-9]{64}$/.test(setupTicket || '')) {

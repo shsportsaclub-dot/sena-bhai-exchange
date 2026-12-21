@@ -245,3 +245,21 @@ test('match record filtering clears the previous results and requests the exact 
   context.S.filterReview(''); await tick();
   assert.match(get('#view').innerHTML,/player2<\/b>/);
 });
+
+test('management match list displays real scores and read-only demo odds before opening a fixture', async () => {
+  const active={id:'a',league:'League',teams:[{n:'Alpha',s:'ALP'},{n:'Beta',s:'BET'}],batFirst:0,inn:0,
+    sc:[{r:84,w:2,b:60}],started:true,mo:{type:'odds',run:[{n:'Alpha',b:[1.85],l:[2.05]}]}};
+  const {context,get}=openApp('','test',async path => {
+    if(path==='/api/me')return response({me:{id:'owner',role:'super'}});
+    if(path==='/api/admin/users')return response({users:[],budget:0});
+    if(path==='/api/matches')return response({source:'live',matches:[active,{...active,id:'b',susp:true,mo:{type:'odds',run:[{n:'Suspended',b:[8.42],l:[9.43]}]}},{...active,id:'fake',demo:true}]});
+    return response({bets:[]});
+  });
+  const tick=()=>new Promise(resolve=>setImmediate(resolve));
+  await tick(); context.S.go('review'); await tick();
+  const html=get('#view').innerHTML;
+  assert.match(html,/ALP 84\/2/);
+  assert.match(html,/Demo odds[\s\S]*Back[\s\S]*Lay[\s\S]*1\.85[\s\S]*2\.05/);
+  assert.match(html,/Market suspended/);
+  assert.doesNotMatch(html,/8\.42|9\.43|data-match-id="fake"|slipOpen|Place bet/);
+});
