@@ -37,6 +37,7 @@ test('login shell installs as a web app and preserves the old signed APK endpoin
   assert.match(html,/<button[^>]+id="header-install-logo"[^>]+S\.installWebApp/);
   assert.doesNotMatch(html,/header-install-symbol/);
   assert.doesNotMatch(app,/On Android, tap|Home Screen or desktop/);
+  assert.doesNotMatch(app.match(/function installInstructions[\s\S]*?function updateInstallLogo/)[0], /Chrome|Safari|Edge/);
   assert.match(app,/Browser ⋮ → Install or Add to Home screen/);
   assert.match(app,/class="web-install-help" hidden/);
   assert.match(app,/aria-label="Dismiss install tip"/);
