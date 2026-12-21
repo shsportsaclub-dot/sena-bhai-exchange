@@ -15,7 +15,7 @@
   <details id="sport-drawer" class="sport-drawer" hidden>
     <summary aria-label="All Sports"><span aria-hidden="true">☰</span></summary>
     <section class="sport-panel" aria-labelledby="sport-directory-title">
-      <div class="sport-theme-row"><h2 id="sport-directory-title">All Sports</h2><button id="mc-theme" class="mc-theme" type="button" aria-label="Switch to Day mode" onclick="S.toggleMatchTheme()">☀</button></div>
+      <h2 id="sport-directory-title">All Sports</h2>
       <label for="sport-search">Find a sport</label>
       <input type="search" id="sport-search" placeholder="Search sports" autocomplete="off" oninput="S.filterSports(this.value)">
       <div id="sport-directory"></div>
@@ -23,8 +23,9 @@
     </section>
   </details>
   <img class="logo" src="logo.png" alt="Sena Bhai">
+  <button id="mc-theme" class="mc-theme" type="button" aria-label="Switch to Day mode" onclick="S.toggleMatchTheme()" hidden>☀</button>
   <details class="wal" id="wal" hidden>
-    <summary aria-label="Profile and points"><small id="uname">Points</small><b id="pts">0</b><span id="wallet-net" hidden></span><br><em id="exp">Exp 0</em></summary>
+    <summary aria-label="Profile and points"><b id="pts">0</b><span class="profile-avatar" aria-hidden="true"><span id="profile-initials">?</span><img id="profile-avatar-image" alt="" hidden></span></summary>
     <button type="button" class="profile-scrim" aria-label="Close profile" onclick="S.closeProfile()"></button>
     <aside class="wallet-menu" id="profile-panel" aria-labelledby="profile-title">
       <div class="profile-heading"><h2 id="profile-title">My Profile</h2><button type="button" id="profile-close" aria-label="Close profile panel" onclick="S.closeProfile()">✕</button></div>
@@ -36,6 +37,10 @@
           <div><small>Profit / Loss</small><strong id="profile-net">0</strong></div>
         </div>
         <p class="sub" id="profile-managed" hidden></p>
+        <input type="file" id="profile-photo-input" accept="image/jpeg,image/png,image/webp" hidden>
+        <button type="button" id="profile-photo-pick">Choose profile photo</button>
+        <button type="button" id="profile-photo-remove" hidden>Remove profile photo</button>
+        <p class="sub" id="profile-photo-status" role="status"></p>
         <div class="profile-links">
           <button type="button" onclick="S.profileGo('ledger')">Account Statement</button>
           <div id="profile-player-links">
@@ -53,7 +58,7 @@
     </aside>
   </details>
 </header>
-<nav id="sports" hidden></nav>
+<nav id="sports" aria-label="Sports and match filters" hidden></nav>
 <main><div class="layout"><aside id="sidenav" aria-label="Sports"></aside><div id="view"></div><aside id="side"></aside></div></main>
 <div class="slip" id="slip"></div>
 <div class="bar2" id="tabs" hidden></div>
