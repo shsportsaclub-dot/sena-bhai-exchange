@@ -55,12 +55,19 @@ const cricket={matches:[
   t=await p.innerText('#view');ok(/Arsenal v Chelsea/.test(t)&&/LIVE/.test(t)&&/Score view · points are open on cricket only/.test(t),'football score page opens with the live score');
   ok(/JioHotstar|Star Sports/.test(t),'football page shows the official broadcaster');
   ok(/No authorized TV stream/.test(t),'no demo video: says there is no authorized stream');
+  {const fr=p.frameLocator('#view .tvauto iframe');await fr.locator('#anim .sc').waitFor({timeout:10000}).catch(()=>{});
+   const at=await fr.locator('#anim').innerText().catch(()=>'');ok(/ANIMATED LIVE/.test(at)&&/(ARS|Arsenal)/.test(at)&&/LIVE/.test(at),'football Live TV plays the animated live score (not a video)');
+   ok(await fr.locator('#anim.pitch.run .ball').count()===1,'football: the ball moves on the pitch while the match is live');
+   ok(await fr.locator('video,iframe').count()===0,'no video or test stream inside the animated score');}
   ok(await p.evaluate(()=>!!document.querySelector('#sidenav .sn-m.on[data-id="x:football:704501"]')),'the open match is marked in the side menu');
   await p.screenshot({path:path.join(OUT,'sena-football-page-computer.png')});
   await p.click('#sidenav .sn-s[data-sport="tennis"] > summary');await p.waitForTimeout(200);await p.click('#sidenav .sn-s[data-sport="tennis"] .sn-l > summary');await p.waitForTimeout(200);await p.click('#sidenav .sn-s[data-sport="tennis"] .sn-m');await p.waitForTimeout(1200);
   t=await p.innerText('#view');ok(/Carlos Alcaraz v Jannik Sinner/.test(t)&&/6 4 3/.test(t),'tennis page shows set scores');
   await p.click('#sidenav .sn-s[data-sport="cricket"] .sn-l > summary');await p.waitForTimeout(200);await p.click('#sidenav .sn-m[data-id="c1"]');await p.waitForTimeout(1500);
   ok(await p.evaluate(()=>/India/.test(document.querySelector('#view .mtitle')?.innerText||'')),'cricket match opens the normal cricket match centre');
+  {const fr=p.frameLocator('#view .tvauto iframe');await fr.locator('#anim .sc').waitFor({timeout:10000}).catch(()=>{});
+   const at=await fr.locator('#anim').innerText().catch(()=>'');ok(/IND/.test(at)&&/ANIMATED LIVE/.test(at)&&await fr.locator('#anim.cricket').count()===1,'cricket with no authorized video: animated live score with the batting side on the left');
+   await p.waitForTimeout(600);await p.screenshot({path:path.join(OUT,'sena-cricket-animated-live-computer.png')});}
   // Day appearance
   await p.evaluate(()=>S.toggleMatchTheme());await p.waitForTimeout(300);await p.click('#sidenav .sn-inplay');await p.waitForTimeout(800);
   ok(await p.evaluate(()=>getComputedStyle(document.querySelector('#sidenav')).backgroundColor==='rgb(245, 249, 255)'),'Day appearance colours the side menu');

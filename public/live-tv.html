@@ -15,6 +15,23 @@ body{display:flex;flex-direction:column}
 #bar{flex:none;display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center;padding:6px 10px;background:linear-gradient(90deg,#3a0a1a,#1a0d38 55%,#2a0f55);border-top:2px solid #e8b94a;font-weight:700}
 #bar .l,#bar .r{display:flex;gap:6px;align-items:baseline;white-space:nowrap;overflow:hidden}#bar .r{justify-content:flex-end}#bar b{color:#e8b94a}
 #bar .c{font-size:10px;letter-spacing:1px;color:#ff4d5e}
+#anim{position:absolute;inset:0;overflow:hidden;background:radial-gradient(120% 90% at 50% 40%,#2a1458,#14082e 70%,#08040f)}
+#anim .fld{position:absolute;inset:0}#anim .fld i{position:absolute;display:block}
+#anim.cricket .oval{left:8%;right:8%;top:8%;bottom:8%;border:2px solid #e8b94a66;border-radius:50%}#anim.cricket .strip{left:46.5%;width:7%;top:14%;bottom:46%;background:#e8b94a33;border:1px solid #e8b94a88;border-radius:3px}
+#anim.pitch .half{left:50%;top:6%;bottom:6%;border-left:2px solid #e8b94a66}#anim.pitch .circ{left:50%;top:44%;width:20%;aspect-ratio:1;transform:translate(-50%,-50%);border:2px solid #e8b94a66;border-radius:50%}#anim.pitch .bx{top:26%;bottom:34%;width:11%;border:2px solid #e8b94a66}#anim.pitch .bx.l{left:4%;border-left:0}#anim.pitch .bx.r{right:4%;border-right:0}
+#anim.court .net{left:50%;top:8%;bottom:30%;border-left:3px dashed #e8b94a88}
+#anim .ball{width:10px;height:10px;border-radius:50%;background:#fff;box-shadow:0 0 10px #ff4d5e;left:50%;top:40%;opacity:0}
+#anim.run .ball{opacity:1}#anim.cricket.run .ball{background:#ff4d5e;animation:bowl 2.4s ease-in infinite}#anim.pitch.run .ball{animation:kick 5s ease-in-out infinite}#anim.court.run .ball{animation:rally 1.8s ease-in-out infinite}
+@keyframes bowl{0%{left:50%;top:14%;transform:scale(.7)}55%{left:50%;top:46%;transform:scale(1)}70%{left:50%;top:50%}100%{left:86%;top:12%;transform:scale(.8)}}
+@keyframes kick{0%{left:50%;top:44%}25%{left:30%;top:26%}50%{left:18%;top:56%}75%{left:70%;top:34%}100%{left:50%;top:44%}}
+@keyframes rally{0%,100%{left:22%;top:34%}50%{left:78%;top:52%}}
+#anim .atag{position:absolute;left:8px;top:8px;max-width:62%;background:#08080dcc;border:1px solid #e8b94a55;color:#e8b94a;font:800 10px system-ui;letter-spacing:.05em;padding:4px 8px;border-radius:6px;line-height:1.35}
+#anim .sc{position:absolute;left:7%;right:7%;bottom:8%;display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center;background:linear-gradient(90deg,#3a0a1af2,#1a0d38f2 55%,#2a0f55f2);border:1px solid #e8b94a77;border-radius:12px;padding:8px 12px}
+#anim .t{display:flex;flex-direction:column;min-width:0}#anim .t.r{text-align:right}#anim .t b{font-size:17px;color:#e8b94a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#anim .t span{font-size:14px;white-space:nowrap}
+#anim .m{font:800 11px system-ui;letter-spacing:1px;color:#ff4d5e;text-align:center}
+#anim .pop{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);font:900 clamp(22px,8vw,46px) system-ui;color:#ffd84d;background:#08080daa;padding:2px 16px;border-radius:12px;text-shadow:0 4px 18px #000;white-space:nowrap;animation:pop 1s cubic-bezier(.2,1.6,.4,1) both}
+#anim .pop.w{color:#ff4d5e}#anim .pop.x{color:#c9a2ff}
+@keyframes pop{0%{transform:translate(-50%,-50%) scale(.2);opacity:0}100%{transform:translate(-50%,-50%) scale(1);opacity:1}}
 </style>
 <div id="src" role="tablist" aria-label="Video sources"></div>
 <div id="stage"><div id="tag" hidden></div><div id="state" role="status" hidden></div></div>

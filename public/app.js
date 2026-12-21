@@ -941,7 +941,10 @@ function liveTvScore(m) {   // batting side left, bowling side right
 }
 function sendLiveTvScore() {
   const sp = st.tab === 'smatch' && SMATCH?.teams, f = (st.tab === 'match' && CUR || sp) && document.querySelector?.('#view .tvauto iframe');
-  if (f?.contentWindow) f.contentWindow.postMessage({ type: 'sena-score', bar: sp ? sportBar(SMATCH) : liveTvScore(CUR) }, location.origin);
+  if (!f?.contentWindow) return;
+  const g = !sp && Array.isArray(CUR?.ballTimeline) ? CUR.ballTimeline[CUR.ballTimeline.length - 1] : null, lb = g?.balls?.[g.balls.length - 1];
+  const last = lb ? { k: `${g.inning}-${g.over}-${g.balls.length}`, code: lb.code || '', result: lb.result || '' } : null;
+  f.contentWindow.postMessage({ type: 'sena-score', bar: sp ? sportBar(SMATCH) : liveTvScore(CUR), last, sport: sp ? SMATCH.sport || '' : 'cricket' }, location.origin);
 }
 globalThis.addEventListener?.('message', e => { if (e.origin === location.origin && e.data?.type === 'sena-livetv-ready') sendLiveTvScore(); });
 function officialBroadcast(m) {
@@ -1062,8 +1065,9 @@ function match() {
     else if(virtualButton&&st.virtual){
       frame=`<div class="tvbox"><iframe title="Scoring Heroes Virtual Live" src="https://scoring-heroes-api.onrender.com/virtual-live.html?id=${encodeURIComponent(m.id)}&lang=en" allow="autoplay; fullscreen" allowfullscreen></iframe></div>`;
       tvLinks+='<p class="sub">Virtual Live · simulation, not match footage.</p>';
-    }else if(!m.demo&&WATCH.get(m.id)?.data?.play?.length){
-      frame=`<div class="tvbox tvauto"><iframe title="Live TV" src="/live-tv.html?id=${encodeURIComponent(m.id)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>`;
+    }else if(!m.demo){   // licensed video when there is one; otherwise Sena Bhai's own animated live score, drawn from the real score (never a test video)
+      frame=`<div class="tvbox tvauto"><iframe title="Live TV" src="/live-tv.html?id=${encodeURIComponent(m.id)}&sport=cricket" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>`;
+      if(!WATCH.get(m.id)?.data?.play?.length)tvLinks+='<p class="sub">No authorized TV stream is attached to this match. Live TV shows the animated live score.</p>';
       if(virtualButton)tvLinks+='<p class="sub">'+virtualButton+'</p>';
     }else placeholder='<div class="card empty">No authorized TV stream is attached to this match.'+(virtualButton?'<br>'+virtualButton:'')+'</div>';
     tvLinks+=watchPanel(m);
@@ -2009,8 +2013,8 @@ function smatchV(){
   let frame='',placeholder='';
   if(st.tv){
     loadWatch(m.id);
-    if(WATCH.get(m.id)?.data?.play?.length)frame=`<div class="tvbox tvauto"><iframe title="Live TV" src="/live-tv.html?id=${encodeURIComponent(m.id)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>`;
-    else placeholder='<div class="card empty">No authorized TV stream is attached to this match.</div>';
+    frame=`<div class="tvbox tvauto"><iframe title="Live TV" src="/live-tv.html?id=${encodeURIComponent(m.id)}&sport=${encodeURIComponent(m.sport||'')}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>`;
+    if(!WATCH.get(m.id)?.data?.play?.length)h+='<p class="sub">No authorized TV stream is attached to this match. Live TV shows the animated live score.</p>';
     h+=watchPanel(m);
   }
   return matchTvDock(m,frame,placeholder)+'<div class="match-tv-details">'+h+'</div>';
