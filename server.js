@@ -1,10 +1,4 @@
-// Sena Bhai · Free Points Exchange — server.
-// LOCKED RULES (do not change):
-//  1. Points are free only. A new ID gets the same starting points as everyone; everyone gets the same daily points.
-//     There is no purchase, deposit, payment or top-up anywhere.
-//  2. Only the owner can award non-transferable free game points to a Player ID. No selling, transfers or cash.
-//     1 point = 1 point; it has no money value.
-// The admin can: create IDs + passwords, reset passwords, block/unblock, and set betting limits that apply to everyone.
+// Sena Bhai: noncash demo points only. The owner allocates from a fixed reserve.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,26 +15,47 @@ const DB_URL = process.env.DATABASE_URL || '';
 const ownerSetupHash = process.env.SENA_OWNER_SETUP_HASH || '';
 const ownerSetupExpiry = Date.parse(process.env.SENA_OWNER_SETUP_EXPIRES || '');
 let ownerResetInFlight = false;
+const POINT_POOL = 10_000_000_000_000;
 
 /* ---------- storage: JSON file, or Postgres (Neon) when DATABASE_URL is set ---------- */
-const freshState = () => ({ users: {}, bets: [], settings: { welcome: 1000, daily: 100, maxBet: 500, matchLimit: 2000, minBet: 10 }, matchLimits: {}, secret: '', lines: {} });
+const freshState = () => ({ pointReserve: POINT_POOL, users: {}, bets: [], settings: { welcome: 1000, daily: 100, maxBet: 500, matchLimit: 2000, minBet: 10 }, matchLimits: {}, secret: '', lines: {} });
 let db = freshState();
-let pg = null;
+let pg = null, storedSnapshot = null, storageFailed = false;
 async function load() {
   if (DB_URL) {
-    try { const { neon } = await import('@neondatabase/serverless'); pg = neon(DB_URL); await pg`create table if not exists sb_kv(k text primary key, v text)`; const r = await pg`select v from sb_kv where k='db'`; if (r[0]) db = { ...db, ...JSON.parse(r[0].v) }; console.log('storage: postgres'); }
-    catch (e) { console.log('postgres unavailable, using file:', e.message); pg = null; }
+    try { const { neon } = await import('@neondatabase/serverless'); pg = neon(DB_URL); await pg`create table if not exists sb_kv(k text primary key, v text)`; const r = await pg`select v from sb_kv where k='db'`; if (r[0]) { storedSnapshot=r[0].v; db = { ...db, ...JSON.parse(storedSnapshot) }; } console.log('storage: postgres'); }
+    catch (e) { console.error('Primary storage unavailable'); pg = null; storageFailed = true; }
   }
   if (!pg) { try { db = { ...db, ...JSON.parse(fs.readFileSync(DATA, 'utf8')) }; } catch { } console.log('storage: file ' + DATA); }
   if (!db.secret) { db.secret = crypto.randomBytes(32).toString('hex'); save(); }
 }
-let saveT = null;
+let saveT = null, saveQueue = Promise.resolve();
+function flush() {
+  clearTimeout(saveT);
+  saveQueue = saveQueue.then(async () => {
+    if (storageFailed) return false;
+    const snapshot=JSON.stringify(db);
+    try {
+      if (pg) {
+        const changed=storedSnapshot === null
+          ? await pg`insert into sb_kv(k,v) values('db',${snapshot}) on conflict do nothing returning k`
+          : await pg`update sb_kv set v=${snapshot} where k='db' and v=${storedSnapshot} returning k`;
+        if (changed.length !== 1) throw new Error('Conflicting storage version');
+        storedSnapshot=snapshot;
+      } else {
+        fs.mkdirSync(path.dirname(DATA),{recursive:true});
+        fs.writeFileSync(DATA+'.tmp',snapshot);fs.renameSync(DATA+'.tmp',DATA);
+      }
+      return true;
+    } catch {
+      storageFailed=true;console.error('Storage write failed; mutations disabled until reload');
+      return false;
+    }
+  });
+  return saveQueue;
+}
 function save() {
-  clearTimeout(saveT); saveT = setTimeout(async () => {
-    const s = JSON.stringify(db), generation = db.ownerGeneration || '';
-    if (pg) { try { await pg`insert into sb_kv(k,v) values('db',${s}) on conflict(k) do update set v=excluded.v where coalesce(sb_kv.v::jsonb->>'ownerGeneration','') = ${generation}`; return; } catch (e) { console.log('pg save failed', e.message); } }
-    try { fs.mkdirSync(path.dirname(DATA), { recursive: true }); fs.writeFileSync(DATA + '.tmp', s); fs.renameSync(DATA + '.tmp', DATA); } catch (e) { console.log('save failed', e.message); }
-  }, 300);
+  clearTimeout(saveT);if (!ownerResetInFlight && !storageFailed) saveT=setTimeout(flush,300);
 }
 
 /* ---------- accounts ---------- */
@@ -59,10 +74,10 @@ function session(req) {
 }
 const who = req => session(req)?.u ?? null;
 const today = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);   // India day
-function daily(u) { const d = today(); if (u.day !== d) { if (u.day) u.pts += db.settings.daily; u.day = d; save(); } }
+function daily(u) { const d = today(); if (u.day !== d) { u.day = d; save(); } }
 function newUser(id, pw, role, name) {
   const salt = crypto.randomBytes(12).toString('hex');
-  return db.users[id] = { id, name: name || id, role, salt, hash: hashPw(pw, salt), pts: db.settings.welcome, day: today(), won: 0, lost: 0, n: 0, blocked: false, created: Date.now() };
+  return db.users[id] = { id, name: name || id, role, salt, hash: hashPw(pw, salt), pts: 0, day: today(), won: 0, lost: 0, n: 0, blocked: false, created: Date.now() };
 }
 const pub = u => ({ id: u.id, name: u.name, role: u.role, pts: Math.round(u.pts), exposure: Math.round(exposure(u.id)), won: Math.round(u.won), lost: Math.round(u.lost), n: u.n, blocked: u.blocked, created: u.created, needsPasswordChange: !!u.needsPasswordChange });
 const exposure = id => db.bets.filter(b => b.uid === id && !b.st).reduce((a, b) => a + b.risk, 0);
@@ -81,7 +96,15 @@ const okId = s => /^[a-z0-9_.@-]{3,40}$/.test(s);
 
 /* ---------- matches ---------- */
 const suspended = m => m.ended || (m.susp && m.susp > Date.now());
-const limitFor = mid => db.matchLimits[mid] ?? db.settings.matchLimit;
+const limitFor = (mid, u) => Math.min(db.matchLimits[mid] ?? db.settings.matchLimit, u?.playerLimits?.matchLimit ?? Infinity);
+const settingsFor = u => ({...db.settings, welcome:0, daily:0,
+  maxBet: Math.min(db.settings.maxBet, u?.playerLimits?.maxBet ?? Infinity),
+  matchLimit: Math.min(db.settings.matchLimit, u?.playerLimits?.matchLimit ?? Infinity)
+});
+const ownPlayer = (me,u) => !!u && u.role === 'user' && (me.role === 'super' || u.by === me.id);
+const account = id => typeof id === 'string' && Object.hasOwn(db.users,id) ? db.users[id] : null;
+const budget = u => u.role === 'super' ? db.pointReserve : (u.pointBudget ?? 0);
+const wholePoints = n => Number.isSafeInteger(n) && n > 0 && n <= POINT_POOL;
 function view(m, full) {
   const o = { id: m.id, demo: !!m.demo, league: m.league, teams: m.teams, fmt: m.fmt, balls: m.balls, started: m.started, ended: m.ended, inn: m.inn, sc: m.sc, batFirst: m.batFirst, status: m.statusText, time: m.time, susp: suspended(m), rank: m.rank };
   const mk = buildMarkets({ ...m, plines: m.plines });
@@ -135,15 +158,16 @@ R['POST /api/owner-setup'] = async (req, b) => {
   if (!validPassword(b.password, 'super')) return [400, { error: passwordRule('super') }];
   ownerResetInFlight = true;
   try {
+    clearTimeout(saveT); await saveQueue;
     const next = freshState();
     next.secret = crypto.randomBytes(32).toString('hex');
     next.ownerGeneration = ownerSetupHash;
     const salt = crypto.randomBytes(12).toString('hex');
-    next.users.superadmin = { id:'superadmin', name:'Super Admin', role:'super', salt, hash:hashPw(b.password,salt), pts:next.settings.welcome, day:today(), won:0, lost:0, n:0, blocked:false, created:Date.now() };
+    next.users.superadmin = { id:'superadmin', name:'Super Admin', role:'super', salt, hash:hashPw(b.password,salt), pts:0, day:today(), won:0, lost:0, n:0, blocked:false, created:Date.now() };
     const replacement = JSON.stringify(next);
     const changed = await pg`update sb_kv set v=${replacement} where k='db' and coalesce(v::jsonb->>'ownerGeneration','') = ${previous} returning k`;
     if (changed.length !== 1) return [409, { error: 'Setup data changed. Refresh and try again.' }];
-    clearTimeout(saveT); db = next;
+    clearTimeout(saveT); db = next; storedSnapshot=replacement; storageFailed=false;
     return [200, { ok: true, id: 'superadmin' }];
   } finally { ownerResetInFlight = false; }
 };
@@ -156,7 +180,7 @@ R['POST /api/login'] = (req, b) => {
 R['GET /api/me'] = (req) => {
   const current = session(req); if (!current) return [401, { error: 'Please log in again' }];
   daily(current.u);
-  return [200, { me: pub(current.u), settings: db.settings, expiresAt: current.expiresAt, serverNow: Date.now() }];
+  return [200, { me: pub(current.u), settings: settingsFor(current.u), expiresAt: current.expiresAt, serverNow: Date.now() }];
 };
 R['POST /api/session/activity'] = (req) => {
   const current = session(req); if (!current) return [401, { error: 'Please log in again' }];
@@ -177,13 +201,13 @@ R['GET /api/match'] = async (req, b) => {
   if (m.live && (first || Date.now() - (m.detailAt || 0) > 12e3)) await refreshDetail(m);
   settleAll();
   const u = who(req), mine = u ? db.bets.filter(x => x.uid === u.id && x.mid === m.id) : [];
-  return [200, { match: view(m, true), mine, used: mine.filter(x => !x.st).reduce((a, x) => a + x.risk, 0) + mine.filter(x => x.st === 'lost').reduce((a, x) => a + x.risk, 0) }];
+  return [200, { match: {...view(m, true), limit:limitFor(m.id,u)}, mine, used: mine.filter(x => !x.st).reduce((a, x) => a + x.risk, 0) + mine.filter(x => x.st === 'lost').reduce((a, x) => a + x.risk, 0) }];
 };
 R['POST /api/bet'] = (req, b) => {
-  const u = who(req); if (!u) return [401, { error: 'Login' }]; daily(u);
+  const u = who(req); if (!u) return [401, { error: 'Login' }]; if (u.role !== 'user') return [403,{error:'Player account required'}]; daily(u);
   const m = matches.get(String(b.mid || '')); if (!m) return [404, { error: 'Match not found' }];
   if (suspended(m)) return [409, { error: 'Market suspended, try again' }];
-  const S = db.settings, stake = Math.floor(+b.stake);
+  const S = settingsFor(u), stake = Math.floor(+b.stake);
   if (!(stake >= S.minBet && stake <= S.maxBet)) return [400, { error: `Stake ${S.minBet} to ${S.maxBet} points` }];
   const mk = buildMarkets(m), kind = String(b.kind);
   let sel = null;
@@ -195,17 +219,23 @@ R['POST /api/bet'] = (req, b) => {
   if (sel.type === 'fancy' && b.line != null && +b.line !== sel.line) return [409, { error: 'Line changed, check the new line' }];
   const bet = { ...sel, stake, id: crypto.randomBytes(5).toString('hex'), uid: u.id, mid: m.id, match: `${m.teams[0].n} v ${m.teams[1].n}`, at: Date.now(), st: null, pl: 0 };
   bet.risk = Math.round(riskOf(bet));
-  const mine = db.bets.filter(x => x.uid === u.id && x.mid === m.id), used = mine.filter(x => !x.st || x.st === 'lost').reduce((a, x) => a + x.risk, 0), lim = limitFor(m.id);
+  const mine = db.bets.filter(x => x.uid === u.id && x.mid === m.id), used = mine.filter(x => !x.st || x.st === 'lost').reduce((a, x) => a + x.risk, 0), lim = limitFor(m.id,u);
   if (used + bet.risk > lim) return [400, { error: `Match limit ${lim} points. You can still use ${Math.max(0, lim - used)}.` }];
   if (bet.risk > u.pts) return [400, { error: 'Not enough points' }];
   u.pts -= bet.risk; u.n++; db.bets.push(bet); save();
   return [200, { bet, me: pub(u) }];
 };
 R['GET /api/mybets'] = (req) => { const u = who(req); if (!u) return [401, { error: 'Login' }]; return [200, { bets: db.bets.filter(b => b.uid === u.id).slice(-300).reverse(), me: pub(u) }]; };
-R['GET /api/leaderboard'] = () => [200, { top: Object.values(db.users).filter(u => !u.blocked).map(u => ({ name: u.name, id: u.id, pts: Math.round(u.pts + exposure(u.id)), net: Math.round(u.won - u.lost), n: u.n })).sort((a, b) => b.pts - a.pts).slice(0, 50) }];
+R['GET /api/leaderboard'] = () => [200, { top: [] }];
 /* admin */
 const admin = (fn) => (req, b) => { const u = who(req); if (!isAdmin(u)) return [403, { error: 'Admin only' }]; return fn(u, b, req); };
-R['GET /api/admin/users'] = admin(() => [200, { users: Object.values(db.users).map(pub).sort((a, b) => b.created - a.created), settings: db.settings, matchLimits: db.matchLimits }]);
+R['GET /api/admin/users'] = admin(me => [200, {
+  users: Object.values(db.users).filter(u => me.role === 'super' ? u.role !== 'super' : ownPlayer(me,u))
+    .map(u => ({...pub(u), ...(u.role === 'admin' ? {budget:budget(u)} : {}),
+      ...(u.role === 'user' ? {limits:settingsFor(u)} : {})
+    })).sort((a,b) => b.created-a.created),
+  budget:budget(me), settings:settingsFor(me), matchLimits:me.role === 'super' ? db.matchLimits : {}
+}]);
 function youtubeVideoId(input) {
   if (typeof input !== 'string' || input.length > 2048) return null;
   let u;
@@ -234,41 +264,79 @@ R['POST /api/admin/live-tv'] = admin((me, b) => {
   save();
   return [200, { tvVideoId: videoId }];
 });
-R['POST /api/admin/create'] = admin((me, b) => {
+R['POST /api/admin/create'] = admin(async (me, b) => {
   const id = String(b.id || '').trim().toLowerCase(); if (!okId(id)) return [400, { error: 'User ID: 3-40 characters, no spaces (letters, numbers, email is OK)' }];
   if (db.users[id]) return [409, { error: 'This ID already exists' }];
-  const role = b.role === 'admin' && me.role === 'super' ? 'admin' : 'user', pw = String(b.password || '') || randPw();
+  if (b.role === 'admin' && me.role !== 'super') return [403,{error:'Super Admin only'}];
+  if (DB_URL && !pg) return [503,{error:'Primary storage unavailable'}];
+  const role = b.role === 'admin' ? 'admin' : 'user', pw = String(b.password || '') || randPw();
   if (!validPassword(pw, role)) return [400, { error: passwordRule(role) }];
-  const u = newUser(id, pw, role, String(b.name || '').trim().slice(0, 30) || id); u.by = me.id; u.needsPasswordChange = true; save();
-  return [200, { user: pub(u), password: pw }];
+  const u = newUser(id, pw, role, String(b.name || '').trim().slice(0, 30) || id); u.by = me.id; u.needsPasswordChange = true;
+  return await flush() ? [200,{user:pub(u),password:pw}] : [503,{error:'Storage unavailable; account not confirmed'}];
 });
-R['POST /api/admin/grant-points'] = admin((me, b) => {
-  if (me.role !== 'super') return [403, { error: 'Super Admin only' }];
-  const id = String(b.id || '').trim().toLowerCase();
-  if (!okId(id) || !Object.hasOwn(db.users, id)) return [404, { error: 'No such Player ID' }];
-  const player = db.users[id], amount = b.amount;
-  if (player.role !== 'user' || player.blocked) return [400, { error: 'Choose an active Player ID' }];
-  if (!Number.isSafeInteger(amount) || amount < 1 || amount > 100000) return [400, { error: 'Enter 1–100,000 whole free points' }];
-  if (!Number.isSafeInteger(player.pts + amount)) return [400, { error: 'Balance is too high' }];
-  player.pts += amount;
+async function distribute(me, target, amount, isAllocation, requestId) {
+  if (DB_URL && !pg) return [503,{error:'Primary storage unavailable'}];
+  if (!wholePoints(amount)) return [400,{error:'Enter a positive whole number of demo points'}];
+  if (typeof requestId !== 'string' || !/^[a-zA-Z0-9-]{8,64}$/.test(requestId)) return [400,{error:'Missing or invalid allocation request ID'}];
+  const kind=isAllocation ? 'allocation' : 'grant';
   db.pointGrants ??= [];
-  db.pointGrants.push({ playerId: id, grantedBy: me.id, amount, at: Date.now() });
-  save();
-  return [200, { user: pub(player) }];
+  const prior=db.pointGrants.find(x=>x.grantedBy===me.id && x.requestId===requestId);
+  const result=()=>[200,{user:pub(target),budget:budget(me),...(isAllocation ? {allocatedBudget:budget(target)} : {})}];
+  if (prior) {
+    if(prior.playerId!==target.id || prior.amount!==amount || prior.kind!==kind) return [409,{error:'This request ID already has a different allocation'}];
+    return await flush() ? result() : [503,{error:'Storage unavailable. Refresh before retrying.'}];
+  }
+  if (amount > budget(me)) return [400,{error:'Not enough remaining demo points'}];
+  const credited = isAllocation ? budget(target) + amount : target.pts + amount;
+  if (!Number.isSafeInteger(Math.ceil(credited))) return [400,{error:'Balance is too high'}];
+  if (me.role === 'super') db.pointReserve -= amount;
+  else me.pointBudget -= amount;
+  if (isAllocation) target.pointBudget = credited; else target.pts = credited;
+  db.pointGrants.push({playerId:target.id,grantedBy:me.id,kind,amount,requestId,at:Date.now()});
+  return await flush() ? result() : [503,{error:'Storage unavailable. Refresh before retrying.'}];
+}
+R['POST /api/admin/allocate'] = admin((me,b) => {
+  if (me.role !== 'super') return [403,{error:'Super Admin only'}];
+  const u=account(b.id);
+  if (u?.role !== 'admin' || u.blocked) return [404,{error:'Choose an active Admin ID'}];
+  return distribute(me,u,b.amount,true,b.requestId);
 });
-R['POST /api/admin/reset'] = admin((me, b) => {
-  const u = db.users[b.id]; if (!u) return [404, { error: 'No such ID' }]; if (u.role === 'super' && me.role !== 'super') return [403, { error: 'Not allowed' }];
-  const pw = randPw(); replacePassword(u, pw, true); save(); return [200, { password: pw }];
+R['POST /api/admin/grant-points'] = admin((me,b) => {
+  const u=account(b.id);
+  if (!ownPlayer(me,u) || u.blocked) return [404,{error:'Choose an active Player ID you manage'}];
+  return distribute(me,u,b.amount,false,b.requestId);
 });
-R['POST /api/admin/block'] = admin((me, b) => {
-  const u = db.users[b.id]; if (!u) return [404, { error: 'No such ID' }]; if (u.role === 'super' || (u.role === 'admin' && me.role !== 'super')) return [403, { error: 'Not allowed' }];
-  u.blocked = !!b.blocked; save(); return [200, { user: pub(u) }];
+R['POST /api/admin/player-limits'] = admin(async (me,b) => {
+  if (DB_URL && !pg) return [503,{error:'Primary storage unavailable'}];
+  const u=account(b.id);
+  if (!ownPlayer(me,u)) return [404,{error:'No such Player ID'}];
+  const {maxBet,matchLimit}=b;
+  if (!Number.isSafeInteger(maxBet) || !Number.isSafeInteger(matchLimit) || maxBet < db.settings.minBet || maxBet > db.settings.maxBet || matchLimit < maxBet || matchLimit > db.settings.matchLimit)
+    return [400,{error:'Use valid player limits within the Super Admin defaults'}];
+  u.playerLimits={maxBet,matchLimit};
+  return await flush() ? [200,{limits:settingsFor(u)}] : [503,{error:'Storage unavailable; limits not confirmed'}];
 });
-R['POST /api/admin/settings'] = admin((me, b) => {   // limits only — the same for everyone
-  const S = db.settings, n = (v, lo, hi) => { v = Math.floor(+v); return v >= lo && v <= hi ? v : null; };
-  for (const [k, lo, hi] of [['maxBet', 10, 100000], ['matchLimit', 10, 1000000], ['minBet', 1, 1000], ['welcome', 0, 1000000], ['daily', 0, 100000]]) if (b[k] != null) { const v = n(b[k], lo, hi); if (v === null) return [400, { error: k + ' is out of range' }]; S[k] = v; }
+R['POST /api/admin/reset'] = admin((me,b) => {
+  const u=account(b.id);
+  if (!ownPlayer(me,u) && !(me.role === 'super' && u?.role === 'admin')) return [404,{error:'No such ID'}];
+  const pw=randPw(); replacePassword(u,pw,true); save(); return [200,{password:pw}];
+});
+R['POST /api/admin/block'] = admin((me,b) => {
+  const u=account(b.id);
+  if (!ownPlayer(me,u) && !(me.role === 'super' && u?.role === 'admin')) return [404,{error:'No such ID'}];
+  u.blocked=!!b.blocked; save(); return [200,{user:pub(u)}];
+});
+R['POST /api/admin/settings'] = admin((me, b) => {
+  if (me.role !== 'super') return [403,{error:'Super Admin only'}];
+  const S = {...db.settings}, n = (v, lo, hi) => { v = Math.floor(+v); return v >= lo && v <= hi ? v : null; };
+  for (const [k, lo, hi] of [['maxBet', 10, 100000], ['matchLimit', 10, 1000000], ['minBet', 1, 1000]]) if (b[k] != null) { const v = n(b[k], lo, hi); if (v === null) return [400, { error: k + ' is out of range' }]; S[k] = v; }
   if (S.minBet > S.maxBet) return [400, { error: 'Min bet is above max bet' }];
-  if (b.match) { const v = b.limit === '' || b.limit == null ? null : n(b.limit, 10, 1000000); if (v === null) delete db.matchLimits[b.match]; else db.matchLimits[b.match] = v; }
+  if (b.match != null && (typeof b.match !== 'string' || !matches.has(b.match))) return [400,{error:'Choose a match'}];
+  if (b.match) {
+    if (b.limit === '') delete db.matchLimits[b.match];
+    else {const v=n(b.limit,10,1000000);if(v===null)return [400,{error:'Invalid match limit'}];db.matchLimits[b.match]=v;}
+  }
+  db.settings=S;
   save(); return [200, { settings: S, matchLimits: db.matchLimits }];
 });
 R['GET /api/admin/bets'] = admin((me, b) => {
@@ -296,6 +364,7 @@ http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x'), key = req.method + ' ' + u.pathname, ip = req.headers['x-forwarded-for']?.split(',')[0] || req.socket.remoteAddress;
   const send = (code, obj) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj)); };
   if (ownerResetInFlight && u.pathname.startsWith('/api/') && key !== 'POST /api/owner-setup') return send(503, { error: 'Owner setup in progress; retry shortly' });
+  if (storageFailed && req.method === 'POST' && u.pathname.startsWith('/api/') && !['/api/owner-setup','/api/login','/api/session/activity'].includes(u.pathname)) return send(503,{error:'Primary storage unavailable; changes are disabled'});
   if (R[key]) {
     if (/login|setup/.test(key) && req.method === 'POST' && limited('l' + ip, 20, 6e5)) return send(429, { error: 'Too many tries, wait 10 minutes' });
     let body = Object.fromEntries(u.searchParams);

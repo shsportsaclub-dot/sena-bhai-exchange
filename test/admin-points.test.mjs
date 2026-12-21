@@ -1,0 +1,58 @@
+import { randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+test('noncash point budgets and account privacy are enforced by the server', async () => {
+  const d = await mkdtemp(join(tmpdir(), 'sb-test-'));
+  const port = 15000 + Math.floor(Math.random() * 20000);
+  const start = () => spawn(process.execPath,['server.js'],{env:{...process.env, PORT:String(port), DATABASE_URL:'', DATA_FILE:join(d,'state.json'),FEED_URL:'http://127.0.0.1:1'},stdio:'ignore'});
+  let app = start();
+  const stop = async () => { const old=app; if(old.exitCode === null && old.signalCode === null){ const exited=new Promise(r=>old.once('exit',r));old.kill();await exited; } };
+  const call=async (path, token, body, status=200)=>{
+    if (body && /allocate|grant-points/.test(path) && !body.requestId) body={...body,requestId:randomUUID()};
+    const res=await fetch('http://127.0.0.1:'+port+path,{method:body?'POST':'GET',headers:{...(token?{Authorization:'Bearer '+token}:{}),'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
+    const j=await res.json();assert.equal(res.status,status,JSON.stringify(j));return j;
+  };
+  const ready=async()=>{
+    for(let i=0;i<60;i++){try{await call('/health');break}catch(e){if(i===59)throw e;await delay(50)}}
+  };
+  try {
+    await ready();
+    const s=(await call('/api/setup',null,{id:'owner1',password:'OwnerPass123'})).token;
+    assert.equal((await call('/api/admin/users',s)).budget,10_000_000_000_000);
+    const create=(token,id,role)=>call('/api/admin/create',token,{id,role,password:'SecurePass123'});
+    const login=async id=>(await call('/api/login',null,{id,password:'SecurePass123'})).token;
+    await create(s,'admin1','admin');await create(s,'admin2','admin');const a=await login('admin1'), b=await login('admin2');
+    await call('/api/admin/create',a,{id:'extraadmin',role:'admin',password:'SecurePass123'},403);
+    await create(a,'player1','user');await create(b,'player2','user');const u=await login('player1');
+    assert.deepEqual((await call('/api/admin/users',a)).users.map(x=>x.id),['player1']);
+    await call('/api/admin/allocate',s,{id:'admin1',amount:2_000_000});
+    await call('/api/admin/allocate',a,{id:'admin2',amount:10},403);
+    await call('/api/admin/grant-points',a,{id:'player2',amount:1},404);
+    await call('/api/admin/reset',a,{id:'player2'},404);
+    await call('/api/admin/block',a,{id:'player2',blocked:true},404);
+    await call('/api/admin/grant-points',a,{id:'player1',amount:2_000_001},400);
+    const grant={id:'player1',amount:1_000_000,requestId:randomUUID()};
+    await Promise.all([call('/api/admin/grant-points',a,grant),call('/api/admin/grant-points',a,grant)]);
+    await call('/api/admin/grant-points',a,{...grant,amount:20},409);
+    assert.equal((await call('/api/admin/users',a)).budget,1_000_000);
+    assert.equal((await call('/api/me',u)).me.pts,1_000_000);
+    await call('/api/admin/player-limits',a,{id:'player1',maxBet:250,matchLimit:1000});
+    assert.equal((await call('/api/me',u)).settings.maxBet,250);
+    assert.equal((await call('/api/me',await login('player2'))).settings.maxBet,500);
+    await call('/api/admin/users',u,null,403);
+    assert.deepEqual((await call('/api/leaderboard',u)).top,[]);
+    await call('/api/admin/settings',a,{maxBet:1000},403);
+    await delay(450);await stop();app=start();await ready();
+    assert.equal((await call('/api/admin/users',s)).budget,9_999_998_000_000);
+    assert.equal((await call('/api/admin/users',a)).budget,1_000_000);
+    assert.equal((await call('/api/me',u)).me.pts,1_000_000);
+    assert.equal((await call('/api/me',u)).settings.matchLimit,1000);
+  } finally {
+    await stop();await rm(d,{recursive:true,force:true});
+  }
+});

@@ -2,6 +2,7 @@
 import { ov } from './rates.mjs';
 const $ = s => document.querySelector(s), fmt = n => Math.round(n || 0).toLocaleString('en-IN');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pendingGrants = new Map();
 const ls = { get(k) { try { return localStorage.getItem('sb_' + k) } catch { return null } }, set(k, v) { try { v == null ? localStorage.removeItem('sb_' + k) : localStorage.setItem('sb_' + k, v) } catch { } } };
 let TOKEN = ls.get('tok'), ME = null, SET = {}, LIST = [], SOURCE = '', CUR = null, MINE = [], USED = 0, slip = null, lastPx = {}, lastEv = 0;
 const st = { tab: 'home', filter: 'inplay', mid: null, tv: ls.get('tv') === '1' };
@@ -114,7 +115,7 @@ function showGuest() {
     list.innerHTML = matches.length ? matches.map(m => `<div class="mrow" style="text-align:left;padding:10px"><div><b>${esc(m.teams[0].n)} vs ${esc(m.teams[1].n)}</b><div class="sub">${m.demo || j.source === 'demo' ? 'DEMO · ' : ''}${esc(m.status || '')}</div></div></div>`).join('') : 'No matches to preview right now.';
   }).catch(() => { list.textContent = 'Match preview unavailable.'; });
 }
-function logout(notice = '') { sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; PW_LATER = false; NEWCRED = null; BETS = []; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; TOKEN = null; ME = null; ls.set('tok', null); $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
+function logout(notice = '') { sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; PW_LATER = false; pendingGrants.clear(); NEWCRED = null; BETS = []; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; TOKEN = null; ME = null; ls.set('tok', null); $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
 function start() { $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = false; loadList(); render(); }
 
 /* ---------- data ---------- */
@@ -136,7 +137,7 @@ function claimTv() { st.tv = !st.tv; ls.set('tv', st.tv ? '1' : '0'); render(); 
 function nav() {
   $('#sports').innerHTML = [['inplay', '🔴 In-Play'], ['upcoming', '📅 Upcoming'], ['all', '🏏 Cricket'], ['done', '✅ Results']].map(([k, n]) => `<button class="${st.filter === k && st.tab === 'home' ? 'on' : ''}" onclick="S.go('home','${k}')">${n}</button>`).join('');
   const I = { home: '<path d="M3 11l9-8 9 8v10h-6v-6H9v6H3z"/>', bets: '<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/>', board: '<path d="M4 21V10h4v11zm6 0V4h4v17zm6 0v-7h4v7z"/>', rules: '<path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/>', admin: '<path d="M12 12a4 4 0 100-8 4 4 0 000 8zm-8 9c0-4 4-6 8-6s8 2 8 6z"/>' };
-  const tabs = [['home', 'Home'], ['bets', 'My Bets'], ['board', 'Leaders'], ['rules', 'Rules']]; if (ME && /admin|super/.test(ME.role)) tabs.push(['admin', ME.role === 'super' ? 'Super Admin' : 'Admin']);
+  const tabs = [['home', 'Home'], ['bets', 'My Bets'], ['rules', 'Rules']]; if (ME && /admin|super/.test(ME.role)) tabs.push(['admin', ME.role === 'super' ? 'Super Admin' : 'Admin']);
   $('#tabs').innerHTML = tabs.map(([k, n]) => `<button class="${st.tab === k || (k === 'home' && st.tab === 'match') ? 'on' : ''}" onclick="S.go('${k}')"><svg viewBox="0 0 24 24" fill="currentColor">${I[k]}</svg>${n}</button>`).join('');
 }
 
@@ -144,7 +145,7 @@ function nav() {
 const line = m => { if (!m.started && !m.sc[0].b) return ''; const a = m.teams[m.batFirst], b = m.teams[1 - m.batFirst], s = m.sc; return `${a.s} ${s[0].r}/${s[0].w} (${ov(s[0].b)})` + (m.inn || s[1].b ? ` · ${b.s} ${s[1].r}/${s[1].w} (${ov(s[1].b)})` : ''); };
 function home() {
   const F = st.filter, list = LIST.filter(m => F === 'inplay' ? m.started && !m.ended : F === 'upcoming' ? !m.started && !m.ended : F === 'done' ? m.ended : true);
-  let h = `<div class="banner"><p>Free points only · <b>no money, no deposits, no withdrawals</b>. Daily <b>${fmt(SET.daily)}</b> points added when you log in.</p></div>`;
+  let h = `<div class="banner"><p>Free points only · <b>no money, no deposits, no withdrawals</b>.</p></div>`;
   if (SOURCE === 'demo') h += `<div class="note">Live match feed is not reachable right now. Showing DEMO matches. Real matches come back automatically.</div>`;
   if (!LIST.length) h += `<div class="card empty">Loading matches…</div>`; else if (!list.length) h += `<div class="card empty">No matches here right now.</div>`;
   const g = {}; for (const m of list) (g[m.league] = g[m.league] || []).push(m);
@@ -204,13 +205,13 @@ function boardV() { const net = ME.won - ME.lost;
   return `<h2>My points</h2><div class="card"><table><tr><td>${esc(ME.name)} (${esc(ME.id)})</td><td><b style="color:var(--gold)">${fmt(ME.pts)}</b></td></tr><tr><td>In open bets</td><td>${fmt(ME.exposure)}</td></tr><tr><td>Won / Lost</td><td><span class="pos">+${fmt(ME.won)}</span> / <span class="neg">-${fmt(ME.lost)}</span></td></tr><tr><td>Net</td><td class="${net >= 0 ? 'pos' : 'neg'}">${net >= 0 ? '+' : ''}${fmt(net)}</td></tr></table></div>
   <h2>Leaderboard</h2><div class="card">${BOARD.length ? `<table><tr><th>#</th><th>Player</th><th>Points</th><th>Net</th></tr>${BOARD.map((u, i) => `<tr${u.id === ME.id ? ' style="background:#2b1250"' : ''}><td>${i + 1}</td><td>${esc(u.name)}</td><td>${fmt(u.pts)}</td><td class="${u.net >= 0 ? 'pos' : 'neg'}">${u.net >= 0 ? '+' : ''}${fmt(u.net)}</td></tr>`).join('')}</table>` : '<div class="empty">Loading…</div>'}</div>
   <div class="form"><b>Change my password</b><div class="two" style="margin-top:8px"><input id="op" type="password" placeholder="Old password" autocomplete="current-password"><input id="np" type="password" placeholder="New password" autocomplete="new-password"></div><p class="sub">At least ${ME.role === 'user' ? 6 : 10} characters, including a capital letter and a number.</p><div class="err" id="perr"></div><button class="btn" onclick="S.adm.pw()">Save</button> <button class="btn ghost" onclick="S.logout()">Logout</button></div>`; }
-function rulesV() { return `${androidDownloads()}<div class="lock"><div>🔒</div><div><b>Free points only.</b> Every new ID starts with the same ${fmt(SET.welcome)} points and everyone gets ${fmt(SET.daily)} points each day they log in. The Super Admin can award extra free points. No one can buy, sell, withdraw or transfer points. Points have no cash value.</div></div>
+function rulesV() { return `${androidDownloads()}<div class="lock"><div>🔒</div><div><b>Free points only.</b> Your Admin adds demo points to your ID. No one can buy, sell, withdraw or transfer points. Points have no cash value.</div></div>
   <div class="card" style="padding:12px 14px"><div class="rules"><h2>How it works</h2><ul>
   <li><b>Back</b> = you think it will happen. Win: points × (odds − 1).</li><li><b>Lay</b> = you think it will not happen. Risk: points × (odds − 1). Win: your points.</li>
   <li><b>Bookmaker</b> rates are per 100 points: back 45 with 100 points wins 45.</li><li><b>Fancy / Session</b>: YES wins if runs reach the line, NO wins if they stay below. Even points (1:1).</li>
   <li>Rates move with the real live score. Markets stop for a few seconds after a wicket, four, six or new innings.</li>
   <li>Match bets settle at the official result; sessions settle when that over is done; a tie, no result or abandoned match returns match bets.</li>
-  <li>Limits are the same for everyone: ${fmt(SET.minBet)}–${fmt(SET.maxBet)} points per bet and ${fmt(SET.matchLimit)} points per match (the admin may set a different limit for a big match).</li></ul>
+  <li>Your limits: ${fmt(SET.minBet)}–${fmt(SET.maxBet)} points per bet and ${fmt(SET.matchLimit)} points per match.</li></ul>
   <p>A free prediction game for friends. Nothing here has cash value.</p></div></div>`; }
 /* ---------- admin ---------- */
 let HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }, historyRequest = 0;
@@ -235,7 +236,7 @@ function historyV() {
   if (ME?.role !== 'super') return '';
   const {uid, bets, next, busy, loaded, error} = HISTORY;
   return `<h2>Player Bet History</h2><div class="form"><div class="two">
-  <div><label for="history-id">Player ID</label><select id="history-id" onchange="S.adm.history(this.value)"><option value="">All player IDs</option>${ADM.users.map(u => `<option value="${esc(u.id)}"${u.id === uid ? ' selected' : ''}>${esc(u.id)} · ${esc(u.name)}</option>`).join('')}</select></div>
+  <div><label for="history-id">Player ID</label><select id="history-id" onchange="S.adm.history(this.value)"><option value="">All player IDs</option>${ADM.users.filter(u => u.role === 'user').map(u => `<option value="${esc(u.id)}"${u.id === uid ? ' selected' : ''}>${esc(u.id)} · ${esc(u.name)}</option>`).join('')}</select></div>
   <div><button class="btn ghost" onclick="S.adm.history(document.getElementById('history-id').value)" ${busy ? 'disabled' : ''}>${busy ? 'Loading…' : 'Refresh history'}</button></div></div>
   ${error ? `<div class="err" role="alert">${esc(error)}</div>` : ''}
   ${bets.length ? `<div style="overflow-x:auto"><table><thead><tr><th>Player / Selection</th><th>Placed odds / rate</th><th>Points staked</th><th>Status</th></tr></thead><tbody>${bets.map(b => {
@@ -257,19 +258,32 @@ function liveTvAdminV() {
   <button class="btn" onclick="S.adm.setTv(this)">Save Live TV</button> <button class="btn ghost" onclick="S.adm.setTv(this, true)">Remove link</button></div>`;
 }
 function adminV() {
-  if (!ADM) return '<div class="card empty">Loading…</div>'; const s = ADM.settings, live = LIST.filter(m => !m.ended).slice(0, 30);
-  return `<h2>${ME.role === 'super' ? 'Super Admin Panel' : 'Admin Panel'}</h2><h2>Create ID</h2><div class="form">${NEWCRED ? `<div class="cred">ID: ${esc(NEWCRED.id)}<br>Temporary password: ${esc(NEWCRED.pw)}<br><span class="sub">Share privately with this player. They will be prompted to change it.</span> <button class="mini-btn" onclick="S.adm.hideCredential()">Hide</button></div>` : ''}
-   <div class="two"><div><label>Name</label><input id="cn" placeholder="Friend's name"></div><div><label>User ID</label><input id="ci" placeholder="e.g. ravi01" autocapitalize="none"></div></div>
-   <div class="two"><div><label>Temporary password (optional)</label><input id="cp" type="password" autocomplete="new-password" placeholder="Leave blank to generate a unique code"><div class="sub">Player: 6+ characters. Admin: 10+. Both need a capital letter and a number.</div></div><div><label>Type</label><select id="cr"><option value="user">Player</option>${ME.role === 'super' ? '<option value="admin">Admin</option>' : ''}</select></div></div>
-   <div class="sub" style="margin:-2px 0 8px">New ID starts with ${fmt(s.welcome)} points, same as everyone.</div><div class="err" id="cerr"></div><button class="btn" onclick="S.adm.create()">Create ID</button></div>
-  ${liveTvAdminV()}${historyV()}<h2>Limits (same for everyone)</h2><div class="form"><div class="two"><div><label>Min per bet</label><input id="smin" value="${s.minBet}"></div><div><label>Max per bet</label><input id="smax" value="${s.maxBet}"></div></div>
-   <div class="two"><div><label>Per match limit</label><input id="sml" value="${s.matchLimit}"></div><div><label>Daily free points</label><input id="sd" value="${s.daily}"></div></div>
-   <div class="two"><div><label>Starting points for new IDs</label><input id="sw" value="${s.welcome}"></div><div></div></div><div class="err" id="serr"></div><button class="btn" onclick="S.adm.save()">Save limits</button>
-   <div style="margin-top:12px"><label>Special limit for one match</label><div class="two"><select id="mm">${live.map(m => `<option value="${m.id}">${esc(m.teams[0].s)} v ${esc(m.teams[1].s)} · ${esc(m.league).slice(0, 24)}${ADM.matchLimits[m.id] ? ' (' + ADM.matchLimits[m.id] + ')' : ''}</option>`).join('')}</select><input id="ml" placeholder="limit (empty = normal)"></div><button class="btn ghost" onclick="S.adm.mlim()">Set match limit</button></div></div>
-  <h2>Players (${ADM.users.length})</h2><div class="card"><table><tr><th>Player</th><th>Points</th><th></th></tr>${ADM.users.map(u => `<tr><td><b>${esc(u.name)}</b> <span class="sub">${esc(u.id)} · ${u.role}${u.blocked ? ' · BLOCKED' : ''}</span><div class="sub">bets ${u.n} · net ${fmt(u.won - u.lost)}</div></td><td>${fmt(u.pts)}<div class="sub">exp ${fmt(u.exposure)}</div></td><td style="white-space:nowrap">${u.role === 'super' ? '' : `<button class="mini-btn" onclick="S.adm.reset('${u.id}')">New password</button>${ME.role === 'super' && u.role === 'user' && !u.blocked ? ` <button class="mini-btn" onclick="S.adm.grant(this, '${u.id}')">Add Points</button>` : ''} <button class="mini-btn ${u.blocked ? '' : 'red'}" onclick="S.adm.block('${u.id}',${!u.blocked})">${u.blocked ? 'Unblock' : 'Block'}</button>`}</td></tr>`).join('')}</table></div>`;
+  if (!ADM) return '<div class="card empty">Loading…</div>';
+  const owner = ME.role === 'super', s = ADM.settings, live = LIST.filter(m => !m.ended).slice(0, 30);
+  const admins = ADM.users.filter(u => u.role === 'admin');
+  const users = ADM.users.filter(u => u.role === 'user');
+  const actions = u => `<button class="mini-btn" onclick="S.adm.reset('${u.id}')">New password</button> <button class="mini-btn ${u.blocked ? '' : 'red'}" onclick="S.adm.block('${u.id}',${!u.blocked})">${u.blocked ? 'Unblock' : 'Block'}</button>`;
+  const rows = (list, kind) => list.length ? list.map(u => `<div class="form" style="margin:8px 0"><b>${esc(u.name)}</b> <span class="sub">${esc(u.id)}${u.blocked ? ' · BLOCKED' : ''}</span><p>${kind === 'admin' ? 'Remaining allocation: ' + fmt(u.budget) : 'Points: ' + fmt(u.pts) + ' · Limits: ' + fmt(u.limits.maxBet) + ' per bet / ' + fmt(u.limits.matchLimit) + ' per match'}</p>
+    ${u.blocked ? '' : kind === 'admin' ? `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}',true)">Allocate Points</button> ` : `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}')">Add Points</button> <button class="mini-btn" onclick="S.adm.playerLimits('${u.id}',${u.limits.maxBet},${u.limits.matchLimit})">Set User Limits</button> `}${actions(u)}</div>`).join('') : '<p class="sub">No accounts yet.</p>';
+  return `<h2>${owner ? 'Super Admin Panel' : 'Admin Panel'}</h2>
+    <div class="card" style="padding:12px"><b>${owner ? 'Super Admin reserve' : 'My remaining allocation'}: ${fmt(ADM.budget)}</b><p class="sub">Demo points only. No cash value.</p></div>
+    <h2>Create Account</h2><div class="form">${NEWCRED ? `<div class="cred">ID: ${esc(NEWCRED.id)}<br>Temporary password: ${esc(NEWCRED.pw)}<br><span class="sub">Share privately with this account holder. They will be prompted to change it.</span> <button class="mini-btn" onclick="S.adm.hideCredential()">Hide</button></div>` : ''}
+    <div class="two"><div><label for="cn">Name</label><input id="cn" placeholder="Account name"></div><div><label for="ci">Login ID</label><input id="ci" placeholder="e.g. ravi01" autocapitalize="none"></div></div>
+    <label for="cp">Temporary password (optional)</label><input id="cp" type="password" autocomplete="new-password" placeholder="Leave blank for a unique password"><div class="sub">User: 6+ characters. Admin: 10+. Both need a capital letter and a number.</div>
+    <div class="err" id="cerr" role="status"></div><button class="btn" onclick="S.adm.create('user')">Create User</button> ${owner ? `<button class="btn ghost" onclick="S.adm.create('admin')">Create Admin</button>` : ''}</div>
+    ${owner ? `<h2>Admins (${admins.length})</h2>${rows(admins,'admin')}` : ''}
+    <h2>${owner ? 'Users' : 'My Users'} (${users.length})</h2>${rows(users,'user')}
+    ${owner ? `${liveTvAdminV()}${historyV()}<h2>Default Limits</h2><div class="form"><div class="two"><div><label>Min per bet</label><input id="smin" value="${s.minBet}"></div><div><label>Max per bet</label><input id="smax" value="${s.maxBet}"></div></div>
+    <label>Per match limit</label><input id="sml" value="${s.matchLimit}"><div class="err" id="serr"></div><button class="btn" onclick="S.adm.save()">Save default limits</button>
+    <div style="margin-top:12px"><label>Special limit for one match</label><div class="two"><select id="mm"><option value="">Select match</option>${live.map(m => `<option value="${esc(m.id)}">${esc(m.teams[0].s)} v ${esc(m.teams[1].s)} · ${esc(m.league).slice(0,24)}${ADM.matchLimits[m.id] ? ' (' + ADM.matchLimits[m.id] + ')' : ''}</option>`).join('')}</select><input id="ml" placeholder="limit (empty = normal)"></div><button class="btn ghost" onclick="S.adm.mlim()">Set match limit</button></div></div>` : ''}`;
 }
-S.adm.create = async () => { try { const j = await api('/api/admin/create', { name: $('#cn').value, id: $('#ci').value, password: $('#cp').value, role: $('#cr').value }); NEWCRED = { id: j.user.id, pw: j.password }; admin(); } catch (e) { $('#cerr').textContent = e.message; } };
-S.adm.save = async () => { try { await api('/api/admin/settings', { minBet: $('#smin').value, maxBet: $('#smax').value, matchLimit: $('#sml').value, daily: $('#sd').value, welcome: $('#sw').value }); toast('Limits saved'); loadMe(); admin(); } catch (e) { $('#serr').textContent = e.message; } };
+S.adm.create = async role => { try { const j = await api('/api/admin/create', { name: $('#cn').value, id: $('#ci').value, password: $('#cp').value, role }); NEWCRED = { id: j.user.id, pw: j.password }; await admin(); } catch (e) { $('#cerr').textContent = e.message; } };
+S.adm.playerLimits = async (id,currentBet,currentMatch) => {
+  const x=prompt('Maximum demo points per bet for '+id+':',String(currentBet)); if(x==null)return;
+  const y=prompt('Maximum demo points per match for '+id+':',String(currentMatch)); if(y==null)return;
+  try { await api('/api/admin/player-limits',{id,maxBet:Number(x),matchLimit:Number(y)});await admin();toast('User limits saved'); } catch(e){toast(e.message);}
+};
+S.adm.save = async () => { try { await api('/api/admin/settings', { minBet: $('#smin').value, maxBet: $('#smax').value, matchLimit: $('#sml').value }); toast('Limits saved'); loadMe(); admin(); } catch (e) { $('#serr').textContent = e.message; } };
 S.adm.mlim = async () => { try { await api('/api/admin/settings', { match: $('#mm').value, limit: $('#ml').value }); toast('Match limit saved'); admin(); } catch (e) { $('#serr').textContent = e.message; } };
 S.adm.history = loadHistory;
 S.adm.setTv = async (button, remove = false) => {
@@ -285,18 +299,18 @@ S.adm.setTv = async (button, remove = false) => {
   } catch (e) { msg.textContent = e.message; }
   finally { button.disabled = false; }
 };
-S.adm.grant = async (button, id) => {
-  const input = prompt('Add points to ' + id + ' (1–100,000):');
+S.adm.grant = async (button, id, allocate=false) => {
+  const input = prompt((allocate ? 'Allocate points to ' : 'Add points to ') + id + ' (available: ' + fmt(ADM.budget) + '):');
   if (input == null) return;
-  const amount = Number(input);
-  if (!/^\d{1,6}$/.test(input.trim()) || amount < 1 || amount > 100000) return toast('Enter 1–100,000 whole points');
-  button.disabled = true;
-  try {
-    await api('/api/admin/grant-points', { id, amount });
-    await admin();
-    toast(fmt(amount) + ' points added to ' + id);
-  } catch (e) { toast(e.message); }
-  finally { button.disabled = false; }
+  const amount=Number(input);
+  if (!/^\d+$/.test(input.trim()) || !Number.isSafeInteger(amount) || amount < 1 || amount > ADM.budget) return toast('Enter whole points within your available allocation');
+  const pendingKey=JSON.stringify([ME.id,allocate,id,amount]);
+  const requestId=pendingGrants.get(pendingKey) ?? crypto.randomUUID();
+  pendingGrants.set(pendingKey,requestId);
+  button.disabled=true;
+  try { await api(allocate ? '/api/admin/allocate' : '/api/admin/grant-points',{id,amount,requestId}); pendingGrants.delete(pendingKey);await admin();toast(fmt(amount)+' demo points added to '+id); }
+  catch(e) { toast(e.message); }
+  finally { button.disabled=false; }
 };
 S.adm.reset = async id => { if (!confirm('Make a new password for ' + id + '?')) return; try { const j = await api('/api/admin/reset', { id }); NEWCRED = { id, pw: j.password }; admin(); scrollTo(0, 0); } catch (e) { toast(e.message); } };
 S.adm.block = async (id, b) => { try { await api('/api/admin/block', { id, blocked: b }); admin(); } catch (e) { toast(e.message); } };
