@@ -142,7 +142,7 @@ function webAppInstall(){
   const availablePlatform=device==='iphone'||device==='mac'?'apple':device;
   const platformAvailability=platform=>availablePlatform!==platform?' disabled':'';
   return standaloneApp()?'':`<section class="web-app-install form" aria-label="Install web app">
-    <button type="button" class="btn ghost" onclick="S.installWebApp(this)"><img src="/sena-icon-192.png?art=seena-exchange" alt="" width="28" height="28"> Install Sena Bhai</button>
+    <button type="button" class="btn ghost" onclick="S.installWebApp(this)"><img src="/sena-icon-192.png?art=seena-launcher-v2" alt="" width="28" height="28"> Install Sena Bhai</button>
     <div class="web-platforms" aria-label="Install by device">
       <button type="button" class="mini-btn" onclick="S.installWebApp(this,'android')"${platformAvailability('android')} aria-label="Install on Android"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 16a8 8 0 0116 0v2H4zM7 9l-2-3m12 3 2-3M9 13h.01m5.99 0h.01" stroke-linecap="round"/></svg> Android</button>
       <button type="button" class="mini-btn" onclick="S.installWebApp(this,'apple')"${platformAvailability('apple')} aria-label="Install on Apple"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 2c.2 2-1.4 3.8-3.4 3.8C12.7 4 14 2.5 16 2ZM12.2 7.2c1.4 0 2.1-.8 3.7-.8 1.4 0 2.7.7 3.5 1.8-3.1 1.8-2.8 5.5.3 6.8-.6 2-2.3 5.4-4.1 5.4-1.1 0-2-.6-3.2-.6s-2.2.7-3.3.7C7 20.5 4.3 16 4.3 12.4c0-3.5 1.9-5.8 4.5-5.8 1.5 0 2.4.6 3.4.6Z"/></svg> Apple</button>
