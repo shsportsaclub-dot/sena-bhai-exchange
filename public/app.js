@@ -7,7 +7,14 @@ import {pointReceipt, matchPointScenarios} from './points-receipt.mjs';
 const $ = s => document.querySelector(s), fmt = n => Math.round(n || 0).toLocaleString('en-IN');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pendingGrants = new Map();
-function setMatchTheme(value){const day=value==='day';document.body?.setAttribute('data-match-theme',day?'day':'night');ls.set('match_theme',day?'day':'night');const button=$('#mc-theme');if(button)button.textContent=day?'🌙':'☀';}
+function setMatchTheme(value){
+  const day=value==='day', theme=day?'day':'night';
+  document.documentElement?.setAttribute('data-match-theme',theme);
+  document.body?.setAttribute('data-match-theme',theme);
+  ls.set('match_theme',theme);
+  const button=$('#mc-theme');
+  if(button){button.textContent=day?'🌙':'☀';button.setAttribute?.('aria-label',day?'Switch to Night mode':'Switch to Day mode');}
+}
 function toggleMatchTheme(){setMatchTheme(ls.get('match_theme')==='day'?'night':'day');}
 const ls = { get(k) { try { return localStorage.getItem('sb_' + k) } catch { return null } }, set(k, v) { try { v == null ? localStorage.removeItem('sb_' + k) : localStorage.setItem('sb_' + k, v) } catch { } } };
 let ledger = {entries:[],accounts:[]}, ledgerSeq = 0;
@@ -321,9 +328,9 @@ function oddsDate(value) {
 }
 function oddsV() {
   const d=ODDS.data, now=Date.now(), wait=d?.retryAt>now;
-  const text='<h2>Market Odds</h2><p class="sub">Betfair Exchange · Big Bash League · View only. Points are placed separately in Home.</p>';
+  const text='<h2>Market Odds</h2><p class="sub">Betfair Exchange · Covered cricket matches · View only. Points are placed separately in Home.</p>';
   const action=`<button type="button" class="btn ghost" onclick="S.loadOdds(true)" ${ODDS.busy || wait ? 'disabled' : ''}>${ODDS.busy?'Checking…':'Refresh market rates'}</button>`;
-  const status=ODDS.error?'Odds unavailable. Try again.':!d?'Checking market availability…':!d.configured?'Market feed is not enabled.':!d.matches?.length?'No eligible BBL fixtures.':wait?'Next refresh available at '+oddsDate(d.retryAt)+'.':'Prices expire after 60 seconds without a new market update.';
+  const status=ODDS.error?'Odds unavailable. Try again.':!d?'Checking market availability…':!d.configured?'Market feed is not enabled.':!d.matches?.length?'No supported cricket fixtures with an open market.':wait?'Next refresh available at '+oddsDate(d.retryAt)+'.':'Prices expire after 60 seconds without a new market update.';
   const matches=(d?.matches??[]).map(m=>{
     const quoted=Array.isArray(m.runners)&&m.expiresAt>now&&m.updatedAt<=now;
     return `<article class="card market-odds-card"><h3>${esc(m.teams.join(' vs '))}</h3><p class="sub">${esc(oddsDate(m.startTime))}</p>${quoted ?
