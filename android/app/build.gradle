@@ -1,0 +1,25 @@
+plugins {
+    id 'com.android.application' version '8.7.3'
+}
+android {
+    namespace 'com.shsportsclub.senabhai'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.shsportsclub.senabhai'
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName '1.0.0-test'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    sourceSets.main.res.srcDir(layout.buildDirectory.dir('generated/branding/res'))
+}
+def branding = tasks.register('prepareBranding', Copy) {
+    from(rootProject.file('../public/logo.png'))
+    into(layout.buildDirectory.dir('generated/branding/res/drawable-nodpi'))
+    rename { 'sena_logo.png' }
+}
+tasks.named('preBuild').configure { dependsOn branding }
