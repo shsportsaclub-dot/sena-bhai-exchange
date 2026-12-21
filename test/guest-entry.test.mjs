@@ -577,3 +577,12 @@ test('Super Admin sees grouped direct users and other admins with separate count
  assert.match(html,/Admin B \(b\) · 0 users/);
  assert.match(html,/Created by Super Admin · 1 users[\s\S]*Direct User[\s\S]*Points: 13/);
 });
+
+test('match-level Suspend and Resume labels respect Super Admin override',()=>{
+ const {context}=openApp('?demo=1',null,async()=>response({source:'live',matches:[]}));
+ const render=source=>vm.runInNewContext(source,context);
+ assert.match(render("GUEST=false; ME={role:'super'}; matchSuspensionControl({rateControl:{ownSuspended:false}})"),/All users[\s\S]*Suspend placement/);
+ assert.match(render("ME={role:'admin'}; matchSuspensionControl({rateControl:{ownSuspended:true,suspended:true}})"),/Your users only[\s\S]*Resume placement/);
+ assert.match(render("matchSuspensionControl({rateControl:{ownSuspended:true,suspended:true,globalSuspended:true}})"),/Suspended by Super Admin[\s\S]*disabled/);
+ assert.equal(render("ME={role:'user'}; matchSuspensionControl({rateControl:{ownSuspended:false}})"),'');
+});

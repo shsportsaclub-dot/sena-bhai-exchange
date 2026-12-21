@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {spawn} from 'node:child_process';
+import {scryptSync} from 'node:crypto';
+import {mkdtemp,writeFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+
+test('no live odds means no placement; both match controls enforce their scope at the API',async()=>{
+ const d=await mkdtemp(join(tmpdir(),'sena-gate-')), file=join(d,'state.json');
+ const fixture={id:'match-a',type:'t20',series:'Big Bash League',teams:[{name:'Team A'},{name:'Team B'}],started:true,ended:false,dateTimeGMT:new Date().toISOString().slice(0,19),status:'In progress'};
+ const upstream=createServer((req,res)=>{
+   res.setHeader('content-type','application/json');
+   res.end(JSON.stringify(req.url.startsWith('/api/live')?{matches:[fixture]}:{journal:{started:true,ended:false}}));
+ });
+ const listen=s=>new Promise(resolve=>s.listen(0,'127.0.0.1',()=>resolve(s.address().port)));
+ const up=await listen(upstream),tmp=createServer(),port=await listen(tmp);
+ await new Promise(r=>tmp.close(r));
+ const users={}, salt='isolated-test-salt',password='TestOnly123';
+ for(const [id,role,by] of [['root','super'],['admin-a','admin'],['admin-b','admin'],['user-a','user','admin-a'],['user-b','user','admin-b']]){
+  users[id]={id,name:id,role,by,salt,hash:scryptSync(password,salt,32).toString('hex'),pts:100,won:0,lost:0,n:0};
+ }
+ await writeFile(file,JSON.stringify({secret:'isolated-test-only',users,bets:[]}));
+ const app=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:String(port),DATABASE_URL:'',DATA_FILE:file,FEED_URL:'http://127.0.0.1:'+up,SENA_ODDS_TAB_ENABLED:'0',SENA_OWNER_SETUP_HASH:''},stdio:'ignore'});
+ const call=async (path,token,body)=>{
+  const res=await fetch('http://127.0.0.1:'+port+path,{method:body?'POST':'GET',headers:{...(token?{Authorization:'Bearer '+token}:{}),'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
+  return {status:res.status,json:await res.json()};
+ };
+ const login=async id=>(await call('/api/login',null,{id,password})).json.token;
+ const control=(t,suspend)=>call('/api/admin/match-suspension',t,{id:fixture.id,suspend});
+ const detail=t=>call('/api/match?id=match-a',t);
+ try{
+  for(let i=0;;i++){try{if((await call('/api/matches')).json.matches.some(x=>x.id===fixture.id))break;}catch(e){if(i>=100)throw e;}if(i>=100)throw Error('Fixture not loaded');await delay(30);}
+  const [root,a,b,p,q]=await Promise.all(['root','admin-a','admin-b','user-a','user-b'].map(login));assert.ok(root&&a&&b&&p&&q);
+  const initial=(await detail(p)).json.match;
+  assert.equal(initial.pointsMarketEnabled,false);assert.deepEqual(initial.markets,[]);
+  const rejected=await call('/api/bet',p,{mid:fixture.id,mk:'mo',runner:'Team A',kind:'back',rate:1.91,stake:10});
+  assert.equal(rejected.status,409);assert.match(rejected.json.error,/Verified market odds unavailable/);
+  assert.equal((await control(p,true)).status,403);
+  assert.equal((await control(a,true)).status,200);
+  assert.equal((await detail(p)).json.match.rateSuspended,true);
+  assert.equal((await detail(q)).json.match.rateSuspended,undefined);
+  assert.equal((await control(root,true)).status,200);
+  assert.equal((await control(b,false)).json.control.suspended,true);
+  assert.equal((await detail(q)).json.match.rateSuspended,true);
+  assert.equal((await control(root,false)).status,200);
+  assert.equal((await detail(q)).json.match.rateSuspended,undefined);
+  assert.equal((await detail(p)).json.match.rateSuspended,true);
+  const me=(await call('/api/me',p)).json.me;assert.equal(me.pts,100);
+  assert.equal((await call('/api/mybets',p)).json.bets.length,0);
+ }finally{
+  if(app.exitCode===null&&app.signalCode===null){const done=new Promise(r=>app.once('exit',r));app.kill();await done;}
+  await new Promise(r=>upstream.close(r));await rm(d,{recursive:true,force:true});
+ }
+});

@@ -4,12 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { buildMarkets, demoBalanceCheck, settleOutcome, ov } from './public/rates.mjs';
+import { demoBalanceCheck, settleOutcome, ov } from './public/rates.mjs';
 import { matches, refreshList, refreshDetail, demoStep } from './feed.mjs';
 import * as feed from './feed.mjs';
 import { accountLedger } from './ledger.mjs';
 import { createProgrammeSync } from './iptv-sync.mjs';
-import { makeExchangeOdds } from './exchange-odds.mjs';
+import {controlFor,setSuspension,freshMatchMarket,verifiedSelection} from './verified-points.mjs';
 import { marketClosed, resultKnown } from './market-close.mjs';
 import { createOddsTab } from './odds-tab.mjs';
 import { rememberResult, recentResults } from './result-archive.mjs';
@@ -21,11 +21,6 @@ const iptvSync = createProgrammeSync({
 });
 const iptvForMatch = iptvSync.match;
 iptvSync.start();
-const exchangeOdds = makeExchangeOdds({
-  url:process.env.SENA_ODDS_API_URL,key:process.env.SENA_ODDS_API_KEY,
-  exchangeKey:process.env.SENA_ODDS_EXCHANGE_KEY,pollMs:process.env.SENA_ODDS_POLL_MS
-});
-exchangeOdds.start();
 const marketOddsTab = createOddsTab({
   enabled:process.env.SENA_ODDS_TAB_ENABLED==='1',
   key:process.env.SENA_ODDS_API_KEY
@@ -124,16 +119,20 @@ const ownPlayer = (me,u) => !!u && u.role === 'user' && (me.role === 'super' || 
 const account = id => typeof id === 'string' && Object.hasOwn(db.users,id) ? db.users[id] : null;
 const budget = u => u.role === 'super' ? db.pointReserve : (u.pointBudget ?? 0);
 const wholePoints = n => Number.isSafeInteger(n) && n > 0 && n <= POINT_POOL;
-function view(m, full) {
+function view(m, full, quote=null, actor=null) {
   const closed=marketClosed(m);
   const o = { id: m.id, demo: !!m.demo, league: m.league, teams: m.teams, fmt: m.fmt, balls: m.balls, started: m.started, ended: m.ended, inn: m.inn, sc: m.sc, batFirst: m.batFirst, status: m.marketFinal || m.statusText, time: m.time, susp: closed || suspended(m), rank: m.rank, marketClosed: closed, resultKnown: resultKnown(m) };
-  const verified = !closed && exchangeOdds.enabled ? exchangeOdds.resolve(m, matches.values()) : null;
-  const mk = closed || feed.isTestFormat(m.fmt) ? [] : exchangeOdds.enabled ? (verified ? [verified.market] : []) : buildMarkets({ ...m, plines: m.plines });
+  const verified=feed.isTestFormat(m.fmt)?null:freshMatchMarket(m,quote);
+  const mk=verified?[verified]:[];
+  const control=controlFor(db,actor,m.id);
   if(m.resultSource)o.resultSource=m.resultSource;
   if(feed.isTestFormat(m.fmt))o.testInnings=m.testInnings??[];
-  o.oddsSource = exchangeOdds.enabled ? 'exchange' : 'demo';
-  o.oddsAvailable = !m.ended && mk.length > 0;
-  if (verified) o.oddsExpiresAt = verified.expiresAt;
+  o.oddsSource='exchange';
+  o.oddsAvailable=!!verified;
+  o.pointsMarketEnabled=!!(verified&&actor?.role==='user'&&!control.suspended);
+  if(control.suspended){o.susp=true;o.rateSuspended=true;}
+  if(actor?.role==='admin'||actor?.role==='super')o.rateControl=control;
+  if(verified){o.oddsExpiresAt=quote.expiresAt;o.marketOdds=quote;}
   o.mo = mk[0] ?? null;
   if (full) Object.assign(o, { markets: mk, batters: m.batters || [], bowler: m.bowler, strip: m.strip || [], target: m.target, venue: m.venue, ev: m.evAt && Date.now() - m.evAt < 9000 ? { t: m.ev, at: m.evAt } : null, live: !!m.live, tvVideoId: !m.demo && Object.hasOwn(db.tvStreams ?? {}, m.id) ? db.tvStreams[m.id].videoId : null });
   if (full) o.iptvAvailable = !!iptvForMatch(m);
@@ -229,11 +228,14 @@ R['GET /api/market-odds'] = async (req, q) => {
   if (!who(req)) return [401, {error:'Sign in to view market odds'}];
   return [200, await marketOddsTab.read(() => [...matches.values()], q.refresh==='1')];
 };
+async function cachedQuotes(actor){
+  if(!actor||!marketOddsTab.configured)return new Map();
+  const {matches:list}=await marketOddsTab.read(()=>[...matches.values()]);
+  return new Map(list.filter(q=>q.runners).map(q=>[q.id,q]));
+}
 R['GET /api/matches'] = async req => {
-  const current=[...matches.values()].map(m=>view(m));
-  const verified=who(req) && marketOddsTab.configured ? await marketOddsTab.read(()=>[...matches.values()]) : null;
-  const quoteById=new Map((verified?.matches??[]).filter(m=>m.runners).map(m=>[m.id,m]));
-  for(const m of current)if(!m.marketClosed && quoteById.has(m.id))m.marketOdds=quoteById.get(m.id);
+  const quotes=await cachedQuotes(who(req)), actor=who(req);
+  const current=[...matches.values()].map(m=>view(m,false,actor?quotes.get(m.id):null,actor));
   const history=recentResults(db.results);
   const archivedTimes=new Map(history.map(m=>[m.id,m.finishedAt]));
   const currentIds=new Set(current.map(m=>m.id));
@@ -258,30 +260,30 @@ R['GET /api/match'] = async (req, b) => {
   if (m.live && (first || Date.now() - (m.detailAt || 0) > 12e3)) await refreshDetail(m);
   archiveResult(matches.get(m.id)||m);
   settleAll();
-  const u = who(req), mine = u ? db.bets.filter(x => x.uid === u.id && x.mid === m.id) : [];
-  return [200, { match: view(matches.get(m.id) || m,true), mine }];
+  const cached=await cachedQuotes(who(req));
+  const u=who(req), mine=u?db.bets.filter(x=>x.uid===u.id&&x.mid===m.id):[];
+  return [200,{match:view(matches.get(m.id)||m,true,u?cached.get(m.id):null,u),mine}];
 };
-R['POST /api/bet'] = (req, b) => {
-  if (exchangeOdds.enabled) return [409, { error:'Exchange odds are read-only; demo points cannot be placed in this mode' }];
-  const u = who(req); if (!u) return [401, { error: 'Login' }]; if (u.role !== 'user') return [403,{error:'Player account required'}]; daily(u);
-  const m = matches.get(String(b.mid || '')); if (!m) return [404, { error: 'Match not found' }];
-  if (feed.isTestFormat(m.fmt))return [409,{error:'Test matches are score view only'}];
-  if (marketClosed(m)) return [409, { error: 'Odds closed' }];
-  if (suspended(m)) return [409, { error: 'Market suspended, try again' }];
-  const stake=typeof b.stake==='number' ? b.stake : typeof b.stake==='string' && /^\d+$/.test(b.stake.trim()) ? Number(b.stake) : NaN;
-  const mk = buildMarkets(m), kind = String(b.kind);
-  let sel = null;
-  for (const x of mk) {
-    if (x.type === 'fancy') { const r = x.run.find(r => r.key === b.mk); if (r && (kind === 'no' || kind === 'yes')) sel = { type: 'fancy', mk: r.key, mkName: r.n, kind, line: kind === 'no' ? r.no : r.yes, rate: 100, o: r.o, inn: r.inn, player: r.player, runner: `${r.n} ${kind.toUpperCase()} ${kind === 'no' ? r.no : r.yes}` }; }
-    else if (x.key === b.mk) { const r = x.run.find(r => r.n === b.runner); if (r && (kind === 'back' || kind === 'lay')) { const prices = kind === 'back' ? r.b : r.l; if (prices.includes(+b.rate)) sel = { type: x.type, mk: x.key, mkName: x.name, kind, rate: +b.rate, runner: r.n }; else return [409, { error: 'Rate changed, check the new rate' }]; } }
-  }
-  if (!sel) return [409, { error: 'This market is closed now' }];
-  if (sel.type === 'fancy' && b.line != null && +b.line !== sel.line) return [409, { error: 'Line changed, check the new line' }];
+R['POST /api/bet'] = async (req, b) => {
+  const first=who(req);if(!first)return [401,{error:'Login'}];
+  if(first.role!=='user')return [403,{error:'Player account required'}];
+  const id=typeof b.mid==='string'?b.mid:'';
+  const cached=await cachedQuotes(first);
+  const u=who(req);if(!u||u.id!==first.id)return [401,{error:'Login'}];
+  if(ownerResetInFlight||storageFailed)return [503,{error:'Storage unavailable'}];
+  const m=matches.get(id);if(!m)return [404,{error:'Match not found'}];
+  if(feed.isTestFormat(m.fmt))return [409,{error:'Test matches are score view only'}];
+  const result=verifiedSelection(db,u,m,cached.get(id),b);
+  if(!result.ok)return [409,{error:result.error}];
+  const stake=typeof b.stake==='number'?b.stake:typeof b.stake==='string'&&/^\d+$/.test(b.stake.trim())?Number(b.stake):NaN;
+  const sel=result.selection;
+  daily(u);
   const bet = { ...sel, sport:'Cricket', stake, id: crypto.randomBytes(5).toString('hex'), uid: u.id, mid: m.id, match: `${m.teams[0].n} v ${m.teams[1].n}`, at: Date.now(), st: null, pl: 0 };
   const check=demoBalanceCheck(bet,u.pts);
   if (check.error) return [400,{error:check.error}];
   bet.risk=check.risk;
-  u.pts -= bet.risk; u.n++; db.bets.push(bet); save();
+  u.pts -= bet.risk; u.n++; db.bets.push(bet);
+  if(!await flush())return [503,{error:'Storage unavailable; placement was not confirmed. Refresh before retrying.'}];
   return [200, { bet, me: pub(u) }];
 };
 R['GET /api/ledger'] = (req,b) => accountLedger(db,who(req),b);
@@ -289,6 +291,17 @@ R['GET /api/mybets'] = (req) => { const u = who(req); if (!u) return [401, { err
 R['GET /api/leaderboard'] = () => [200, { top: [] }];
 /* admin */
 const admin = (fn) => (req, b) => { const u = who(req); if (!isAdmin(u)) return [403, { error: 'Admin only' }]; return fn(u, b, req); };
+R['POST /api/admin/match-suspension'] = admin(async (me,b)=>{
+  const id=typeof b.id==='string'?b.id:'', match=matches.get(id);
+  if(!match||match.demo)return [404,{error:'Match not found'}];
+  if(typeof b.suspend!=='boolean')return [400,{error:'Choose Suspend or Resume'}];
+  if(marketClosed(match)&&!b.suspend)return [409,{error:'Finished markets cannot be reopened'}];
+  const prior=controlFor(db,me,id).ownSuspended;
+  const state=setSuspension(db,me,id,b.suspend);
+  if(await flush())return [200,{control:state}];
+  if(controlFor(db,me,id).ownSuspended===b.suspend)setSuspension(db,me,id,prior);
+  return [503,{error:'Storage unavailable; update not confirmed'}];
+});
 R['GET /api/admin/users'] = admin(me => {
   const all=Object.values(db.users), superUser=me.role==='super';
   const visible=all.filter(u=>superUser?u.role!=='super':ownPlayer(me,u));
