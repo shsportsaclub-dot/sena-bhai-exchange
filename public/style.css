@@ -549,3 +549,5 @@ html:has(.match-tv-dock .tvbox.is-theater){overflow:hidden}
 
 .web-platforms button:disabled{opacity:.42;cursor:not-allowed}
 .web-platforms button:not(:disabled){border-color:var(--gold)}
+
+.review-placement-totals{padding:10px 12px;margin:8px 0;scroll-margin-top:85px}.review-placement-totals h2{margin:0 0 6px}.review-placement-totals h3{margin:8px 0 4px}.review-placement-totals ul{list-style:none;padding:0}.review-placement-totals li{padding:4px 0;overflow-wrap:anywhere}.review-placement-totals:focus{outline:1px solid var(--gold);outline-offset:3px}
