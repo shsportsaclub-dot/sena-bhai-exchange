@@ -325,6 +325,9 @@ function px(mk, ri, kind, v, sub, lv) {
   return `<button class="px ${kind === 'back' || kind === 'yes' ? 'bk' : 'ly'} ${lv ? 'dim' : ''} ${c}" ${GUEST ? 'disabled' : ''} onclick="S.slipOpen('${mk.key}',${ri},'${kind}',${lv || 0})"><b>${v}</b><small>${sub || ''}</small></button>`;
 }
 const plOf = (mk, name) => MINE.filter(b => !b.st && b.mk === mk).reduce((a, b) => { const won = b.runner === name, back = b.kind === 'back', r = b.type === 'bm' ? b.rate / 100 : b.rate - 1; return a + (back ? (won ? b.stake * r : -b.stake) : (won ? -b.stake * r : b.stake)); }, 0);
+function approvedIptvFrame(m) {
+  return m?.iptvAvailable && !m.demo ? `<div class="tvbox"><iframe title="Match video" src="/match-video.html?id=${encodeURIComponent(m.id)}" allow="fullscreen; picture-in-picture" allowfullscreen></iframe></div>` : '';
+}
 function officialBroadcast(m) {
   if (m?.demo || m?.id !== 'ykm529f2c07cb') return '';
   const url = 'https://www.fancode.com/cricket/tour/icc-cricket-world-cup-qualifiers-playoff-2026-20056915/matches/nepal-vs-kuwait-4251201/live-match-info';
@@ -337,10 +340,11 @@ function match() {
   if(ME?.role==='user') h += `<div class="lim">Available demo balance: <b>${fmt(ME.pts)}</b> points</div>`;
   h += `<div class="tvbar"><span>📺 Live TV</span><button class="sw ${st.tv ? 'on' : ''}" type="button" aria-label="Live TV" role="switch" aria-checked="${st.tv}" onclick="S.claimTv()"><i></i></button></div>`;
   if (st.tv) {
-    const official = officialBroadcast(m);
+    const iptv = approvedIptvFrame(m);
+    const official = iptv || officialBroadcast(m);
     h += official;
     const vid = !m.demo && /^[\w-]{11}$/.test(m.tvVideoId || '') ? m.tvVideoId : null;
-    if (vid) h += `<div class="tvbox"><iframe title="Official match broadcast" src="https://www.youtube-nocookie.com/embed/${vid}" allow="encrypted-media; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div><p class="sub">Official video · <a href="https://www.youtube.com/watch?v=${vid}" target="_blank" rel="noopener noreferrer">Watch on YouTube</a></p>`;
+    if (vid && !iptv) h += `<div class="tvbox"><iframe title="Official match broadcast" src="https://www.youtube-nocookie.com/embed/${vid}" allow="encrypted-media; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div><p class="sub">Official video · <a href="https://www.youtube.com/watch?v=${vid}" target="_blank" rel="noopener noreferrer">Watch on YouTube</a></p>`;
     else if (!official && m.live && m.started && !m.ended && st.virtual) h += `<div class="tvbox"><iframe title="Scoring Heroes Virtual Live" src="https://scoring-heroes-api.onrender.com/virtual-live.html?id=${encodeURIComponent(m.id)}&lang=en" allow="autoplay; fullscreen" allowfullscreen></iframe></div><p class="sub">Virtual Live · simulation, not match footage.</p>`;
     else if (!official) h += `<div class="tvbox"><div class="empty">No authorized TV stream is attached to this match.${m.live && m.started && !m.ended ? '<br><button class="btn ghost" onclick="S.showVirtual()">Open Virtual Live</button>' : ''}</div></div>`;
   }
@@ -516,7 +520,16 @@ async function loadReviewScore() {
       else {
         const next = reviewLivePanel(review.match);
         if (live.dataset.markup !== next) {
-          live.innerHTML = next;
+          const currentVideo = live.querySelector('.tvbox iframe');
+          const template = document.createElement('template');
+          template.innerHTML = next;
+          const nextVideo = template.content.querySelector('.tvbox iframe');
+          if (currentVideo && nextVideo?.getAttribute('src') === currentVideo.getAttribute('src')) {
+            for (const id of ['review-summary','review-rates']) {
+              const replacement = template.content.querySelector('#' + id);
+              if (replacement) live.querySelector('#' + id)?.replaceWith(replacement);
+            }
+          } else live.innerHTML = next;
           live.dataset.markup = next;
         }
       }
@@ -564,7 +577,7 @@ function reviewLivePanel(m) {
   const board = detail.sc?.[detail.inn] && detail.teams?.[0] && detail.teams?.[1] ? sbar(detail) : '<div class="card empty">Score unavailable.</div>';
   return `<section id="review-summary" tabindex="-1" aria-label="Match score"><h2>Match score</h2>${board}
     <p class="sub">${esc(detail.status || '')}${current?.error ? ' · Updates unavailable' : ''}</p></section>
-    ${officialBroadcast(m)}
+    ${approvedIptvFrame(current?.error ? null : current?.detail) || officialBroadcast(m)}
     <div id="review-rates" tabindex="-1">${reviewOdds(current?.error ? null : current?.detail)}</div>`;
 }
 const reviewClock = new Intl.DateTimeFormat('en-IN', { timeZone:'Asia/Kolkata', day:'2-digit', month:'short', year:'numeric', hour:'numeric', minute:'2-digit', second:'2-digit', hour12:true });
@@ -759,8 +772,16 @@ function render() {
   const html = guestAccount ? '<div class="card empty">Sign in to view your account.<br><button type="button" class="btn ghost" onclick="S.exitGuest()">Sign in</button></div>' : reminder + { home, match, bets: betsV, ledger: ledgerV, board: boardV, rules: rulesV, admin: adminV, review: reviewV }[st.tab]();
   const fixtureScroll = $('.fixture-strip')?.scrollLeft;
   const fr = st.tab === 'match' && st.tv && $('#view .tvbox iframe');
-  if (fr) { const t = document.createElement('div'); t.innerHTML = html; const nb = t.querySelector('.tvbox'); if (nb && nb.querySelector('iframe')?.getAttribute('src') === fr.getAttribute('src')) nb.replaceWith(fr.parentNode); $('#view').replaceChildren(...t.childNodes); }
-  else $('#view').innerHTML = html;
+  if (fr) {
+    const view = $('#view'), t = document.createElement('div'); t.innerHTML = html;
+    const keep = fr.parentNode, next = t.querySelector('.tvbox');
+    if (keep.parentNode === view && next?.parentNode === t && next.querySelector('iframe')?.getAttribute('src') === fr.getAttribute('src')) {
+      for (const child of [...view.childNodes]) if (child !== keep) child.remove();
+      while (t.firstChild !== next) view.insertBefore(t.firstChild, keep);
+      next.remove();
+      view.append(...t.childNodes);
+    } else view.replaceChildren(...t.childNodes);
+  } else $('#view').innerHTML = html;
   if (fixtureScroll && $('.fixture-strip')) $('.fixture-strip').scrollLeft = fixtureScroll;
   $('#side').innerHTML = st.tab === 'match' ? side() : '';
 }

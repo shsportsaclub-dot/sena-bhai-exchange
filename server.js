@@ -8,6 +8,8 @@ import { buildMarkets, demoBalanceCheck, settleOutcome, ov } from './public/rate
 import { matches, refreshList, refreshDetail, demoStep } from './feed.mjs';
 import * as feed from './feed.mjs';
 import { accountLedger } from './ledger.mjs';
+import { createIptvMatcher } from './iptv.mjs';
+const iptvForMatch = createIptvMatcher(process.env.SENA_IPTV_PROGRAMMES_JSON);
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const PORT = +process.env.PORT || 8090;
@@ -106,6 +108,7 @@ function view(m, full) {
   const mk = buildMarkets({ ...m, plines: m.plines });
   o.mo = mk[0];
   if (full) Object.assign(o, { markets: mk, batters: m.batters || [], bowler: m.bowler, strip: m.strip || [], target: m.target, venue: m.venue, ev: m.evAt && Date.now() - m.evAt < 9000 ? { t: m.ev, at: m.evAt } : null, live: !!m.live, tvVideoId: !m.demo && Object.hasOwn(db.tvStreams ?? {}, m.id) ? db.tvStreams[m.id].videoId : null });
+  if (full) o.iptvAvailable = !!iptvForMatch(m);
   return o;
 }
 function settleAll() {
@@ -191,6 +194,10 @@ R['POST /api/password'] = (req, b) => {
   replacePassword(u, b.password, false); save(); return [200, { token: sign(u.id) }];
 };
 R['GET /api/matches'] = (req) => [200, { source: feed.source, matches: [...matches.values()].map(m => view(m)).sort((a, b) => (b.started && !b.ended) - (a.started && !a.ended) || a.rank - b.rank) }];
+R['GET /api/iptv-match'] = (_req, b) => {
+  const stream = iptvForMatch(matches.get(String(b.id || '')));
+  return stream ? [200, { stream }] : [404, { error:'No approved video for this match' }];
+};
 R['GET /api/match'] = async (req, b) => {
   const m = matches.get(String(b.id || '')); if (!m) return [404, { error: 'Match not found' }];
   const first = !watching.has(m.id); watching.set(m.id, Date.now());

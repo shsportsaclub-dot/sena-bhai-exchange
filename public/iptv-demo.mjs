@@ -14,10 +14,13 @@ function loadPlayer() {
   }).catch(error=>{library=null;throw error;});
   return library;
 }
-export async function attachDemo(video, status, getPlayer=loadPlayer) {
+export function attachDemo(video, status, getPlayer=loadPlayer) {
+  return attachStream(video,DEMO_STREAM,status,getPlayer,true);
+}
+export async function attachStream(video, stream, status, getPlayer=loadPlayer, demo=false) {
   let player, stopped=false;
-  const ready=()=>status('Demo video ready. Press play.');
-  const unavailable=()=>{close();status('Test stream unavailable. Try loading it again.');};
+  const ready=()=>status(demo ? 'Demo video ready. Press play.' : '');
+  const unavailable=()=>{close();status(demo ? 'Test stream unavailable. Try loading it again.' : 'This match video is unavailable.');};
   function close() {
     if (stopped) return;
     stopped=true;
@@ -28,18 +31,18 @@ export async function attachDemo(video, status, getPlayer=loadPlayer) {
     video.removeAttribute('src');
     video.load();
   }
-  status('Connecting to the demo stream…');
+  status(demo ? 'Connecting to the demo stream…' : 'Connecting to match video…');
   video.addEventListener('canplay',ready,{once:true});
   video.addEventListener('error',unavailable,{once:true});
   if (video.canPlayType('application/vnd.apple.mpegurl')) {
-    video.src=DEMO_STREAM;
+    video.src=stream;
   } else {
     try {
       const Hls=await getPlayer();
       if (!Hls.isSupported()) { close();status('HLS playback is not supported in this browser. Try Chrome or Safari.');return close; }
       player=new Hls({enableWorker:false,maxBufferLength:20});
       player.on(Hls.Events.ERROR,(_,details)=>{if(details.fatal) unavailable();});
-      player.loadSource(DEMO_STREAM);
+      player.loadSource(stream);
       player.attachMedia(video);
     } catch {unavailable();}
   }

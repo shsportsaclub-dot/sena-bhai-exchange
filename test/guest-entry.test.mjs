@@ -302,3 +302,14 @@ test('the verified FanCode link is limited to the exact real Nepal–Kuwait fixt
   assert.doesNotMatch(vm.runInNewContext("CUR.id='different-match'; match()",context),/Open on FanCode/);
   assert.doesNotMatch(vm.runInNewContext("CUR.id='ykm529f2c07cb'; CUR.demo=true; match()",context),/Open on FanCode/);
 });
+
+test('approved IPTV displays a same-origin video-only frame and does not expose a remote iframe', () => {
+  const {context}=openApp('?demo=1',null,()=>new Promise(()=>{}));
+  const content=vm.runInNewContext(`
+    CUR={id:'ykm529f2c07cb',iptvAvailable:true,league:'Qualifier',teams:[{n:'Nepal'},{n:'Kuwait'}],inn:0,sc:[{b:0}],batFirst:0,markets:[]};
+    match();
+  `,context);
+  assert.match(content,/src="\/match-video\.html\?id=ykm529f2c07cb"/);
+  assert.doesNotMatch(content,/Open on FanCode|src="https:/);
+  assert.doesNotMatch(vm.runInNewContext('CUR.demo=true; match()',context),/match-video\.html/);
+});
