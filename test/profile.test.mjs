@@ -11,7 +11,7 @@ test('top balance opens a native profile menu with separate net and sign out',()
  assert.match(css,/#wallet-net\.pos\{color:var\(--ok\)\}/); assert.match(css,/#wallet-net\.neg\{color:var\(--bad\)\}/);
 });
 test('wallet renders net from settled wins less losses, not from balance or exposure',()=>{
- const body = app.slice(app.indexOf('function wallet() {',app.indexOf('async function loadMe')),app.indexOf('function flash'));
+ const body = app.slice(app.indexOf('function wallet() {',app.indexOf('async function loadMe')),app.indexOf('const SCORE_BANNER_CODES'));
  const nodes=new Map();
  const env={ GUEST:false,window:{},ADM:null,management:()=>env.ME.role!=='user',
    pointSign:n=>(n<0?'−':n>0?'+':'')+Math.abs(n)+' pts',pointTone:n=>n>0?'pos':n<0?'neg':'neutral', $:k=>{if(!nodes.has(k)) nodes.set(k,{});return nodes.get(k);},fmt:n=>String(n),ME:{role:'super',name:'Owner',pts:900,exposure:50,won:120,lost:100}};
