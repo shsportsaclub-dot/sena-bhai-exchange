@@ -41,9 +41,8 @@ test('noncash point budgets and account privacy are enforced by the server', asy
     await call('/api/admin/grant-points',a,{...grant,amount:20},409);
     assert.equal((await call('/api/admin/users',a)).budget,1_000_000);
     assert.equal((await call('/api/me',u)).me.pts,1_000_000);
-    await call('/api/admin/player-limits',a,{id:'player1',maxBet:250,matchLimit:1000});
-    assert.equal((await call('/api/me',u)).settings.maxBet,250);
-    assert.equal((await call('/api/me',await login('player2'))).settings.maxBet,500);
+    await call('/api/admin/player-limits',a,{id:'player1',maxBet:250,matchLimit:1000},404);
+    assert.equal((await call('/api/me',u)).settings,undefined);
     await call('/api/admin/users',u,null,403);
     await call('/api/ledger',null,null,401);
     await call('/api/ledger?id=player2',u,null,404);
@@ -53,12 +52,12 @@ test('noncash point budgets and account privacy are enforced by the server', asy
     assert.ok(!(await call('/api/ledger',a)).accounts.some(x=>x.id==='admin2'));
     await call('/api/admin/grant-points',a,{id:'player2',amount:1},404);
     assert.deepEqual((await call('/api/leaderboard',u)).top,[]);
-    await call('/api/admin/settings',a,{maxBet:1000},403);
+    await call('/api/admin/settings',s,{maxBet:1000},404);
     await delay(450);await stop();app=start();await ready();
     assert.equal((await call('/api/admin/users',s)).budget,9_999_998_000_000);
     assert.equal((await call('/api/admin/users',a)).budget,1_000_000);
     assert.equal((await call('/api/me',u)).me.pts,1_000_000);
-    assert.equal((await call('/api/me',u)).settings.matchLimit,1000);
+    assert.equal((await call('/api/me',u)).settings,undefined);
   } finally {
     await stop();await rm(d,{recursive:true,force:true});
   }

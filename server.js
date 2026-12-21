@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { buildMarkets, riskOf, settleOutcome, ov } from './public/rates.mjs';
+import { buildMarkets, demoBalanceCheck, settleOutcome, ov } from './public/rates.mjs';
 import { matches, refreshList, refreshDetail, demoStep } from './feed.mjs';
 import * as feed from './feed.mjs';
 import { accountLedger } from './ledger.mjs';
@@ -97,11 +97,6 @@ const okId = s => /^[a-z0-9_.@-]{3,40}$/.test(s);
 
 /* ---------- matches ---------- */
 const suspended = m => m.ended || (m.susp && m.susp > Date.now());
-const limitFor = (mid, u) => Math.min(db.matchLimits[mid] ?? db.settings.matchLimit, u?.playerLimits?.matchLimit ?? Infinity);
-const settingsFor = u => ({...db.settings, welcome:0, daily:0,
-  maxBet: Math.min(db.settings.maxBet, u?.playerLimits?.maxBet ?? Infinity),
-  matchLimit: Math.min(db.settings.matchLimit, u?.playerLimits?.matchLimit ?? Infinity)
-});
 const ownPlayer = (me,u) => !!u && u.role === 'user' && (me.role === 'super' || u.by === me.id);
 const account = id => typeof id === 'string' && Object.hasOwn(db.users,id) ? db.users[id] : null;
 const budget = u => u.role === 'super' ? db.pointReserve : (u.pointBudget ?? 0);
@@ -110,7 +105,7 @@ function view(m, full) {
   const o = { id: m.id, demo: !!m.demo, league: m.league, teams: m.teams, fmt: m.fmt, balls: m.balls, started: m.started, ended: m.ended, inn: m.inn, sc: m.sc, batFirst: m.batFirst, status: m.statusText, time: m.time, susp: suspended(m), rank: m.rank };
   const mk = buildMarkets({ ...m, plines: m.plines });
   o.mo = mk[0];
-  if (full) Object.assign(o, { markets: mk, batters: m.batters || [], bowler: m.bowler, strip: m.strip || [], target: m.target, venue: m.venue, ev: m.evAt && Date.now() - m.evAt < 9000 ? { t: m.ev, at: m.evAt } : null, limit: limitFor(m.id), live: !!m.live, tvVideoId: !m.demo && Object.hasOwn(db.tvStreams ?? {}, m.id) ? db.tvStreams[m.id].videoId : null });
+  if (full) Object.assign(o, { markets: mk, batters: m.batters || [], bowler: m.bowler, strip: m.strip || [], target: m.target, venue: m.venue, ev: m.evAt && Date.now() - m.evAt < 9000 ? { t: m.ev, at: m.evAt } : null, live: !!m.live, tvVideoId: !m.demo && Object.hasOwn(db.tvStreams ?? {}, m.id) ? db.tvStreams[m.id].videoId : null });
   return o;
 }
 function settleAll() {
@@ -181,7 +176,7 @@ R['POST /api/login'] = (req, b) => {
 R['GET /api/me'] = (req) => {
   const current = session(req); if (!current) return [401, { error: 'Please log in again' }];
   daily(current.u);
-  return [200, { me: pub(current.u), settings: settingsFor(current.u), expiresAt: current.expiresAt, serverNow: Date.now() }];
+  return [200, { me: pub(current.u), expiresAt: current.expiresAt, serverNow: Date.now() }];
 };
 R['POST /api/session/activity'] = (req) => {
   const current = session(req); if (!current) return [401, { error: 'Please log in again' }];
@@ -202,14 +197,13 @@ R['GET /api/match'] = async (req, b) => {
   if (m.live && (first || Date.now() - (m.detailAt || 0) > 12e3)) await refreshDetail(m);
   settleAll();
   const u = who(req), mine = u ? db.bets.filter(x => x.uid === u.id && x.mid === m.id) : [];
-  return [200, { match: {...view(m, true), limit:limitFor(m.id,u)}, mine, used: mine.filter(x => !x.st).reduce((a, x) => a + x.risk, 0) + mine.filter(x => x.st === 'lost').reduce((a, x) => a + x.risk, 0) }];
+  return [200, { match: view(m,true), mine }];
 };
 R['POST /api/bet'] = (req, b) => {
   const u = who(req); if (!u) return [401, { error: 'Login' }]; if (u.role !== 'user') return [403,{error:'Player account required'}]; daily(u);
   const m = matches.get(String(b.mid || '')); if (!m) return [404, { error: 'Match not found' }];
   if (suspended(m)) return [409, { error: 'Market suspended, try again' }];
-  const S = settingsFor(u), stake = Math.floor(+b.stake);
-  if (!(stake >= S.minBet && stake <= S.maxBet)) return [400, { error: `Stake ${S.minBet} to ${S.maxBet} points` }];
+  const stake=typeof b.stake==='number' ? b.stake : typeof b.stake==='string' && /^\d+$/.test(b.stake.trim()) ? Number(b.stake) : NaN;
   const mk = buildMarkets(m), kind = String(b.kind);
   let sel = null;
   for (const x of mk) {
@@ -219,10 +213,9 @@ R['POST /api/bet'] = (req, b) => {
   if (!sel) return [409, { error: 'This market is closed now' }];
   if (sel.type === 'fancy' && b.line != null && +b.line !== sel.line) return [409, { error: 'Line changed, check the new line' }];
   const bet = { ...sel, sport:'Cricket', stake, id: crypto.randomBytes(5).toString('hex'), uid: u.id, mid: m.id, match: `${m.teams[0].n} v ${m.teams[1].n}`, at: Date.now(), st: null, pl: 0 };
-  bet.risk = Math.round(riskOf(bet));
-  const mine = db.bets.filter(x => x.uid === u.id && x.mid === m.id), used = mine.filter(x => !x.st || x.st === 'lost').reduce((a, x) => a + x.risk, 0), lim = limitFor(m.id,u);
-  if (used + bet.risk > lim) return [400, { error: `Match limit ${lim} points. You can still use ${Math.max(0, lim - used)}.` }];
-  if (bet.risk > u.pts) return [400, { error: 'Not enough points' }];
+  const check=demoBalanceCheck(bet,u.pts);
+  if (check.error) return [400,{error:check.error}];
+  bet.risk=check.risk;
   u.pts -= bet.risk; u.n++; db.bets.push(bet); save();
   return [200, { bet, me: pub(u) }];
 };
@@ -233,10 +226,8 @@ R['GET /api/leaderboard'] = () => [200, { top: [] }];
 const admin = (fn) => (req, b) => { const u = who(req); if (!isAdmin(u)) return [403, { error: 'Admin only' }]; return fn(u, b, req); };
 R['GET /api/admin/users'] = admin(me => [200, {
   users: Object.values(db.users).filter(u => me.role === 'super' ? u.role !== 'super' : ownPlayer(me,u))
-    .map(u => ({...pub(u), ...(u.role === 'admin' ? {budget:budget(u)} : {}),
-      ...(u.role === 'user' ? {limits:settingsFor(u)} : {})
-    })).sort((a,b) => b.created-a.created),
-  budget:budget(me), settings:settingsFor(me), matchLimits:me.role === 'super' ? db.matchLimits : {}
+    .map(u => ({...pub(u), ...(u.role === 'admin' ? {budget:budget(u)} : {})})).sort((a,b) => b.created-a.created),
+  budget:budget(me)
 }]);
 function youtubeVideoId(input) {
   if (typeof input !== 'string' || input.length > 2048) return null;
@@ -308,16 +299,6 @@ R['POST /api/admin/grant-points'] = admin((me,b) => {
   if (!ownPlayer(me,u) || u.blocked) return [404,{error:'Choose an active Player ID you manage'}];
   return distribute(me,u,b.amount,false,b.requestId);
 });
-R['POST /api/admin/player-limits'] = admin(async (me,b) => {
-  if (DB_URL && !pg) return [503,{error:'Primary storage unavailable'}];
-  const u=account(b.id);
-  if (!ownPlayer(me,u)) return [404,{error:'No such Player ID'}];
-  const {maxBet,matchLimit}=b;
-  if (!Number.isSafeInteger(maxBet) || !Number.isSafeInteger(matchLimit) || maxBet < db.settings.minBet || maxBet > db.settings.maxBet || matchLimit < maxBet || matchLimit > db.settings.matchLimit)
-    return [400,{error:'Use valid player limits within the Super Admin defaults'}];
-  u.playerLimits={maxBet,matchLimit};
-  return await flush() ? [200,{limits:settingsFor(u)}] : [503,{error:'Storage unavailable; limits not confirmed'}];
-});
 R['POST /api/admin/reset'] = admin((me,b) => {
   const u=account(b.id);
   if (!ownPlayer(me,u) && !(me.role === 'super' && u?.role === 'admin')) return [404,{error:'No such ID'}];
@@ -327,19 +308,6 @@ R['POST /api/admin/block'] = admin((me,b) => {
   const u=account(b.id);
   if (!ownPlayer(me,u) && !(me.role === 'super' && u?.role === 'admin')) return [404,{error:'No such ID'}];
   u.blocked=!!b.blocked; save(); return [200,{user:pub(u)}];
-});
-R['POST /api/admin/settings'] = admin((me, b) => {
-  if (me.role !== 'super') return [403,{error:'Super Admin only'}];
-  const S = {...db.settings}, n = (v, lo, hi) => { v = Math.floor(+v); return v >= lo && v <= hi ? v : null; };
-  for (const [k, lo, hi] of [['maxBet', 10, 100000], ['matchLimit', 10, 1000000], ['minBet', 1, 1000]]) if (b[k] != null) { const v = n(b[k], lo, hi); if (v === null) return [400, { error: k + ' is out of range' }]; S[k] = v; }
-  if (S.minBet > S.maxBet) return [400, { error: 'Min bet is above max bet' }];
-  if (b.match != null && (typeof b.match !== 'string' || !matches.has(b.match))) return [400,{error:'Choose a match'}];
-  if (b.match) {
-    if (b.limit === '') delete db.matchLimits[b.match];
-    else {const v=n(b.limit,10,1000000);if(v===null)return [400,{error:'Invalid match limit'}];db.matchLimits[b.match]=v;}
-  }
-  db.settings=S;
-  save(); return [200, { settings: S, matchLimits: db.matchLimits }];
 });
 R['GET /api/admin/bets'] = admin((me, b) => {
   if (me.role !== 'super') return [403, { error: 'Super Admin only' }];

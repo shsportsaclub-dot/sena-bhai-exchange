@@ -47,6 +47,16 @@ export function buildMarkets(st) {
   return m;
 }
 export function riskOf(b) { return b.kind === 'lay' ? (b.type === 'bm' ? b.stake * b.rate / 100 : b.stake * (b.rate - 1)) : b.stake; }
+export function demoBalanceCheck(b, balance) {
+  if (!Number.isSafeInteger(b.stake) || b.stake < 1) return {error:'Enter a positive whole number of demo points'};
+  const risk=Math.round(riskOf(b));
+  const win=Math.round(b.type==='fancy' ? b.stake : b.kind==='lay' ? b.stake : riskOf({...b,kind:'lay'}));
+  if (!Number.isSafeInteger(risk) || risk<1 || !Number.isSafeInteger(win) || win<0)
+    return {error:'Enter a whole-point amount for this selection'};
+  if (risk > balance) return {error:'Not enough demo points'};
+  if (!Number.isSafeInteger(Math.ceil(balance+win))) return {error:'This point amount is too large to record safely'};
+  return {risk,win};
+}
 export function profitIf(b, winName) {
   const won = b.runner === winName, back = b.kind === 'back';
   if (b.type === 'odds') return back ? (won ? b.stake * (b.rate - 1) : -b.stake) : (won ? -b.stake * (b.rate - 1) : b.stake);

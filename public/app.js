@@ -1,5 +1,5 @@
 // Sena Bhai · Free Points Exchange (browser). Points only — no money, no buying, no transfers.
-import { ov } from './rates.mjs';
+import { ov, demoBalanceCheck } from './rates.mjs';
 import { createGuestSlots, GUEST_SYMBOLS, SPIN_POINTS, MATCH_POINTS } from './guest-slots.mjs';
 const $ = s => document.querySelector(s), fmt = n => Math.round(n || 0).toLocaleString('en-IN');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -220,7 +220,7 @@ const plOf = (mk, name) => MINE.filter(b => !b.st && b.mk === mk).reduce((a, b) 
 function match() {
   const m = CUR; if (!m) return `<button class="back" onclick="S.go('home')">‹ Back</button><div class="card empty">Loading match…</div>`;
   let h = `<button class="back" onclick="S.go('home')">‹ ${esc(m.league)}</button><div class="mtitle">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</div>` + sbar(m) + `<div class="status">${esc(m.status)}</div>`;
-  h += `<div class="lim">Match limit <b>${fmt(m.limit)}</b> points · used <b>${fmt(USED)}</b> · left <b>${fmt(Math.max(0, m.limit - USED))}</b> · per bet ${fmt(SET.minBet)}–${fmt(SET.maxBet)}</div>`;
+  if(ME.role==='user') h += `<div class="lim">Available demo balance: <b>${fmt(ME.pts)}</b> points</div>`;
   h += `<div class="tvbar"><span>📺 Live TV</span><button class="sw ${st.tv ? 'on' : ''}" onclick="S.claimTv()"><i></i></button></div>`;
   if (st.tv) {
     const vid = /^[\w-]{11}$/.test(m.tvVideoId || '') ? m.tvVideoId : null;
@@ -258,7 +258,7 @@ function rulesV() { return `${androidDownloads()}<div class="lock"><div>🔒</di
   <li><b>Bookmaker</b> rates are per 100 points: back 45 with 100 points wins 45.</li><li><b>Fancy / Session</b>: YES wins if runs reach the line, NO wins if they stay below. Even points (1:1).</li>
   <li>Rates move with the real live score. Markets stop for a few seconds after a wicket, four, six or new innings.</li>
   <li>Match bets settle at the official result; sessions settle when that over is done; a tie, no result or abandoned match returns match bets.</li>
-  <li>Your limits: ${fmt(SET.minBet)}–${fmt(SET.maxBet)} points per bet and ${fmt(SET.matchLimit)} points per match.</li></ul>
+  <li>Only your available demo-point balance controls what you can use.</li></ul>
   <p>A free prediction game for friends. Nothing here has cash value.</p></div></div>`; }
 /* ---------- account ledger ---------- */
 const ledgerTime = at => new Date(at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'numeric',minute:'2-digit'})+' IST';
@@ -284,7 +284,7 @@ function ledgerV() {
     <form class="form" onsubmit="S.ledger.apply(event)">
       <div class="ledger-dates"><div><label for="ledger-from">From</label><input type="date" id="ledger-from" value="${esc(ledger.from||'')}" required></div>
       <div><label for="ledger-to">To</label><input type="date" id="ledger-to" value="${esc(ledger.to||'')}" required></div></div>
-      ${adminMode?`<label for="ledger-account">Account</label><select id="ledger-account"><option value="">All accessible accounts</option>${options}</select>`:''}
+      ${adminMode?`<label for="ledger-search">Find an account</label><input id="ledger-search" type="search" placeholder="Name or login ID" oninput="S.ledger.filter(this.value)"><label for="ledger-account">Account</label><select id="ledger-account"><option value="">All accessible accounts</option>${options}</select>`:''}
       <button class="btn" type="submit"${ledger.busy?' disabled':''}>Show records</button>
       <button class="btn ghost" type="button" onclick="S.ledger.lastWeek()"${ledger.busy?' disabled':''}>Last 7 days</button>
       <p class="err" role="status">${esc(ledger.error||'')}</p>
@@ -307,6 +307,7 @@ async function loadLedger(query=null,more=false) {
   if(st.tab==='ledger')render();
 }
 S.ledger={
+  filter(value){const q=value.trim().toLocaleLowerCase();for(const option of $('#ledger-account').options)option.hidden=!!option.value && !option.text.toLocaleLowerCase().includes(q);},
   apply(event){event.preventDefault();void loadLedger({from:$('#ledger-from').value,to:$('#ledger-to').value,id:$('#ledger-account')?.value||''});},
   lastWeek(){void loadLedger({from:'',to:'',id:$('#ledger-account')?.value||''});},
   more(){void loadLedger(null,true);}
@@ -358,32 +359,30 @@ function liveTvAdminV() {
 }
 function adminV() {
   if (!ADM) return '<div class="card empty">Loading…</div>';
-  const owner = ME.role === 'super', s = ADM.settings, live = LIST.filter(m => !m.ended).slice(0, 30);
+  const owner = ME.role === 'super';
   const admins = ADM.users.filter(u => u.role === 'admin');
   const users = ADM.users.filter(u => u.role === 'user');
   const actions = u => `<button class="mini-btn" onclick="S.adm.reset('${u.id}')">New password</button> <button class="mini-btn ${u.blocked ? '' : 'red'}" onclick="S.adm.block('${u.id}',${!u.blocked})">${u.blocked ? 'Unblock' : 'Block'}</button>`;
-  const rows = (list, kind) => list.length ? list.map(u => `<div class="form" style="margin:8px 0"><b>${esc(u.name)}</b> <span class="sub">${esc(u.id)}${u.blocked ? ' · BLOCKED' : ''}</span><p>${kind === 'admin' ? 'Remaining allocation: ' + fmt(u.budget) : 'Points: ' + fmt(u.pts) + ' · Limits: ' + fmt(u.limits.maxBet) + ' per bet / ' + fmt(u.limits.matchLimit) + ' per match'}</p>
-    ${u.blocked ? '' : kind === 'admin' ? `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}',true)">Allocate Points</button> ` : `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}')">Add Points</button> <button class="mini-btn" onclick="S.adm.playerLimits('${u.id}',${u.limits.maxBet},${u.limits.matchLimit})">Set User Limits</button> `}${actions(u)}</div>`).join('') : '<p class="sub">No accounts yet.</p>';
+  const rows = (list, kind) => list.length ? list.map(u => `<div class="form" data-account-search="${esc(u.name+' '+u.id)}" style="margin:8px 0"><b>${esc(u.name)}</b> <span class="sub">${esc(u.id)}${u.blocked ? ' · BLOCKED' : ''}</span><p>${kind === 'admin' ? 'Remaining allocation: ' + fmt(u.budget) : 'Points: ' + fmt(u.pts)}</p>
+    ${u.blocked ? '' : kind === 'admin' ? `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}',true)">Allocate Points</button> ` : `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}')">Add Points</button> `}${actions(u)}</div>`).join('') : '<p class="sub">No accounts yet.</p>';
   return `<h2>${owner ? 'Super Admin Panel' : 'Admin Panel'}</h2>
     <div class="card" style="padding:12px"><b>${owner ? 'Super Admin reserve' : 'My remaining allocation'}: ${fmt(ADM.budget)}</b><p class="sub">Demo points only. No cash value.</p></div>
     <h2>Create Account</h2><div class="form">${NEWCRED ? `<div class="cred">ID: ${esc(NEWCRED.id)}<br>Temporary password: ${esc(NEWCRED.pw)}<br><span class="sub">Share privately with this account holder. They will be prompted to change it.</span> <button class="mini-btn" onclick="S.adm.hideCredential()">Hide</button></div>` : ''}
     <div class="two"><div><label for="cn">Name</label><input id="cn" placeholder="Account name"></div><div><label for="ci">Login ID</label><input id="ci" placeholder="e.g. ravi01" autocapitalize="none"></div></div>
     <label for="cp">Temporary password (optional)</label><input id="cp" type="password" autocomplete="new-password" placeholder="Leave blank for a unique password"><div class="sub">User: 6+ characters. Admin: 10+. Both need a capital letter and a number.</div>
     <div class="err" id="cerr" role="status"></div><button class="btn" onclick="S.adm.create('user')">Create User</button> ${owner ? `<button class="btn ghost" onclick="S.adm.create('admin')">Create Admin</button>` : ''}</div>
+    <label for="account-search">Find an account</label><input type="search" id="account-search" placeholder="Name or login ID" oninput="S.adm.filter(this.value)">
+    <p id="account-no-match" class="sub" hidden>No matching accounts.</p>
     ${owner ? `<h2>Admins (${admins.length})</h2>${rows(admins,'admin')}` : ''}
     <h2>${owner ? 'Users' : 'My Users'} (${users.length})</h2>${rows(users,'user')}
-    ${owner ? `${liveTvAdminV()}${historyV()}<h2>Default Limits</h2><div class="form"><div class="two"><div><label>Min per bet</label><input id="smin" value="${s.minBet}"></div><div><label>Max per bet</label><input id="smax" value="${s.maxBet}"></div></div>
-    <label>Per match limit</label><input id="sml" value="${s.matchLimit}"><div class="err" id="serr"></div><button class="btn" onclick="S.adm.save()">Save default limits</button>
-    <div style="margin-top:12px"><label>Special limit for one match</label><div class="two"><select id="mm"><option value="">Select match</option>${live.map(m => `<option value="${esc(m.id)}">${esc(m.teams[0].s)} v ${esc(m.teams[1].s)} · ${esc(m.league).slice(0,24)}${ADM.matchLimits[m.id] ? ' (' + ADM.matchLimits[m.id] + ')' : ''}</option>`).join('')}</select><input id="ml" placeholder="limit (empty = normal)"></div><button class="btn ghost" onclick="S.adm.mlim()">Set match limit</button></div></div>` : ''}`;
+    ${owner ? liveTvAdminV()+historyV() : ''}`;
 }
-S.adm.create = async role => { try { const j = await api('/api/admin/create', { name: $('#cn').value, id: $('#ci').value, password: $('#cp').value, role }); NEWCRED = { id: j.user.id, pw: j.password }; await admin(); } catch (e) { $('#cerr').textContent = e.message; } };
-S.adm.playerLimits = async (id,currentBet,currentMatch) => {
-  const x=prompt('Maximum demo points per bet for '+id+':',String(currentBet)); if(x==null)return;
-  const y=prompt('Maximum demo points per match for '+id+':',String(currentMatch)); if(y==null)return;
-  try { await api('/api/admin/player-limits',{id,maxBet:Number(x),matchLimit:Number(y)});await admin();toast('User limits saved'); } catch(e){toast(e.message);}
+S.adm.filter = value => {
+  const needle=value.trim().toLocaleLowerCase(),rows=[...document.querySelectorAll('[data-account-search]')];
+  for(const row of rows)row.hidden=!row.dataset.accountSearch.toLocaleLowerCase().includes(needle);
+  $('#account-no-match').hidden=!needle||rows.some(x=>!x.hidden);
 };
-S.adm.save = async () => { try { await api('/api/admin/settings', { minBet: $('#smin').value, maxBet: $('#smax').value, matchLimit: $('#sml').value }); toast('Limits saved'); loadMe(); admin(); } catch (e) { $('#serr').textContent = e.message; } };
-S.adm.mlim = async () => { try { await api('/api/admin/settings', { match: $('#mm').value, limit: $('#ml').value }); toast('Match limit saved'); admin(); } catch (e) { $('#serr').textContent = e.message; } };
+S.adm.create = async role => { try { const j = await api('/api/admin/create', { name: $('#cn').value, id: $('#ci').value, password: $('#cp').value, role }); NEWCRED = { id: j.user.id, pw: j.password }; await admin(); } catch (e) { $('#cerr').textContent = e.message; } };
 S.adm.history = loadHistory;
 S.adm.setTv = async (button, remove = false) => {
   const msg = $('#tv-message'), mid = $('#tv-match').value, url = $('#tv-url').value.trim();
@@ -424,16 +423,18 @@ function slipOpen(mkKey, ri, kind, lv) {
   slip = mk.type === 'fancy' ? { mk: r.key, mkName: r.n, type: 'fancy', kind, line: kind === 'no' ? r.no : r.yes, runner: `${r.n} ${kind.toUpperCase()}` } : { mk: mk.key, mkName: mk.name, type: mk.type, kind, rate: (kind === 'back' ? r.b : r.l)[lv || 0], runner: r.n };
   const e = $('#slip'), isB = kind === 'back' || kind === 'yes'; e.className = 'slip on ' + (isB ? 'b' : 'l');
   e.innerHTML = `<div class="hd"><span><span class="tag ${isB ? 'b' : 'l'}">${kind.toUpperCase()}</span> ${esc(slip.runner)}</span><button onclick="S.slipClose()">✕</button></div><div class="sub" style="margin:-4px 0 8px">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)} · ${esc(slip.mkName)}</div>
-  <div class="row"><div><label>${slip.type === 'fancy' ? 'Line' : slip.type === 'bm' ? 'Rate' : 'Odds'}</label><input value="${slip.type === 'fancy' ? slip.line : slip.rate}" readonly></div><div><label>Points</label><input id="stk" type="number" inputmode="numeric" value="${Math.min(100, SET.maxBet)}"></div></div>
-  <div class="chips">${[50, 100, 200, 500, 1000, 2000].filter(c => c <= SET.maxBet).map(c => `<button onclick="S.setStake(${c})">${c}</button>`).join('')}</div><div class="pr" id="calc"></div>
+  <div class="row"><div><label>${slip.type === 'fancy' ? 'Line' : slip.type === 'bm' ? 'Rate' : 'Odds'}</label><input value="${slip.type === 'fancy' ? slip.line : slip.rate}" readonly></div><div><label>Points</label><input id="stk" type="number" inputmode="numeric" value="${Math.min(100, Math.floor(ME.pts))}"></div></div>
+  <div class="chips">${[50, 100, 200, 500, 1000, 2000].filter(c => c <= ME.pts).map(c => `<button onclick="S.setStake(${c})">${c}</button>`).join('')}</div><div class="pr" id="calc"></div>
   <div class="act"><button class="btn ghost" onclick="S.slipClose()">Cancel</button><button class="btn" id="pl" onclick="S.place()">Place bet</button></div>`;
   $('#stk').oninput = calc; calc();
 }
 function setStake(v) { $('#stk').value = v; calc(); }
-function calc() { const s = slip, v = Math.floor(+$('#stk').value || 0); let win, risk;
-  if (s.type === 'fancy') { win = v; risk = v; } else if (s.type === 'bm') { win = s.kind === 'back' ? v * s.rate / 100 : v; risk = s.kind === 'back' ? v : v * s.rate / 100; } else { win = s.kind === 'back' ? v * (s.rate - 1) : v; risk = s.kind === 'back' ? v : v * (s.rate - 1); }
-  const left = CUR.limit - USED; $('#calc').innerHTML = `Win <b class="pos">+${fmt(win)}</b> · Risk <b class="neg">${fmt(risk)}</b> · Match limit left <b>${fmt(left)}</b>`;
-  $('#pl').disabled = risk > ME.pts || risk > left || v < SET.minBet || v > SET.maxBet; }
+function calc() {
+  if(!slip || !$('#stk')) return;
+  const check=demoBalanceCheck({...slip,stake:Number($('#stk').value)},ME.pts);
+  $('#calc').textContent=check.error || `Potential win +${fmt(check.win)} · Required ${fmt(check.risk)} · Available ${fmt(ME.pts)} demo points`;
+  $('#pl').disabled=!!check.error;
+}
 async function place() { const b = slip; if (!b) return; $('#pl').disabled = true;
   try { const j = await api('/api/bet', { mid: CUR.id, mk: b.mk, kind: b.kind, rate: b.rate, line: b.line, runner: b.type === 'fancy' ? undefined : b.runner, stake: $('#stk').value }); ME = j.me; slipClose(); toast('Bet placed · ' + fmt(j.bet.stake) + ' points'); loadMatch(); wallet(); }
   catch (e) { toast(e.message); $('#pl').disabled = false; loadMatch(); } }
