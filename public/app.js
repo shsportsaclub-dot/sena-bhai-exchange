@@ -23,7 +23,7 @@ async function api(p, body, autoLogout = true) {
   if (!r.ok) throw new Error(j.error || 'Error'); return j;
 }
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('on'), 2600); }
-window.S = { go, open, claimTv, showVirtual: () => { st.virtual = true; render(); }, slipOpen, slipClose, place, setStake, logout, exitGuest, arcadeAction, sport, filterSports, reviewMatch, reviewBack, loadReview, filterReview, jumpReview, adm: {} };
+window.S = { go, open, openHomeQuote, claimTv, showVirtual: () => { st.virtual = true; render(); }, slipOpen, slipClose, place, setStake, logout, exitGuest, arcadeAction, sport, filterSports, reviewMatch, reviewBack, loadReview, filterReview, jumpReview, adm: {} };
 
 /* ---------- idle session ---------- */
 const SESSION_PACE_MS = 5000;
@@ -205,7 +205,23 @@ function flash(t) { const sb = $('#sb'); if (!sb) return; sb.classList.remove('f
 
 /* ---------- navigation ---------- */
 function go(tab, f) { if (tab === 'arcade' || (['admin','review'].includes(tab) && !management()) || (management() && !['admin','review','ledger','board'].includes(tab)) || (GUEST && !['home','bets','ledger','rules'].includes(tab))) return; st.tab = tab; if (f) st.filter = f; if (tab !== 'match') { st.mid = null; CUR = null; } slipClose(); render(); scrollTo(0, 0); if (tab === 'home' || tab === 'review') loadList(); if (GUEST) return; if (tab === 'bets') bets(); if (tab === 'board') board(); if (tab === 'admin') admin(); if (tab === 'ledger') loadLedger(); }
-function open(id) { if (management()) return; matchViewEpoch++; st.virtual = false; st.tv = true; st.tab = 'match'; st.mid = id; CUR = null; lastEv = 0; render(); scrollTo(0, 0); loadMatch(); }
+function open(id) { if (management()) return; slipClose(); matchViewEpoch++; st.virtual = false; st.tv = true; st.tab = 'match'; st.mid = id; CUR = null; lastEv = 0; render(); scrollTo(0, 0); return loadMatch(); }
+async function openHomeQuote(event, button) {
+  event.stopPropagation();
+  if (GUEST || ME?.role !== 'user' || !TOKEN) return;
+  const {matchId, runner, side, quote} = button.dataset;
+  if (side !== 'back' && side !== 'lay') return;
+  const epoch = matchViewEpoch + 1;
+  await open(matchId);
+  if (st.tab !== 'match' || st.mid !== matchId || matchViewEpoch !== epoch || !ME) return;
+  if (!CUR || CUR.id !== matchId || CUR.ended || CUR.susp || CUR.oddsSource === 'exchange') return toast('This rate is unavailable');
+  const market = CUR.markets?.find(m => m.key === 'mo' && m.type === 'odds');
+  const rows = market?.run ?? [], ri = rows.findIndex(r => r.n === runner);
+  const price = rows[ri]?.[side === 'back' ? 'b' : 'l']?.[0];
+  if (ri < 0 || rows.filter(r => r.n === runner).length !== 1 || !Number.isFinite(price) || price !== Number(quote))
+    return toast('Rate changed. Select the current rate.');
+  slipOpen(market.key, ri, side, 0);
+}
 function claimTv() { st.tv = !st.tv; render(); }
 const SPORT_DIRECTORY = [
   ['all','Cricket','🏏'], ['football','Football / Soccer','⚽'], ['tennis','Tennis','🎾'],
@@ -243,6 +259,13 @@ function nav() {
 
 /* ---------- views ---------- */
 const line = m => { if (!m.started && !m.sc[0].b) return ''; const a = m.teams[m.batFirst], b = m.teams[1 - m.batFirst], s = m.sc; return `${a.s} ${s[0].r}/${s[0].w} (${ov(s[0].b)})` + (m.inn || s[1].b ? ` · ${b.s} ${s[1].r}/${s[1].w} (${ov(s[1].b)})` : ''); };
+function homeQuote(m, r, side) {
+  const isBack = side === 'back', label = isBack ? 'Back' : 'Lay', css = isBack ? 'bk' : 'ly';
+  const price = r[isBack ? 'b' : 'l']?.[0];
+  if (m.susp || !Number.isFinite(price) || price <= 1) return `<span class="${css}">–</span>`;
+  if (GUEST || ME?.role !== 'user' || !TOKEN) return `<span class="${css}">${price}</span>`;
+  return `<button type="button" class="${css}" aria-label="${label} ${esc(r.n)} ${price}" data-match-id="${esc(m.id)}" data-runner="${esc(r.n)}" data-side="${side}" data-quote="${price}" onclick="S.openHomeQuote(event,this)">${price}</button>`;
+}
 function home() {
   const F = st.filter, list = LIST.filter(m => !m.demo).filter(m => F === 'inplay' ? m.started && !m.ended : F === 'upcoming' ? !m.started && !m.ended : F === 'done' ? m.ended : true);
   const unavailableSport = SPORT_DIRECTORY.find(([id]) => id !== 'all' && F === id)?.[1];
@@ -255,8 +278,8 @@ function home() {
   const g = {}; for (const m of list) (g[m.league] = g[m.league] || []).push(m);
   for (const [lg, ms] of Object.entries(g)) {
     h += `<h2>${F === 'inplay' ? '<span class="dot"></span>' : ''}${esc(lg)}</h2>`;
-    for (const m of ms) h += `<div class="card" onclick="S.open('${m.id}')"><div class="mrow"><div><div class="t">${m.started && !m.ended ? '<span class="live">LIVE</span>' : ''}${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</div><div class="s">${esc(line(m) || m.status || (m.time ? new Date(m.time + (m.time.endsWith('Z') ? '' : 'Z')).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''))}</div></div>
-      <div class="mini">${m.ended ? '' : m.oddsSource === 'exchange' ? exchangeCardOdds(m) : (m.mo?.run ?? []).map(r => `<span class="bk">${m.susp ? '-' : r.b[0]}</span><span class="ly">${m.susp ? '-' : r.l[0]}</span>`).join('<i></i>')}</div></div></div>`;
+    for (const m of ms) h += `<div class="card" data-match-id="${esc(m.id)}" onclick="S.open(this.dataset.matchId)"><div class="mrow"><div><div class="t">${m.started && !m.ended ? '<span class="live">LIVE</span>' : ''}${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</div><div class="s">${esc(line(m) || m.status || (m.time ? new Date(m.time + (m.time.endsWith('Z') ? '' : 'Z')).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''))}</div></div>
+      <div class="mini">${m.ended ? '' : m.oddsSource === 'exchange' ? exchangeCardOdds(m) : (m.mo?.run ?? []).map(r => homeQuote(m,r,'back') + homeQuote(m,r,'lay')).join('<i></i>')}</div></div></div>`;
   }
   return h;
 }
@@ -322,7 +345,8 @@ function sbar(m) {
 }
 function px(mk, ri, kind, v, sub, lv) {
   const key = `${CUR.id}:${mk.key}:${ri}:${kind}:${lv || 0}`, old = lastPx[key]; lastPx[key] = v; const c = old == null || old === v ? '' : (v > old ? 'up' : 'dn');
-  return `<button class="px ${kind === 'back' || kind === 'yes' ? 'bk' : 'ly'} ${lv ? 'dim' : ''} ${c}" ${GUEST ? 'disabled' : ''} onclick="S.slipOpen('${mk.key}',${ri},'${kind}',${lv || 0})"><b>${v}</b><small>${sub || ''}</small></button>`;
+  const selected = slip?.choice === key;
+  return `<button class="px ${kind === 'back' || kind === 'yes' ? 'bk' : 'ly'} ${lv ? 'dim' : ''} ${c}" ${GUEST || CUR.susp || CUR.ended ? 'disabled' : ''} data-quote-choice="${esc(key)}" aria-pressed="${selected}" onclick="S.slipOpen('${mk.key}',${ri},'${kind}',${lv || 0})"><b>${v}</b><small>${sub || ''}</small></button>`;
 }
 const plOf = (mk, name) => MINE.filter(b => !b.st && b.mk === mk).reduce((a, b) => { const won = b.runner === name, back = b.kind === 'back', r = b.type === 'bm' ? b.rate / 100 : b.rate - 1; return a + (back ? (won ? b.stake * r : -b.stake) : (won ? -b.stake * r : b.stake)); }, 0);
 function approvedIptvFrame(m) {
@@ -753,9 +777,13 @@ S.adm.pw = async () => { try { const j = await api('/api/password', { old: $('#o
 
 /* ---------- bet slip ---------- */
 function slipOpen(mkKey, ri, kind, lv) {
-  if (GUEST || CUR?.oddsSource === 'exchange') return;
-  const m = CUR; if (!m || m.susp) return toast('Market suspended'); const mk = m.markets.find(x => x.key === mkKey), r = mk.run[ri];
+  if (GUEST || ME?.role !== 'user' || CUR?.oddsSource === 'exchange') return;
+  const m = CUR; if (!m || m.susp || m.ended) return toast('Market suspended');
+  const mk = m.markets?.find(x => x.key === mkKey), r = mk?.run?.[ri];
+  if (!r) return;
   slip = mk.type === 'fancy' ? { mk: r.key, mkName: r.n, type: 'fancy', kind, line: kind === 'no' ? r.no : r.yes, runner: `${r.n} ${kind.toUpperCase()}` } : { mk: mk.key, mkName: mk.name, type: mk.type, kind, rate: (kind === 'back' ? r.b : r.l)[lv || 0], runner: r.n };
+  slip.choice = `${m.id}:${mk.key}:${ri}:${kind}:${lv || 0}`;
+  paintQuoteChoice();
   const e = $('#slip'), isB = kind === 'back' || kind === 'yes'; e.className = 'slip on ' + (isB ? 'b' : 'l');
   e.innerHTML = `<div class="hd"><span><span class="tag ${isB ? 'b' : 'l'}">${kind.toUpperCase()}</span> ${esc(slip.runner)}</span><button onclick="S.slipClose()">✕</button></div><div class="sub" style="margin:-4px 0 8px">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)} · ${esc(slip.mkName)}</div>
   <div class="row"><div><label>${slip.type === 'fancy' ? 'Line' : slip.type === 'bm' ? 'Rate' : 'Odds'}</label><input value="${slip.type === 'fancy' ? slip.line : slip.rate}" readonly></div><div><label>Points</label><input id="stk" type="number" inputmode="numeric" value="${Math.min(100, Math.floor(ME.pts))}"></div></div>
@@ -773,7 +801,12 @@ function calc() {
 async function place() { if (GUEST || CUR?.oddsSource === 'exchange') return; const b = slip; if (!b) return; $('#pl').disabled = true;
   try { const j = await api('/api/bet', { mid: CUR.id, mk: b.mk, kind: b.kind, rate: b.rate, line: b.line, runner: b.type === 'fancy' ? undefined : b.runner, stake: $('#stk').value }); ME = j.me; slipClose(); toast('Bet placed · ' + fmt(j.bet.stake) + ' points'); loadMatch(); wallet(); }
   catch (e) { toast(e.message); $('#pl').disabled = false; loadMatch(); } }
-function slipClose() { $('#slip').className = 'slip'; slip = null; }
+function paintQuoteChoice() {
+  for (const button of $('#view').querySelectorAll('[data-quote-choice]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.quoteChoice === slip?.choice));
+  }
+}
+function slipClose() { $('#slip').className = 'slip'; slip = null; paintQuoteChoice(); }
 
 /* ---------- render loop ---------- */
 function render() {

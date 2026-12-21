@@ -32,7 +32,7 @@ h2 .dot{width:8px;height:8px;border-radius:50%;background:var(--red);animation:b
 .mrow .s{font-size:12px;color:var(--mu);margin-top:3px}
 .live{display:inline-block;font:800 10px system-ui;background:var(--red);color:#fff;border-radius:4px;padding:2px 5px;margin-right:6px;vertical-align:1px}
 .mini{display:flex;gap:3px}
-.mini span{min-width:44px;text-align:center;padding:5px 2px;border-radius:6px;font-weight:800;font-size:12.5px;color:#10223a}
+.mini span,.mini button{min-width:44px;text-align:center;padding:5px 2px;border-radius:6px;font-weight:800;font-size:12.5px;color:#10223a}
 .bk{background:var(--back)} .ly{background:var(--lay)}
 /* match page */
 .back{display:flex;align-items:center;gap:8px;margin-bottom:8px;color:var(--mu);font-weight:700}
@@ -105,7 +105,9 @@ header{padding:6px 12px}
 header .logo{height:62px;margin:-4px 0 -2px;filter:drop-shadow(0 2px 4px #0008)}
 .note{background:#3a2a07;border:1px solid var(--gold);border-radius:10px;padding:9px 12px;margin-bottom:10px;font-size:12.5px}
 .mini{align-items:center}.mini i{width:6px}
-.mini span{min-width:40px}
+.mini span,.mini button{min-width:40px}
+.mini button{min-height:44px;touch-action:manipulation}
+.mini button:focus-visible,.px[aria-pressed="true"]{outline:2px solid #21173e;outline-offset:-4px}
 .mtitle{font:800 16px system-ui;margin:-2px 2px 8px}
 .strip{display:flex;gap:4px;overflow-x:auto;padding:2px 2px 8px;margin-top:-4px;scrollbar-width:none}
 .strip i{flex:none;font-style:normal;min-width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font:800 11px system-ui;background:#ffffff1f}
