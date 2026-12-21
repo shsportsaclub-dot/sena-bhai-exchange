@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {once} from 'node:events';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {createServer} from 'node:net';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import test from 'node:test';
+
+const rev = 'a'.repeat(40);
+const next = 'b'.repeat(40);
+const sha = 'cc4cc36b860fb21fd67d53b685ed86719c840b52ad326897097d85f67110be5e';
+
+test('login shell publishes a same-origin direct signed APK and coherent release revision', async t=>{
+  const s=createServer();
+  await new Promise(resolve=>s.listen(0,'127.0.0.1',resolve));
+  const port=s.address().port;
+  await new Promise(resolve=>s.close(resolve));
+  const d=mkdtempSync(join(tmpdir(),'sena-apk-test-'));
+  const child=spawn(process.execPath,['server.js'],{ env:{...process.env, PORT:String(port), DATA_FILE:join(d,'db.json'), DATABASE_URL:'', FEED_URL:'http://127.0.0.1:1', RENDER_GIT_COMMIT:rev}, stdio:['ignore','pipe','pipe']});
+  t.after(async()=>{if(child.exitCode===null){const exit=once(child,'exit');child.kill();await exit;}rmSync(d,{recursive:true,force:true});});
+  await new Promise((resolve,reject)=>{
+    const timeout=setTimeout(()=>reject(Error('Server startup timeout')),5000);
+    child.stdout.on('data',x=>{if(String(x).includes('Sena Bhai on :')){clearTimeout(timeout);resolve();}});
+    child.on('exit',x=>{clearTimeout(timeout);reject(Error('Server exited: '+x));});
+  });
+  const base='http://127.0.0.1:'+port;
+  const login=await fetch(base+'/');
+  assert.match(login.headers.get('cache-control'),/no-store/i);
+  const html=await login.text();
+  assert.match(html,new RegExp('name="sena-web-revision" content="'+rev+'"'));
+  assert.match(html,new RegExp('src="app\\.js\\?v='+rev+'"'));
+  const app=await (await fetch(base+'/app.js')).text();
+  assert.match(app,/href="\/downloads\/SenaBhai-test\.apk"/);
+  assert.match(app,/href="\/match-centre-preview"/);
+  assert.doesNotMatch(app,/mename-shs-backend\/releases\/download\/android-9/);
+  const version=await fetch(base+'/api/web-version');
+  assert.equal(version.status,200);
+  assert.match(version.headers.get('cache-control'),/no-store/i);
+  assert.deepEqual(await version.json(),{revision:rev});
+  const r=await fetch(base+'/downloads/SenaBhai-test.apk',{redirect:'manual'});
+  assert.equal(r.status,200);
+  assert.equal(r.headers.get('content-type'),'application/vnd.android.package-archive');
+  assert.equal(r.headers.get('content-disposition'),'attachment; filename="SenaBhai-test.apk"');
+  assert.equal(r.headers.get('location'),null);
+  const binary=Buffer.from(await r.arrayBuffer());
+  assert.equal(binary.subarray(0,4).toString('hex'),'504b0304');
+  assert.equal(createHash('sha256').update(binary).digest('hex'),sha);
+  const preview=await fetch(base+'/match-centre-preview');
+  assert.equal(preview.status,200);
+  assert.match(preview.headers.get('content-security-policy'),/form-action 'none'/);
+  const reviewBody=await preview.text();
+  assert.match(reviewBody,/id="theme-switch"/);
+  assert.match(reviewBody,/Illustrative rates/);
+  assert.doesNotMatch(reviewBody,/api\/bet|type="password"/);
+  const meta=await fetch(base+'/downloads/SenaBhai-test.apk',{method:'HEAD'});
+  assert.equal(meta.status,200);
+  assert.equal(Number(meta.headers.get('content-length')),binary.length);
+  assert.equal((await meta.arrayBuffer()).byteLength,0);
+});
+
+test('web update only reloads a valid changed revision in a safe, same-origin state',async()=>{
+  const {nextWebUrl}=await import('../public/web-update.mjs');
+  const href='https://sena-bhai-exchange.onrender.com/?demo=1';
+  assert.equal(nextWebUrl({current:rev,next:next,href,safe:true}),href+'&web='+next);
+  for(const args of [
+    {current:rev,next:rev,href,safe:true},
+    {current:rev,next:next,href,safe:false},
+    {current:rev,next:'<script>',href,safe:true},
+    {current:'',next,href,safe:true},
+    {current:rev,next,href:href+'#owner-setup=redacted',safe:true},
+    {current:rev,next,href:href+'&web='+next,safe:true},
+  ]) assert.equal(nextWebUrl(args),null);
+});

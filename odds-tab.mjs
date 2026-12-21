@@ -1,9 +1,10 @@
+import {marketClosed} from './market-close.mjs';
 import {makeExchangeOdds} from './exchange-odds.mjs';
 
 const URL='https://api.the-odds-api.com/v4/sports/cricket_big_bash/odds?bookmakers=betfair_ex_uk&markets=h2h&oddsFormat=decimal';
 const MIN=300_000, MAX=12, FRESH=60_000;
 const league=m=>/^big bash league(?:\s|$)/i.test(m?.league||'');
-const liveFixtures=(fixtures,at)=>fixtures.filter(m=>league(m)&&!m.demo&&!m.ended&&
+const liveFixtures=(fixtures,at)=>fixtures.filter(m=>league(m)&&!m.demo&&!marketClosed(m)&&
   (m.seenAt==null || (m.seenAt<=at && at-m.seenAt<FRESH))&&Array.isArray(m.teams)&&
   m.teams.length===2&&m.teams.every(t=>typeof t.n==='string'&&t.n)&&typeof m.time==='string');
 const open=(m,at)=>!(m.susp===true || (typeof m.susp==='number'&&m.susp>at));

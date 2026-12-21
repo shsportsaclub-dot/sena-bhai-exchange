@@ -2,6 +2,8 @@
 import { ov, demoBalanceCheck } from './rates.mjs';
 import { createGuestSlots, GUEST_SYMBOLS, SPIN_POINTS, MATCH_POINTS } from './guest-slots.mjs';
 import { createBlackjack, DEAL_POINTS } from './blackjack-demo.mjs';
+import { nextWebUrl, validWebRevision } from './web-update.mjs';
+import {pointReceipt, matchPointScenarios} from './points-receipt.mjs';
 const $ = s => document.querySelector(s), fmt = n => Math.round(n || 0).toLocaleString('en-IN');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pendingGrants = new Map();
@@ -9,19 +11,26 @@ const ls = { get(k) { try { return localStorage.getItem('sb_' + k) } catch { ret
 let ledger = {entries:[],accounts:[]}, ledgerSeq = 0;
 let TOKEN = ls.get('tok'), ME = null, SET = {}, LIST = [], SOURCE = '', CUR = null, MINE = [], USED = 0, slip = null, lastPx = {}, lastEv = 0;
 let GUEST = false;
+const isClosed = m=>!!(m?.ended||m?.marketClosed);
+const isResult = m=>!!(m?.ended||m?.resultKnown);
 const management = () => !GUEST && (ME?.role === 'super' || ME?.role === 'admin');
 let accountsError = '';
 let review = { match: null, bets: [], nextBefore: null, busy: false, error: '' }, reviewSeq = 0;
 let reviewFeed = null;
 let oddsRequest = 0, ODDS = {busy:false,data:null,error:false,retryReady:false};
 const st = { tab: 'home', filter: 'inplay', mid: null, tv: true };
+let pendingWrites = 0;
 async function api(p, body, autoLogout = true) {
   const requestToken = TOKEN;
-  const r = await fetch(p, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', ...(TOKEN ? { authorization: 'Bearer ' + TOKEN } : {}) }, body: body ? JSON.stringify(body) : undefined });
-  const j = await r.json().catch(() => ({ error: 'Network error' }));
-  if (requestToken && !TOKEN) throw new Error('Session ended');
-  if (r.status === 401 && autoLogout && requestToken && requestToken === TOKEN && p !== '/api/login') logout('Session expired. Please log in again.');
-  if (!r.ok) throw new Error(j.error || 'Error'); return j;
+  if(body) pendingWrites++;
+  try {
+    const r = await fetch(p, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', ...(TOKEN ? { authorization: 'Bearer ' + TOKEN } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const j = await r.json().catch(() => ({ error: 'Network error' }));
+    if (requestToken && !TOKEN) throw new Error('Session ended');
+    if (r.status === 401 && autoLogout && requestToken && requestToken === TOKEN && p !== '/api/login') logout('Session expired. Please log in again.');
+    if (!r.ok) throw Object.assign(new Error(j.error || 'Error'),{status:r.status});
+    return j;
+  } finally { if(body) pendingWrites--; }
 }
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('on'), 2600); }
 window.S = { go, open, openHomeQuote, claimTv, showVirtual: () => { st.virtual = true; render(); }, slipOpen, slipClose, place, setStake, logout, exitGuest, arcadeAction, sport, filterSports, reviewMatch, reviewBack, loadReview, filterReview, jumpReview, loadOdds, adm: {} };
@@ -63,7 +72,7 @@ window.addEventListener('pageshow', checkIdle);
 
 /* ---------- login / first admin ---------- */
 function androidDownloads() {
-  return '<details class="form" style="margin-top:14px;text-align:left"><summary>Android APK Downloads</summary><p><b>Scoring Heroes</b> · Android test build 9</p><p><a href="https://github.com/shsportsaclub-dot/mename-shs-backend/releases/download/android-9/ScoringHeroes-test.apk">Download Scoring Heroes test APK</a></p><p class="sub"><a href="https://github.com/shsportsaclub-dot/mename-shs-backend/releases/tag/android-9" target="_blank" rel="noopener noreferrer">View official release and checksum</a>. This is a separate app, not a Sena Bhai APK.</p></details>';
+  return '<p class="form" style="margin-top:14px"><a class="btn ghost" href="/downloads/SenaBhai-test.apk" download="SenaBhai-test.apk">Download Sena Bhai Android APK</a><br><small class="sub">Android test build · Your device will ask before installation.</small></p>';
 }
 function ownerSetup(ticket) {
   $('#sport-drawer').open = false; $('#sport-drawer').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true;
@@ -93,7 +102,17 @@ function ownerSetup(ticket) {
   };
 }
 async function boot(notice = '') {
-  if (TOKEN) { try { const j = await api('/api/me', undefined, false); ME = j.me; SET = j.settings; setIdleClock(j); return start(); } catch { TOKEN = null; ls.set('tok', null); notice = 'Please log in again.'; } }
+  if (TOKEN) {
+    try { const j = await api('/api/me', undefined, false); ME = j.me; SET = j.settings; setIdleClock(j); return start(); }
+    catch(error) {
+      if(error.status!==401){
+        $('#view').innerHTML='<div class="login"><h2>Reconnecting</h2><p>Your sign-in is saved. Try again when the connection returns.</p><button type="button" class="btn" id="retry-session">Try again</button></div>';
+        $('#retry-session').onclick=()=>boot();
+        return;
+      }
+      TOKEN = null; ls.set('tok', null); notice = 'Please log in again.';
+    }
+  }
   let need = false; try { need = (await api('/api/setup')).needAdmin; } catch { }
   $('#view').innerHTML = `<div class="login"><img src="logo.png" alt=""><h2 style="justify-content:center">${need ? 'Create the main admin' : 'Login'}</h2>
   ${need ? '<input id="nm" placeholder="Your name" autocomplete="name">' : ''}<input id="uid" placeholder="User ID (name or email, no spaces)" autocapitalize="none" autocomplete="username"><input id="pw" type="password" placeholder="Password" autocomplete="${need ? 'new-password' : 'current-password'}">
@@ -179,7 +198,11 @@ async function loadMatch() {
     appliedMatchRequest = request;
     const prev = CUR; CUR = j.match; MINE = j.mine; USED = j.used;
     if (st.tab === 'match') { render(); if (CUR.ev && CUR.ev.at !== lastEv && prev) { lastEv = CUR.ev.at; flash(CUR.ev.t); } else if (CUR.ev) lastEv = CUR.ev.at; }
-    if (slip && CUR.susp) { slipClose(); toast('Market suspended, bet not placed'); }
+    if (isClosed(CUR)) {
+      if (slip) { slipClose(); toast('Odds closed. No points placed.'); }
+      const index=LIST.findIndex(m=>m.id===CUR.id);
+      if(index>=0) LIST[index]={...LIST[index],ended:CUR.ended,marketClosed:true,resultKnown:CUR.resultKnown,status:CUR.status,mo:null};
+    } else if (slip && CUR.susp) { slipClose(); toast('Market suspended, bet not placed'); }
   } catch { }
 }
 async function loadMe() { if (checkIdle()) return; try { const j = await api('/api/me'); ME = j.me; SET = j.settings; setIdleClock(j); wallet(); } catch { } }
@@ -215,7 +238,7 @@ async function openHomeQuote(event, button) {
   const epoch = matchViewEpoch + 1;
   await open(matchId);
   if (st.tab !== 'match' || st.mid !== matchId || matchViewEpoch !== epoch || !ME) return;
-  if (!CUR || CUR.id !== matchId || CUR.ended || CUR.susp || CUR.oddsSource === 'exchange') return toast('This rate is unavailable');
+  if (!CUR || CUR.id !== matchId || isClosed(CUR) || CUR.susp || CUR.oddsSource === 'exchange') return toast('This rate is unavailable');
   const market = CUR.markets?.find(m => m.key === 'mo' && m.type === 'odds');
   const rows = market?.run ?? [], ri = rows.findIndex(r => r.n === runner);
   const price = rows[ri]?.[side === 'back' ? 'b' : 'l']?.[0];
@@ -243,8 +266,8 @@ function sport(id) {
 }
 function fixtureStrip() {
   if (SOURCE === 'demo' || SOURCE === 'unavailable') return '';
-  const upcoming = LIST.filter(m => !m.demo && !m.started && !m.ended).slice(0,4);
-  const live = LIST.filter(m => !m.demo && m.started && !m.ended).slice(0,6-upcoming.length);
+  const upcoming = LIST.filter(m => !m.demo && !m.started && !isClosed(m)).slice(0,4);
+  const live = LIST.filter(m => !m.demo && m.started && !isClosed(m)).slice(0,6-upcoming.length);
   const cards = [...live,...upcoming];
   if (!cards.length) return '';
   return `<section class="fixture-tray" aria-label="Live and upcoming matches"><div class="fixture-label">Match Centre</div><div class="fixture-strip">${cards.map(m => `<button type="button" class="fixture-chip" data-match-id="${esc(m.id)}" onclick="S.open(this.dataset.matchId)"><small>${m.started ? 'LIVE' : 'UPCOMING'}</small><span>${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</span></button>`).join('')}</div></section>`;
@@ -262,14 +285,17 @@ function nav() {
 
 /* ---------- views ---------- */
 const line = m => { if (!m.started && !m.sc[0].b) return ''; const a = m.teams[m.batFirst], b = m.teams[1 - m.batFirst], s = m.sc; return `${a.s} ${s[0].r}/${s[0].w} (${ov(s[0].b)})` + (m.inn || s[1].b ? ` · ${b.s} ${s[1].r}/${s[1].w} (${ov(s[1].b)})` : ''); };
-async function loadOdds(refresh=false) {
+async function loadOdds(refresh=false,quiet=false) {
   if (st.tab !== 'odds' || !ME || GUEST || !TOKEN) return;
+  if(quiet && (ODDS.busy || ODDS.polling || !ODDS.data?.configured))return;
   const req = ++oddsRequest, epoch = sessionEpoch;
-  ODDS = {...ODDS,busy:true,error:false};render();
+  if(quiet)ODDS.polling=true;else{ODDS = {...ODDS,busy:true,error:false};render();}
   try {
     const data = await api('/api/market-odds' + (refresh ? '?refresh=1' : ''));
     if (req !== oddsRequest || epoch !== sessionEpoch || st.tab !== 'odds') return;
+    const unchanged=quiet && ODDS.data?.retryAt===data.retryAt && JSON.stringify(ODDS.data.matches)===JSON.stringify(data.matches);
     ODDS={busy:false,data,error:false,retryReady:false};
+    if(unchanged)return;
   } catch {
     if (req !== oddsRequest || epoch !== sessionEpoch || st.tab !== 'odds') return;
     ODDS={busy:false,data:null,error:true,retryReady:false};
@@ -301,11 +327,12 @@ function homeQuote(m, r, side) {
   return `<button type="button" class="${css}" aria-label="${label} ${esc(r.n)} ${price}" data-match-id="${esc(m.id)}" data-runner="${esc(r.n)}" data-side="${side}" data-quote="${price}" onclick="S.openHomeQuote(event,this)">${price}</button>`;
 }
 function home() {
-  const F = st.filter, list = LIST.filter(m => !m.demo).filter(m => F === 'inplay' ? m.started && !m.ended : F === 'upcoming' ? !m.started && !m.ended : F === 'done' ? m.ended : true);
+  const F = st.filter, list = LIST.filter(m => !m.demo).filter(m => F === 'inplay' ? m.started && !isClosed(m) : F === 'upcoming' ? !m.started && !isClosed(m) : F === 'done' ? isResult(m) : true);
   const unavailableSport = SPORT_DIRECTORY.find(([id]) => id !== 'all' && F === id)?.[1];
   let h = GUEST ? '<div class="banner"><p>Guest preview · <b>1,000 demo points</b> · <button type="button" class="mini-btn" onclick="S.exitGuest()">Sign in</button></p></div>' : '<div class="banner"><p>Free points only · <b>no money, no deposits, no withdrawals</b>.</p></div>';
   if (unavailableSport) return h + '<h2>' + unavailableSport + '</h2><div class="card empty">No feed connected for this sport.</div>';
   if (SOURCE === 'demo' || SOURCE === 'unavailable') return h + '<div role="status" class="card empty">Match feed unavailable. Try again shortly.</div>';
+  h += '<div class="form"><a class="btn ghost" href="/match-centre-preview">Open new Match Centre layout</a></div>';
   h += fixtureStrip();
   if (!SOURCE) h += '<div class="card empty">Loading matches…</div>';
   else if (!list.length) h += '<div class="card empty">No matches here right now.</div>';
@@ -313,10 +340,10 @@ function home() {
   for (const [lg, ms] of Object.entries(g)) {
     h += `<h2>${F === 'inplay' ? '<span class="dot"></span>' : ''}${esc(lg)}</h2>`;
     for (const m of ms) {
-      const score = line(m) || m.status || (m.time ? new Date(m.time + (m.time.endsWith('Z') ? '' : 'Z')).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
+      const score = (isResult(m) ? [line(m),m.status].filter(Boolean).join(' · ') : line(m)) || m.status || (m.time ? new Date(m.time + (m.time.endsWith('Z') ? '' : 'Z')).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
       const rows = m.mo?.run ?? [];
-      h += `<div class="card home-match-card" data-match-id="${esc(m.id)}"><button type="button" class="home-match-open" data-match-id="${esc(m.id)}" onclick="S.open(this.dataset.matchId)"><span class="t">${m.started && !m.ended ? '<span class="live">LIVE</span>' : ''}${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</span><span class="s">${esc(score)}</span></button>
-        ${m.ended ? '' : m.oddsSource === 'exchange' ? exchangeCardOdds(m) : !rows.length ? '' : `<div class="home-quotes" aria-label="Points rates"><div class="home-quote-head"><span>Team</span><span>Back</span><span>Lay</span></div>
+      h += `<div class="card home-match-card" data-match-id="${esc(m.id)}"><button type="button" class="home-match-open" data-match-id="${esc(m.id)}" onclick="S.open(this.dataset.matchId)"><span class="t">${m.started && !isClosed(m) ? '<span class="live">LIVE</span>' : ''}${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</span><span class="s">${esc(score)}</span></button>
+        ${isClosed(m) ? '' : m.oddsSource === 'exchange' ? exchangeCardOdds(m) : !rows.length ? '' : `<div class="home-quotes" aria-label="Points rates"><div class="home-quote-head"><span>Team</span><span>Back</span><span>Lay</span></div>
         ${rows.map(r => `<div class="home-quote-row"><span class="home-quote-runner">${esc(r.n)}</span>${homeQuote(m,r,'back')}${homeQuote(m,r,'lay')}</div>`).join('')}</div>`}</div>`;
     }
   }
@@ -399,8 +426,9 @@ function officialBroadcast(m) {
 function match() {
   const m = CUR; if (!m) return `<button class="back" onclick="S.go('home')">‹ Back</button><div class="card empty">Loading match…</div>`;
   let h = `<button class="back" onclick="S.go('home')">‹ ${esc(m.league)}</button><div class="mtitle">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</div>` + sbar(m) + `<div class="status">${esc(m.status)}</div>`;
+  if(isClosed(m)) return h + '<div class="card empty">' + (isResult(m) ? 'Match finished. Odds closed.' : 'Odds closed. Awaiting the official result.') + '</div>';
   if(GUEST) h += '<div class="lim">Guest preview · 1,000 demo points · Read only</div>';
-  if(ME?.role==='user') h += `<div class="lim">Available demo balance: <b>${fmt(ME.pts)}</b> points</div>`;
+  if(ME?.role==='user') h += `<div class="lim">Available points: <b>${fmt(ME.pts)}</b></div>` + matchReceipts(m);
   h += `<div class="tvbar"><span>📺 Live TV</span><button class="sw ${st.tv ? 'on' : ''}" type="button" aria-label="Live TV" role="switch" aria-checked="${st.tv}" onclick="S.claimTv()"><i></i></button></div>`;
   if (st.tv) {
     const iptv = approvedIptvFrame(m);
@@ -408,13 +436,12 @@ function match() {
     h += official;
     const vid = !m.demo && /^[\w-]{11}$/.test(m.tvVideoId || '') ? m.tvVideoId : null;
     if (vid && !iptv) h += `<div class="tvbox"><iframe title="Official match broadcast" src="https://www.youtube-nocookie.com/embed/${vid}" allow="encrypted-media; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div><p class="sub">Official video · <a href="https://www.youtube.com/watch?v=${vid}" target="_blank" rel="noopener noreferrer">Watch on YouTube</a></p>`;
-    else if (!official && m.live && m.started && !m.ended && st.virtual) h += `<div class="tvbox"><iframe title="Scoring Heroes Virtual Live" src="https://scoring-heroes-api.onrender.com/virtual-live.html?id=${encodeURIComponent(m.id)}&lang=en" allow="autoplay; fullscreen" allowfullscreen></iframe></div><p class="sub">Virtual Live · simulation, not match footage.</p>`;
-    else if (!official) h += `<div class="tvbox"><div class="empty">No authorized TV stream is attached to this match.${m.live && m.started && !m.ended ? '<br><button class="btn ghost" onclick="S.showVirtual()">Open Virtual Live</button>' : ''}</div></div>`;
+    else if (!official && m.live && m.started && !isClosed(m) && st.virtual) h += `<div class="tvbox"><iframe title="Scoring Heroes Virtual Live" src="https://scoring-heroes-api.onrender.com/virtual-live.html?id=${encodeURIComponent(m.id)}&lang=en" allow="autoplay; fullscreen" allowfullscreen></iframe></div><p class="sub">Virtual Live · simulation, not match footage.</p>`;
+    else if (!official) h += `<div class="tvbox"><div class="empty">No authorized TV stream is attached to this match.${m.live && m.started && !isClosed(m) ? '<br><button class="btn ghost" onclick="S.showVirtual()">Open Virtual Live</button>' : ''}</div></div>`;
   }
   if (m.oddsSource === 'exchange') return h + reviewOdds(m, 'exchange');
   h += '<p class="sub" aria-label="Demo odds">Demo odds</p>';
-  if (m.ended) h += `<div class="card empty">Match finished. Bets are settled automatically.</div>`;
-  for (const mk of m.ended ? [] : m.markets) {
+  for (const mk of m.markets ?? []) {
     const off = m.susp;
     if (mk.type === 'fancy') { h += `<div class="mk"><div class="mkh">${mk.name}<small>Even points · 1:1</small></div><div class="fhd"><span>Session</span><span class="no">NO</span><span class="yes">YES</span></div>`; mk.run.forEach((r, ri) => { h += `<div class="run ${off ? 'susp' : ''}"><div class="n">${esc(r.n)}</div>${px(mk, ri, 'no', r.no, '100')}${px(mk, ri, 'yes', r.yes, '100')}</div>`; }); h += '</div>'; continue; }
     const d = mk.type === 'odds';
@@ -425,14 +452,49 @@ function match() {
   }
   return h;
 }
-function side() { const open = MINE.filter(b => !b.st); return `<div class="sideh">Matched Bets</div>${st.tab === 'match' && open.length ? `<table><tr><th>Selection</th><th>Rate</th><th>Pts</th></tr>${open.map(b => `<tr><td><span class="tag ${b.kind === 'back' || b.kind === 'yes' ? 'b' : 'l'}">${b.kind[0].toUpperCase()}</span> ${esc(b.runner)}</td><td>${b.type === 'fancy' ? b.line : b.rate}</td><td>${fmt(b.stake)}</td></tr>`).join('')}</table>` : '<div class="empty">No bets on this match</div>'}`; }
+const pointSign = n => !Number.isFinite(n) ? '—' : (n>0?'+':n<0?'−':'')+fmt(Math.abs(n))+' pts';
+const pointTone = n => n>0?'pos':n<0?'neg':'neutral';
+function receiptCard(b, matchName=false, ended=false) {
+  const p=pointReceipt(b);
+  if(!p)return '';
+  const status=b.st?p.status:ended?'Awaiting settlement':'Open';
+  const locked=p.stake===p.risk?-p.stake:p.stake;
+  return `<article class="placed-point-card" data-point-id="${esc(b.id)}">
+    <div class="placed-title"><span class="tag ${b.kind==='back'||b.kind==='yes'?'b':'l'}">${esc(b.kind.toUpperCase())}</span><strong>${esc(b.type==='fancy'?(b.mkName||b.runner):b.runner)}</strong><span class="placed-status">${status}</span></div>
+    <p class="sub">${matchName?esc(b.match)+' · ':''}${b.type==='fancy'?'':esc(b.mkName??'Match Odds')+' · '}${esc(b.type==='fancy'?p.rate:'Rate '+p.rate)}</p>
+    <dl class="placed-figures">
+      <div><dt>Points placed</dt><dd><b class="neg">${locked<0?pointSign(locked):fmt(locked)+' pts'}</b></dd></div>
+      ${p.risk!==null&&p.risk!==p.stake?`<div><dt>At risk</dt><dd><b class="neg">${pointSign(-p.risk)}</b></dd></div>`:''}
+      <div><dt>${b.st?'Settled net':'Extra if selection wins'}</dt><dd><b class="${pointTone(b.st?p.net:p.possible)}">${pointSign(b.st?p.net:p.possible)}</b></dd></div>
+    </dl>
+  </article>`;
+}
+function receiptGroups(records, opts={}) {
+  const titled=(title,subset)=>subset.length?`<section class="placed-group"><h3>${title}</h3>${subset.map(b=>receiptCard(b,opts.includeMatch,opts.ended)).join('')}</section>`:'';
+  const valid=records.filter(pointReceipt).slice().sort((a,b)=>(b.at||0)-(a.at||0));
+  return titled('Match points',valid.filter(b=>b.type!=='fancy'))+titled('Fancy / Session',valid.filter(b=>b.type==='fancy'));
+}
+function matchReceipts(m){
+  if(GUEST||ME?.role!=='user')return '';
+  const records=MINE.filter(b=>b.mid===m.id);
+  if(!records.length)return '';
+  const scenarios=m.ended||m.marketClosed?[]:matchPointScenarios(records,m.teams.map(t=>t.n));
+  const preview=scenarios.length?`<details class="card cashout-preview"><summary>Cash Out preview · points only</summary>
+    <p class="sub">Net from your open match selections if either team wins. Fancy is separate. Viewing does not change points. ${scenarios[0].net===scenarios[1].net?'Both outcomes are already equal.':'The two outcomes are not yet equal.'}</p>
+    <dl class="placed-figures">${scenarios.map(x=>`<div><dt>If ${esc(x.team)} wins</dt><dd><b class="${pointTone(x.net)}">${pointSign(x.net)}</b></dd></div>`).join('')}</dl></details>`:'';
+  return `<section class="match-placed" aria-labelledby="match-placed-title"><h2 id="match-placed-title" tabindex="-1">Your points on this match</h2>${receiptGroups(records,{ended:m.ended||m.marketClosed})}${preview}</section>`;
+}
 let BETS = [], BOARD = [], ADM = null, NEWCRED = null, PW_LATER = false;
-async function bets() { try { const j = await api('/api/mybets'); BETS = j.bets; ME = j.me; render(); } catch { } }
+async function bets() {
+  const epoch=sessionEpoch;
+  try { const j=await api('/api/mybets'); if(epoch!==sessionEpoch||!ME)return; BETS=j.bets; ME=j.me; if(st.tab==='bets')render(); } catch { }
+}
 async function board() { try { BOARD = (await api('/api/leaderboard')).top; render(); } catch { } }
-const row = b => `<tr><td><span class="tag ${b.kind === 'back' || b.kind === 'yes' ? 'b' : 'l'}">${b.kind.toUpperCase()}</span> ${esc(b.runner)}<div class="sub">${esc(b.match)} · ${esc(b.mkName)}${b.uid && ADM ? ' · ' + esc(b.uid) : ''}</div></td><td>${b.type === 'fancy' ? b.line : b.rate}</td><td>${fmt(b.stake)}</td><td class="${b.st === 'won' ? 'pos' : b.st === 'lost' ? 'neg' : ''}">${b.st ? (b.pl > 0 ? '+' : '') + fmt(b.pl) : fmt(b.risk)}</td></tr>`;
-function betsV() { const o = BETS.filter(b => !b.st), d = BETS.filter(b => b.st);
-  return `<h2>Open bets (${o.length})</h2><div class="card">${o.length ? `<table><tr><th>Selection</th><th>Rate</th><th>Pts</th><th>Risk</th></tr>${o.map(row).join('')}</table>` : '<div class="empty">No open bets</div>'}</div>
-  <h2>Settled (${d.length})</h2><div class="card">${d.length ? `<table><tr><th>Selection</th><th>Rate</th><th>Pts</th><th>P/L</th></tr>${d.map(row).join('')}</table>` : '<div class="empty">Nothing settled yet</div>'}</div>`; }
+function betsV(){
+  const o=BETS.filter(b=>!b.st),d=BETS.filter(b=>b.st);
+  return `<h2>Open bets (${o.length})</h2>${receiptGroups(o,{includeMatch:true})||'<div class="card empty">No open bets</div>'}
+  <h2>Settled (${d.length})</h2>${receiptGroups(d,{includeMatch:true})||'<div class="card empty">Nothing settled yet</div>'}`;
+}
 function boardV() { const net = ME.won - ME.lost;
   return `<h2>My points</h2><div class="card"><table><tr><td>${esc(ME.name)} (${esc(ME.id)})</td><td><b style="color:var(--gold)">${fmt(ME.pts)}</b></td></tr><tr><td>In open bets</td><td>${fmt(ME.exposure)}</td></tr><tr><td>Won / Lost</td><td><span class="pos">+${fmt(ME.won)}</span> / <span class="neg">-${fmt(ME.lost)}</span></td></tr><tr><td>Net</td><td class="${net >= 0 ? 'pos' : 'neg'}">${net >= 0 ? '+' : ''}${fmt(net)}</td></tr></table></div>
   <h2>Leaderboard</h2><div class="card">${BOARD.length ? `<table><tr><th>#</th><th>Player</th><th>Points</th><th>Net</th></tr>${BOARD.map((u, i) => `<tr${u.id === ME.id ? ' style="background:#2b1250"' : ''}><td>${i + 1}</td><td>${esc(u.name)}</td><td>${fmt(u.pts)}</td><td class="${u.net >= 0 ? 'pos' : 'neg'}">${u.net >= 0 ? '+' : ''}${fmt(u.net)}</td></tr>`).join('')}</table>` : '<div class="empty">Loading…</div>'}</div>
@@ -608,15 +670,15 @@ function reviewMatchCard(m) {
     const team = m.teams[i === 0 ? m.batFirst : 1 - m.batFirst];
     return [`${team?.s || team?.n || ''} ${s.r}/${s.w} (${ov(s.b)})`.trim()];
   }).join(' · ') : '';
-  const state = m.ended ? 'Finished' : m.started ? 'Live' : 'Upcoming';
+  const state = isResult(m) ? 'Finished' : isClosed(m) ? 'Awaiting result' : m.started ? 'Live' : 'Upcoming';
   const market = m.mo?.type === 'odds' && Array.isArray(m.mo.run) ? m.mo.run : [];
-  const info = m.ended ? 'Odds closed' : m.susp ? 'Market suspended' : 'Odds unavailable';
+  const info = isClosed(m) ? 'Odds closed' : m.susp ? 'Market suspended' : 'Odds unavailable';
   return `<article class="card review-match-card" data-match-id="${esc(m.id)}" onclick="S.reviewMatch(this.dataset.matchId)">
     <div class="review-card-top"><button type="button" class="mini-btn">${esc(m.teams.map(t => t.n).join(' v '))}</button>
       <span class="sub">${state}</span></div>
     <p class="sub">${esc(m.league)}</p>
-    <p class="review-card-score">${esc(score || m.status || (m.started && !m.ended ? 'Score unavailable' : ''))}</p>
-    ${m.oddsSource === 'exchange' ? exchangeCardOdds(m) : !m.ended && !m.susp && market.length ? `<table class="review-odds" aria-label="Match demo odds">
+    <p class="review-card-score">${esc(score || m.status || (m.started && !isClosed(m) ? 'Score unavailable' : ''))}</p>
+    ${m.oddsSource === 'exchange' ? exchangeCardOdds(m) : !isClosed(m) && !m.susp && market.length ? `<table class="review-odds" aria-label="Match demo odds">
       <thead><tr><th scope="col">Demo odds</th><th scope="col">Back</th><th scope="col">Lay</th></tr></thead>
       <tbody>${market.map(r=>`<tr><th scope="row">${esc(r.n)}</th><td class="bk">${reviewPrice(r.b?.[0])}</td><td class="ly">${reviewPrice(r.l?.[0])}</td></tr>`).join('')}</tbody></table>`
       : `<p class="sub">${info}</p>`}
@@ -625,7 +687,7 @@ function reviewMatchCard(m) {
 const freshExchange = m => m?.oddsAvailable === true && Number.isFinite(m.oddsExpiresAt) && m.oddsExpiresAt > Date.now();
 function exchangeCardOdds(m) {
   const rows = m.mo?.run;
-  if (m.ended || m.susp || !freshExchange(m) || !Array.isArray(rows) || !rows.length) return '<p class="sub">Odds unavailable</p>';
+  if (isClosed(m) || m.susp || !freshExchange(m) || !Array.isArray(rows) || !rows.length) return '<p class="sub">Odds unavailable</p>';
   return `<table class="review-odds" aria-label="Exchange odds">
     <thead><tr><th scope="col">Exchange odds</th><th scope="col">Back</th><th scope="col">Lay</th></tr></thead>
     <tbody>${rows.map(r=>`<tr><th scope="row">${esc(r.n)}</th><td class="bk">${reviewPrice(r.b?.[0])}</td><td class="ly">${reviewPrice(r.l?.[0])}</td></tr>`).join('')}</tbody></table>`;
@@ -633,8 +695,9 @@ function exchangeCardOdds(m) {
 function reviewOdds(detail, source = detail?.oddsSource) {
   const exchange = source === 'exchange', label = exchange ? 'Exchange odds' : 'Demo odds';
   const box = body => `<section aria-label="${label}"><h2>${label}</h2><p class="sub">${exchange ? 'Read only · no point placement' : 'Read only · app demo rates, not an external odds feed.'}</p>` + body + '</section>';
-  if (!detail || detail.ended || detail.susp || (exchange && !freshExchange(detail))) return box('<div class="card empty">' +
-    (!detail || exchange ? 'Odds unavailable.' : detail.ended ? 'Match finished · odds closed.' : 'Market suspended.') + '</div>');
+  if (isClosed(detail)) return '<div class="card empty">Odds closed.</div>';
+  if (!detail || detail.susp || (exchange && !freshExchange(detail))) return box('<div class="card empty">' +
+    (!detail || exchange ? 'Odds unavailable.' : 'Market suspended.') + '</div>');
   const markets = Array.isArray(detail.markets) ? detail.markets.filter(m => Array.isArray(m.run) && m.run.length) : [];
   if (!markets.length) return box('<div class="card empty">Odds unavailable.</div>');
   return box(markets.map(m => {
@@ -651,7 +714,7 @@ function reviewLivePanel(m) {
   const board = detail.sc?.[detail.inn] && detail.teams?.[0] && detail.teams?.[1] ? sbar(detail) : '<div class="card empty">Score unavailable.</div>';
   return `<section id="review-summary" tabindex="-1" aria-label="Match score"><h2>Match score</h2>${board}
     <p class="sub">${esc(detail.status || '')}${current?.error ? ' · Updates unavailable' : ''}</p></section>
-    ${approvedIptvFrame(current?.error ? null : current?.detail) || officialBroadcast(m)}
+    ${isClosed(detail) ? '' : approvedIptvFrame(current?.error ? null : current?.detail) || officialBroadcast(m)}
     <div id="review-rates" tabindex="-1">${reviewOdds(current?.error ? null : current?.detail, detail.oddsSource)}</div>`;
 }
 const reviewClock = new Intl.DateTimeFormat('en-IN', { timeZone:'Asia/Kolkata', day:'2-digit', month:'short', year:'numeric', hour:'numeric', minute:'2-digit', second:'2-digit', hour12:true });
@@ -817,7 +880,7 @@ S.adm.pw = async () => { try { const j = await api('/api/password', { old: $('#o
 /* ---------- bet slip ---------- */
 function slipOpen(mkKey, ri, kind, lv, previousRate = null) {
   if (GUEST || ME?.role !== 'user' || CUR?.oddsSource === 'exchange') return;
-  const m = CUR; if (!m || m.susp || m.ended) return toast('Market suspended');
+  const m = CUR; if (!m || isClosed(m) || m.susp) return toast('Market suspended');
   const mk = m.markets?.find(x => x.key === mkKey), r = mk?.run?.[ri];
   if (!r) return;
   const rate = (kind === 'back' ? r.b : r.l)?.[lv || 0];
@@ -841,9 +904,33 @@ function calc() {
   $('#calc').textContent=check.error || `Potential win +${fmt(check.win)} · Required ${fmt(check.risk)} · Available ${fmt(ME.pts)} demo points`;
   $('#pl').disabled=!!check.error;
 }
-async function place() { if (GUEST || CUR?.oddsSource === 'exchange') return; const b = slip; if (!b) return; $('#pl').disabled = true;
-  try { const j = await api('/api/bet', { mid: CUR.id, mk: b.mk, kind: b.kind, rate: b.rate, line: b.line, runner: b.type === 'fancy' ? undefined : b.runner, stake: $('#stk').value }); ME = j.me; slipClose(); toast('Bet placed · ' + fmt(j.bet.stake) + ' points'); loadMatch(); wallet(); }
-  catch (e) { toast(e.message); $('#pl').disabled = false; loadMatch(); } }
+async function place() {
+  if(GUEST||ME?.role!=='user'||!CUR||isClosed(CUR)||CUR.susp||CUR.oddsSource==='exchange')return;
+  const b=slip,button=$('#pl');
+  if(!b||!button||button.disabled)return;
+  const mid=CUR.id,viewEpoch=matchViewEpoch,epoch=sessionEpoch;
+  const sameView=()=>st.tab==='match'&&CUR?.id===mid&&matchViewEpoch===viewEpoch;
+  button.disabled=true;
+  try{
+    const j=await api('/api/bet',{mid,mk:b.mk,kind:b.kind,rate:b.rate,line:b.line,runner:b.type==='fancy'?undefined:b.runner,stake:$('#stk').value});
+    if(epoch!==sessionEpoch||!ME)return;
+    ME=j.me;
+    if(sameView()&&j.bet?.id&&j.bet.mid===mid){
+      appliedMatchRequest=Math.max(appliedMatchRequest,matchRequest+1);
+      MINE=[j.bet,...MINE.filter(x=>x.id!==j.bet.id)];
+      if(slip===b)slipClose();
+      render();
+      document.getElementById?.('match-placed-title')?.scrollIntoView?.({block:'center'});
+      loadMatch();
+    } else if(st.tab==='bets') void bets();
+    toast('Points placed · '+fmt(j.bet?.stake)+' pts');
+    wallet();
+  }catch(e){
+    if(epoch!==sessionEpoch)return;
+    toast(e.message);
+    if(sameView()&&slip===b){if($('#pl'))$('#pl').disabled=false;loadMatch();}
+  }
+}
 function paintQuoteChoice() {
   for (const button of $('#view').querySelectorAll('[data-quote-choice]')) {
     button.setAttribute('aria-pressed', String(button.dataset.quoteChoice === slip?.choice));
@@ -858,6 +945,7 @@ function render() {
   const guestAccount = GUEST && (st.tab === 'bets' || st.tab === 'ledger');
   const html = guestAccount ? '<div class="card empty">Sign in to view your account.<br><button type="button" class="btn ghost" onclick="S.exitGuest()">Sign in</button></div>' : reminder + { home, match, bets: betsV, ledger: ledgerV, board: boardV, rules: rulesV, admin: adminV, review: reviewV, odds: oddsV }[st.tab]();
   const fixtureScroll = $('.fixture-strip')?.scrollLeft;
+  const keepCashOutOpen = $('#view .cashout-preview')?.open;
   const fr = st.tab === 'match' && st.tv && $('#view .tvbox iframe');
   if (fr) {
     const view = $('#view'), t = document.createElement('div'); t.innerHTML = html;
@@ -870,7 +958,8 @@ function render() {
     } else view.replaceChildren(...t.childNodes);
   } else $('#view').innerHTML = html;
   if (fixtureScroll && $('.fixture-strip')) $('.fixture-strip').scrollLeft = fixtureScroll;
-  $('#side').innerHTML = st.tab === 'match' ? side() : '';
+  if (keepCashOutOpen && $('#view .cashout-preview')) $('#view .cashout-preview').open=true;
+  $('#side').innerHTML = '';
 }
 setInterval(() => {
   if (document.hidden || (!ME && !GUEST)) return;
@@ -889,7 +978,7 @@ setInterval(() => {
   }
   if (changed) render();
 }, 1000);
-setInterval(() => { if (!ME && !GUEST) return; if (st.tab === 'match') loadMatch(); if (st.tab === 'review') loadReviewScore(); }, 5000);
+setInterval(() => { if (!ME && !GUEST) return; if (st.tab === 'match') loadMatch(); if (st.tab === 'review') loadReviewScore(); if(st.tab==='odds'&&!document.hidden) loadOdds(false,true); }, 5000);
 setInterval(() => { if (!ME && !GUEST) return; if (ME) loadMe(); if (!document.hidden && (st.tab === 'home' || (st.tab === 'review' && !review.match))) loadList(); }, 15000);
 setInterval(() => { if (ME && st.tab === 'home' && LIST.length === 0) loadList(); }, 3000);
 const setupTicket = new URLSearchParams(location.hash.slice(1)).get('owner-setup');
@@ -900,3 +989,37 @@ if (/^[a-f0-9]{64}$/.test(setupTicket || '')) {
   TOKEN = null; // The guest view never uses or deletes the saved account session.
   showGuest();
 } else boot();
+
+/* ---------- safe web edition refresh (including Android WebView) ---------- */
+const loadedWebRevision=$('meta[name="sena-web-revision"]')?.getAttribute?.('content');
+if(loadedWebRevision && validWebRevision(loadedWebRevision)){
+  let checking=false, reloading=false, startedAt=0;
+  function safeToReloadWeb(){
+    const el=document.activeElement;
+    if(document.hidden || slip || pendingWrites || st.tab!=='home' || location.hash ||
+      $('#owner-setup') || $('#sport-drawer')?.open || $('#wal')?.open ||
+      el?.matches?.('input,textarea,select,[contenteditable="true"]')) return false;
+    if(ME && (!TOKEN || management() || touching)) return false;
+    const loginButton=$('#go');
+    if(!ME&&!GUEST&&(!loginButton||loginButton.disabled))return false;
+    return !$('#uid')?.value&&!$('#pw')?.value&&!$('#nm')?.value;
+  }
+  async function checkWebRelease(){
+    const now=Date.now();
+    if(checking||reloading||now-startedAt<2000||!safeToReloadWeb())return;
+    startedAt=now;
+    checking=true;
+    try{
+      const response=await fetch('/api/web-version',{cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(4000)});
+      if(!response.ok)return;
+      const {revision}=await response.json();
+      const url=nextWebUrl({current:loadedWebRevision,next:revision,href:location.href,safe:safeToReloadWeb(),guest:GUEST});
+      if(url){reloading=true;location.replace(url);}
+    }catch{ /* Keep the current view usable offline. */ }
+    finally{checking=false;}
+  }
+  document.addEventListener('visibilitychange',checkWebRelease);
+  window.addEventListener('pageshow',checkWebRelease);
+  window.addEventListener('focus',checkWebRelease);
+  setInterval(checkWebRelease,30_000);
+}

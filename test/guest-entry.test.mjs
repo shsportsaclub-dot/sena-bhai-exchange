@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import * as slots from '../public/guest-slots.mjs';
 import * as blackjackDemo from '../public/blackjack-demo.mjs';
 import * as rates from '../public/rates.mjs';
+import * as receipts from '../public/points-receipt.mjs';
 
 const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8').replace(/^import .*;$/gm, '');
 function openApp(search, storedToken, fetch) {
@@ -16,7 +17,7 @@ function openApp(search, storedToken, fetch) {
   const storage = new Map(storedToken ? [['sb_tok', storedToken]] : []);
   const context = {addEventListener() {}};
   Object.assign(context, {
-    ...slots, ...rates, ...blackjackDemo, window:context, fetch, URLSearchParams, AbortSignal, location: {hash:'',search,pathname:'/'},
+    ...slots, ...rates, ...blackjackDemo, ...receipts, window:context, fetch, URLSearchParams, AbortSignal, location: {hash:'',search,pathname:'/'},
     history: {replaceState() {}},
     document: {querySelector:id=>id.includes(' iframe')?null:get(id),addEventListener() {}},
     localStorage: {getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
@@ -405,4 +406,36 @@ test('Odds is a separate read-only signed-in tab; it does not fetch on Home or G
   await tick();guest.context.S.go('odds');
   assert.doesNotMatch(guest.get('#tabs').innerHTML,/S\.go\('odds'\)/);
   assert.equal(vm.runInNewContext('st.tab',guest.context),'home');
+});
+
+test('closed match displays the result without active TV or point markets while ended bit is late',()=>{
+ const {context}=openApp('?demo=1',null,()=>new Promise(()=>{}));
+ const html=vm.runInNewContext(`
+   CUR={id:'fixture-final',teams:[{n:'Stars',s:'MLS'},{n:'Heat',s:'BRH'}],league:'BBL',started:true,ended:false,
+      marketClosed:true,resultKnown:true,sc:[{b:119,r:149,w:10},{b:109,r:152,w:5}],inn:1,batFirst:0,
+      status:'Heat won by 5 wickets',markets:[{key:'mo',type:'odds',name:'Match Odds',run:[{n:'Stars',b:[66],l:[67]}]}],live:true,tvVideoId:'abcdefghijk'};
+   match()
+ `,context);
+ assert.match(html,/Heat won by 5 wickets[\s\S]*Odds closed/);
+ assert.doesNotMatch(html,/Live TV|iframe|slipOpen|>66</);
+});
+
+test('point receipts are private, separate Fancy and distinguish conditional from settled values',()=>{
+ const {context}=openApp('?demo=1',null,()=>new Promise(()=>{}));
+ const result=vm.runInNewContext(`
+  GUEST=false;ME={role:'user',id:'one',pts:1000};
+  CUR={id:'match-receipt',teams:[{n:'Blue',s:'B'},{n:'Red',s:'R'}],league:'Cricket',inn:0,sc:[{r:0,w:0,b:0}],batFirst:0,markets:[]};
+  MINE=[
+    {id:'a',mid:CUR.id,type:'odds',kind:'back',runner:'Blue',rate:1.8,stake:100,risk:100},
+    {id:'b',mid:CUR.id,type:'fancy',kind:'yes',runner:'6 overs YES',line:30,stake:40,risk:40,st:'lost',pl:-40},
+    {id:'c',mid:'other-match',type:'odds',kind:'lay',runner:'Wrong',rate:1.8,stake:100,risk:80}];
+  match();
+ `,context);
+ assert.match(result,/Your points on this match/);
+ assert.match(result,/class="pos">\+80 pts/);
+ assert.match(result,/class="neg">−100 pts/);
+ assert.match(result,/Fancy \/ Session[\s\S]*Line 30[\s\S]*class="neg">−40 pts/);
+ assert.match(result,/Cash Out preview[\s\S]*If Blue wins[\s\S]*If Red wins/);
+ assert.doesNotMatch(result,/Wrong|onclick="S.cashOut/);
+ assert.doesNotMatch(vm.runInNewContext("GUEST=true;match()",context),/Your points on this match|6 overs YES/);
 });

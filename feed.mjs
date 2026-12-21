@@ -1,3 +1,4 @@
+import {recordFinalStatus} from './market-close.mjs';
 // Live cricket matches from the scoring server (server-to-server, so no browser CORS problems).
 // If the feed cannot be reached, two demo matches keep the site usable and are labelled DEMO.
 const FEED = (process.env.FEED_URL || 'https://scoring-heroes-api.onrender.com').replace(/\/$/, '');
@@ -21,6 +22,7 @@ function fromList(r) {
   const fresh = old.detailAt && Date.now() - old.detailAt < 45e3;   // the per-match journal is fresher than the list
   const m = { ...old, id: r.id, live: true, league: r.series || '', venue: r.venue || '', teams: T, balls: N, fmt: r.type, rank: r.drawRank ?? 999,
     time: r.dateTimeGMT || r.date || '', started: !!r.started, ended: !!r.ended || !!old.ended, seenAt: Date.now() };
+  recordFinalStatus(m,r.status);
   if (!fresh) { m.sc = sc; m.inn = rows.length > 1 ? 1 : 0; m.batFirst = bf; m.statusText = r.status || old.statusText || ''; }
   if (m.ended && m.winner == null) { m.statusText = r.status || m.statusText; m.winner = winnerFrom(m); if (m.winner === null) delete m.winner; }
   return m;
@@ -39,6 +41,8 @@ export async function refreshDetail(m) {
   if (!m || !m.live) return;
   try {
     const j = await getJSON(FEED + '/api/match-journal?id=' + encodeURIComponent(m.id)); const J = j.journal || {}, sc = J.sc || {};
+    m = matches.get(m.id) || m;
+    for(const status of [J.mi?.status, J.status, sc.status]) recordFinalStatus(m,status);
     const cards = sc.scorecard || []; if (!cards.length) { if (J.ended && J.status) { m.statusText = J.status; m.ended = true; m.winner = winnerFrom(m); } return; }
     const ix = Math.min(1, cards.length - 1), card = cards[cards.length - 1];
     cards.slice(0, 2).forEach((c, i) => { const t = c.totals || {}; if (t.r != null) m.sc[i] = { r: +t.r, w: +t.w || 0, b: oversToBalls(t.o) }; });
@@ -49,7 +53,8 @@ export async function refreshDetail(m) {
     m.batters = m.allBat.filter(b => !b.out).slice(-2);
     const bw = (card.bowling || []).filter(b => b.on || b.current).pop() || (card.bowling || []).slice(-1)[0];
     m.bowler = bw ? { name: bw.bowler?.name || bw.name || '', o: bw.o, r: bw.r, w: bw.w } : null;
-    m.target = sc.live?.target || null;
+    const target = sc.live?.target;
+    m.target = Number.isSafeInteger(target) && target > 0 ? target : null;
     const balls = (J.balls || []).filter(b => { const i = b.inning ?? b.innings; return i == null || +i === ix || +i === ix + 1; }).slice(-18);
     const strip = balls.map(b => { if (b.wicket || b.dismissal || b.out) return 'W'; if (b.wide) return 'wd'; if (b.noball) return 'nb'; return +(b.runs ?? b.batsman_run ?? 0) || 0; });
     if (m.strip && strip.length && (strip.length !== m.strip.length || strip.join() !== m.strip.join())) {

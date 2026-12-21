@@ -10,7 +10,9 @@ import * as feed from './feed.mjs';
 import { accountLedger } from './ledger.mjs';
 import { createProgrammeSync } from './iptv-sync.mjs';
 import { makeExchangeOdds } from './exchange-odds.mjs';
+import { marketClosed, resultKnown } from './market-close.mjs';
 import { createOddsTab } from './odds-tab.mjs';
+import { createWebRelease } from './web-release.mjs';
 const iptvSync = createProgrammeSync({
   config:process.env.SENA_IPTV_PROGRAMMES_JSON,
   guideUrl:process.env.SENA_IPTV_GUIDE_URL
@@ -28,6 +30,7 @@ const marketOddsTab = createOddsTab({
 });
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
+const webRelease = createWebRelease(DIR, process.env.RENDER_GIT_COMMIT);
 const PORT = +process.env.PORT || 8090;
 const DATA = process.env.DATA_FILE || path.join(DIR, 'data', 'sb.json');
 const DB_URL = process.env.DATABASE_URL || '';
@@ -120,9 +123,10 @@ const account = id => typeof id === 'string' && Object.hasOwn(db.users,id) ? db.
 const budget = u => u.role === 'super' ? db.pointReserve : (u.pointBudget ?? 0);
 const wholePoints = n => Number.isSafeInteger(n) && n > 0 && n <= POINT_POOL;
 function view(m, full) {
-  const o = { id: m.id, demo: !!m.demo, league: m.league, teams: m.teams, fmt: m.fmt, balls: m.balls, started: m.started, ended: m.ended, inn: m.inn, sc: m.sc, batFirst: m.batFirst, status: m.statusText, time: m.time, susp: suspended(m), rank: m.rank };
-  const verified = exchangeOdds.enabled ? exchangeOdds.resolve(m, matches.values()) : null;
-  const mk = exchangeOdds.enabled ? (verified ? [verified.market] : []) : buildMarkets({ ...m, plines: m.plines });
+  const closed=marketClosed(m);
+  const o = { id: m.id, demo: !!m.demo, league: m.league, teams: m.teams, fmt: m.fmt, balls: m.balls, started: m.started, ended: m.ended, inn: m.inn, sc: m.sc, batFirst: m.batFirst, status: m.marketFinal || m.statusText, time: m.time, susp: closed || suspended(m), rank: m.rank, marketClosed: closed, resultKnown: resultKnown(m) };
+  const verified = !closed && exchangeOdds.enabled ? exchangeOdds.resolve(m, matches.values()) : null;
+  const mk = closed ? [] : exchangeOdds.enabled ? (verified ? [verified.market] : []) : buildMarkets({ ...m, plines: m.plines });
   o.oddsSource = exchangeOdds.enabled ? 'exchange' : 'demo';
   o.oddsAvailable = !m.ended && mk.length > 0;
   if (verified) o.oddsExpiresAt = verified.expiresAt;
@@ -219,7 +223,8 @@ R['GET /api/market-odds'] = async (req, q) => {
 };
 R['GET /api/matches'] = (req) => [200, { source: feed.source, matches: [...matches.values()].map(m => view(m)).sort((a, b) => (b.started && !b.ended) - (a.started && !a.ended) || a.rank - b.rank) }];
 R['GET /api/iptv-match'] = (_req, b) => {
-  const stream = iptvForMatch(matches.get(String(b.id || '')));
+  const m = matches.get(String(b.id || ''));
+  const stream = m && !marketClosed(m) ? iptvForMatch(m) : null;
   return stream ? [200, { stream }] : [404, { error:'No approved video for this match' }];
 };
 R['GET /api/match'] = async (req, b) => {
@@ -228,12 +233,13 @@ R['GET /api/match'] = async (req, b) => {
   if (m.live && (first || Date.now() - (m.detailAt || 0) > 12e3)) await refreshDetail(m);
   settleAll();
   const u = who(req), mine = u ? db.bets.filter(x => x.uid === u.id && x.mid === m.id) : [];
-  return [200, { match: view(m,true), mine }];
+  return [200, { match: view(matches.get(m.id) || m,true), mine }];
 };
 R['POST /api/bet'] = (req, b) => {
   if (exchangeOdds.enabled) return [409, { error:'Exchange odds are read-only; demo points cannot be placed in this mode' }];
   const u = who(req); if (!u) return [401, { error: 'Login' }]; if (u.role !== 'user') return [403,{error:'Player account required'}]; daily(u);
   const m = matches.get(String(b.mid || '')); if (!m) return [404, { error: 'Match not found' }];
+  if (marketClosed(m)) return [409, { error: 'Odds closed' }];
   if (suspended(m)) return [409, { error: 'Market suspended, try again' }];
   const stake=typeof b.stake==='number' ? b.stake : typeof b.stake==='string' && /^\d+$/.test(b.stake.trim()) ? Number(b.stake) : NaN;
   const mk = buildMarkets(m), kind = String(b.kind);
@@ -406,6 +412,8 @@ await load();
 http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x'), key = req.method + ' ' + u.pathname, ip = req.headers['x-forwarded-for']?.split(',')[0] || req.socket.remoteAddress;
   const send = (code, obj) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj)); };
+  if (webRelease.serve(req,res,u.pathname)) return;
+  if (key === 'GET /api/web-version') return send(200, { revision: webRelease.revision });
   if (ownerResetInFlight && u.pathname.startsWith('/api/') && key !== 'POST /api/owner-setup') return send(503, { error: 'Owner setup in progress; retry shortly' });
   if (storageFailed && req.method === 'POST' && u.pathname.startsWith('/api/') && !['/api/owner-setup','/api/login','/api/session/activity'].includes(u.pathname)) return send(503,{error:'Primary storage unavailable; changes are disabled'});
   if (R[key]) {
@@ -418,6 +426,6 @@ http.createServer(async (req, res) => {
   if (u.pathname === '/health') return send(200, { ok: true, source: feed.source, matches: matches.size, marketOddsEnabled: marketOddsTab.configured });
   let f = path.normalize(path.join(DIR, 'public', u.pathname === '/' ? 'index.html' : u.pathname));
   if (!f.startsWith(path.join(DIR, 'public'))) { res.writeHead(403); return res.end(); }
-  fs.readFile(f, (e, d) => { if (e) { fs.readFile(path.join(DIR, 'public', 'index.html'), (e2, d2) => { res.writeHead(e2 ? 404 : 200, { 'content-type': TYPES['.html'] }); res.end(d2 || 'Not found'); }); return; }
+  fs.readFile(f, (e, d) => { if (e) return webRelease.shell(req,res);
     res.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream', 'cache-control': /\.(png)$/.test(f) ? 'max-age=86400' : 'no-cache' }); res.end(d); });
 }).listen(PORT, () => { console.log('Sena Bhai on :' + PORT); loop(); setInterval(loop, 15000); });

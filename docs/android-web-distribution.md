@@ -1,0 +1,5 @@
+# Browser and installed app updates
+
+The login screen downloads the pinned, previously delivered Sena Bhai Android test APK directly from the app origin. It is build `1.0.0-test` / version code 1, an Android Debug-signed package, not a Play Store release. The checked-in distribution copy matches the originally issued file; the server verifies its SHA-256 before serving it.
+
+A Render deploy updates the website, not the APK. The installed test app opens the website in an Android WebView. After reopening once to load the updater-enabled website, a visible app page checks the Render web revision every 30 seconds and on foreground/focus, and automatically reloads a changed edition at a safe moment on Home or an empty sign-in screen. The reload is same-origin and does not clear saved sign-in; a temporary network failure at start keeps the existing token. Open match/points, management, owner setup and active sign-in views defer the refresh. A different native APK still requires Android's install confirmation and the original signing key for an in-place upgrade. This work does not add silent APK installation, publish a new APK, or change the test signer.
