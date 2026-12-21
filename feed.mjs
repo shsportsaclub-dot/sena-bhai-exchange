@@ -1,4 +1,4 @@
-import {observeBallEvents} from './score-ball-events.mjs';
+import {observeBallEvents,buildBallTimeline} from './score-ball-events.mjs';
 import {recordFinalStatus} from './market-close.mjs';
 import {officialDomesticClosure} from './official-domestic-closure.mjs';
 // Live cricket matches from the scoring server (server-to-server, so no browser CORS problems).
@@ -57,6 +57,7 @@ export async function refreshDetail(m) {
     m = matches.get(m.id) || m;
     for(const status of [J.mi?.status, J.status, sc.status]) recordFinalStatus(m,status);
     observeBallEvents(m,J);
+    if(Array.isArray(J.balls))m.ballTimeline=buildBallTimeline(J.balls,m.fmt);
     const cards = sc.scorecard || []; if (!cards.length) { if (J.ended && J.status) { m.statusText = J.status; m.ended = true; m.winner = winnerFrom(m); } return; }
     if(isTestFormat(m.fmt)){
       m.testInnings=cards.slice(0,4).filter(c=>c.totals?.r!=null).map(c=>({team:String(c.inning??'').replace(/ innings.*$/i,''),r:+c.totals.r,w:+c.totals.w||0,b:oversToBalls(c.totals.o)}));

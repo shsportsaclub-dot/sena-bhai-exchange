@@ -13,7 +13,7 @@ test('no live odds means no placement; both match controls enforce their scope a
  const fixture={id:'match-a',type:'t20',series:'Big Bash League',teams:[{name:'Team A'},{name:'Team B'}],started:true,ended:false,dateTimeGMT:new Date().toISOString().slice(0,19),status:'In progress'};
  const upstream=createServer((req,res)=>{
    res.setHeader('content-type','application/json');
-   res.end(JSON.stringify(req.url.startsWith('/api/live')?{matches:[fixture]}:{journal:{started:true,ended:false}}));
+   res.end(JSON.stringify(req.url.startsWith('/api/live')?{matches:[fixture]}:{journal:{started:true,ended:false,balls:[{id:'1.0.1',inning:1,over:0,ball:1,runs:0},{id:'1.0.2',inning:1,over:0,ball:2,runs:4,four:true}]}}));
  });
  const listen=s=>new Promise(resolve=>s.listen(0,'127.0.0.1',()=>resolve(s.address().port)));
  const up=await listen(upstream),tmp=createServer(),port=await listen(tmp);
@@ -35,6 +35,9 @@ test('no live odds means no placement; both match controls enforce their scope a
   for(let i=0;;i++){try{if((await call('/api/matches')).json.matches.some(x=>x.id===fixture.id))break;}catch(e){if(i>=100)throw e;}if(i>=100)throw Error('Fixture not loaded');await delay(30);}
   const [root,a,b,p,q]=await Promise.all(['root','admin-a','admin-b','user-a','user-b'].map(login));assert.ok(root&&a&&b&&p&&q);
   const initial=(await detail(p)).json.match;
+  assert.deepEqual(initial.ballTimeline[0].balls,[{label:'0.1',result:'0',code:'dot'},{label:'0.2',result:'4',code:'four'}]);
+  assert.deepEqual((await detail(root)).json.match.ballTimeline,initial.ballTimeline);
+  assert.deepEqual((await detail(a)).json.match.ballTimeline,initial.ballTimeline);
   assert.equal(initial.pointsMarketEnabled,false);assert.deepEqual(initial.markets,[]);
   const rejected=await call('/api/bet',p,{mid:fixture.id,mk:'mo',runner:'Team A',kind:'back',rate:1.91,stake:10});
   assert.equal(rejected.status,409);assert.match(rejected.json.error,/Verified market odds unavailable/);
