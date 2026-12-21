@@ -8,8 +8,13 @@ const oversToBalls = o => { const [a, b] = String(o ?? 0).split('.'); return (+a
 const formatBalls = t => /odi|50/i.test(t) ? 300 : /t10/i.test(t) ? 60 : /test/i.test(t) ? 0 : 120;
 const low = s => String(s || '').toLowerCase();
 export function winnerFrom(m) {
-  const s = low(m.statusText); if (/\btie|tied|no result|abandon|draw/.test(s)) return -1;
-  const i = m.teams.findIndex(t => s.startsWith(low(t.n)) && /( won| beat)/.test(s)); return i;
+  const s = low(m.statusText).trim().replace(/\s+/g,' ');
+  if (/^(?:match\s+)?(?:tie|tied|no result|abandoned|drawn|cancelled|canceled)(?:\b|[.!]?$)/.test(s)) return -1;
+  const i = m.teams.findIndex(t => {
+    const name=low(t.n).trim().replace(/\s+/g,' ');
+    return name && s.startsWith(name+' ') && /^(?:won|wins)(?: by \d+ (?:runs?|wickets?)(?:\b.*)?| \((?:dls|dl|d\/l|super over)[^)]*\)| on a super over)?[.!]?$/.test(s.slice(name.length+1));
+  });
+  return i<0 ? null : i;
 }
 async function getJSON(url, ms = 12000) { const r = await fetch(url, { signal: AbortSignal.timeout(ms), headers: { accept: 'application/json' } }); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }
 function fromList(r) {
