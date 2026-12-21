@@ -379,10 +379,17 @@ html[data-match-theme=night]{color-scheme:dark}
 .fixture-prices.is-unavailable .ly{background:#f1bfce}
 .odds-change-notice{margin:6px 0 9px;padding:8px 10px;border:1px solid var(--gold);border-radius:7px;background:var(--pn2);color:var(--tx);font-weight:700}
 
-/* Sena category pictograms and explicitly temporary team marks. */
-.sport-mark{width:24px;height:24px;flex:0 0 24px;padding:3px;box-sizing:border-box;border-radius:7px;background:#1d3b48;color:#a5dfda}
-#sport-directory button[data-category=casino] .sport-mark,#sport-directory button[data-category=aviator] .sport-mark{color:#f5ce88;background:#433626}
+/* Sena Cutline: original cut corners, a signal stroke, and ice/gold inks. */
+.sport-mark{--sena-plate:#0b2738;--sena-rim:#3d8196;--sena-track:#244e65;--sena-ink:#a6efff;--sena-accent:#f4c674;width:31px;height:31px;flex:0 0 31px;overflow:visible}
+.sena-icon-frame{fill:var(--sena-plate);stroke:var(--sena-rim);stroke-width:1.05}
+.sena-icon-track{fill:none;stroke:var(--sena-track);stroke-width:.8}
+.sena-icon-glyph{fill:none;stroke:var(--sena-ink);stroke-width:1.8;filter:drop-shadow(0 0 1.2px #6dcced60)}
+.sena-icon-accent{fill:none;stroke:var(--sena-accent);stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round}
+#sport-directory button[data-category] .sport-mark{--sena-plate:#2b2430;--sena-rim:#966e56;--sena-track:#5c4346;--sena-ink:#ffe0a0;--sena-accent:#f4b1b6}
 #sport-directory button:disabled{cursor:default;opacity:.78}
 .mc-logo.mc-placeholder{display:inline-grid;place-items:center;border-radius:6px;background:#233b50;color:#d6e8f0;font-size:9px;font-weight:750;letter-spacing:.1px;line-height:1}
 .fixture-team .mc-logo.mc-placeholder{font-size:6px}
-[data-match-theme=day] .sport-mark,[data-match-theme=day] .mc-logo.mc-placeholder{background:#dcecf0;color:#234d62}
+[data-match-theme=day] .sport-mark{--sena-plate:#e5f2f4;--sena-rim:#478297;--sena-track:#a0c1cc;--sena-ink:#174d68;--sena-accent:#9a601e}
+[data-match-theme=day] .sena-icon-glyph{filter:none}
+[data-match-theme=day] #sport-directory button[data-category] .sport-mark{--sena-plate:#f8ece5;--sena-rim:#a26e55;--sena-track:#cead98;--sena-ink:#673c2b;--sena-accent:#9a542e}
+[data-match-theme=day] .mc-logo.mc-placeholder{background:#dcecf0;color:#234d62}

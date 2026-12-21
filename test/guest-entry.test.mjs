@@ -660,3 +660,13 @@ test('unverified Silver placeholder is local and distinct from real flags and ap
  assert.match(vm.runInNewContext("mcLogo('india',{n:'India',s:'IND'})",context),/\/flags\/in\.svg/);
  assert.doesNotMatch(vm.runInNewContext("mcLogo('sydney-sixers',{n:'Sydney Sixers',s:'SIX'})",context),/Temporary team badge/);
 });
+
+test('Sena signature icon framing retains a unique glyph for each category',()=>{
+ const {context}=openApp('?demo=1',null,()=>new Promise(()=>{}));
+ const marks=vm.runInNewContext("SPORT_DIRECTORY.map(([id])=>sportMark(id))",context);
+ assert.equal(marks.length,15);
+ assert.ok(marks.every(m=>/class="sena-icon-frame"/.test(m)&&/class="sena-icon-accent"/.test(m)));
+ const glyphs=marks.map(m=>m.split('class="sena-icon-glyph"')[1]?.split('</g>')[0]);
+ assert.equal(new Set(glyphs).size,15);
+ assert.ok(marks.every(m=>!m.includes('http')));
+});
