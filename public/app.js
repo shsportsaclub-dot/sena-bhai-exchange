@@ -764,7 +764,7 @@ function mcQuoteMarkup(prices,ticker=false){
     '<span class="'+style+'"'+(ticker?' title="'+label+' '+price+'"':'')+'>'+(ticker?'':label+' ')+price+'</span>').join('')+'</span>';
 }
 
-const compactOddsFormat='decimal';
+const compactOddsFormat='board';
 function compactMarketQuotes(m,now){
   if(!freshExchange(m))return [];
   return selectCompactPrices((m.teams??[]).map(t=>{
@@ -775,7 +775,9 @@ function compactMarketQuotes(m,now){
 function compactMarketBadge(quote){
   if(!quote)return '';
   const shown=formatCompactPrice(quote.price,compactOddsFormat);
-  const binding=compactOddsFormat==='profit'? ` title="${esc(quote.label+' decimal '+formatCompactPrice(quote.price))}"`:'';
+  if(!shown)return '';
+  const label=(quote.label==='Back'?'Favourite · ':'')+quote.label+' '+shown+' · market decimal '+formatCompactPrice(quote.price);
+  const binding=` aria-label="${esc(label)}" title="${esc(label)}"`;
   return `<span class="mc-rates score-single-quote"><span class="${quote.style}"${binding}>${quote.label} ${esc(shown)}</span></span>`;
 }
 

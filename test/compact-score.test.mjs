@@ -36,8 +36,11 @@ test('picks the favourite Back and the other team Lay, with unchanged market odd
  assert.deepEqual(selectCompactPrices(rows.slice().reverse()).map(x=>x.label),['Lay','Back']);
  assert.deepEqual(selectCompactPrices([{...rows[0]},{...rows[1],back:1.65}]),[]);
  assert.deepEqual(selectCompactPrices([{...rows[0]},{...rows[1],lay:null}]),[]);
- assert.equal(formatCompactPrice(1.01,'profit'),'0.01');
- assert.equal(formatCompactPrice(1.99,'profit'),'0.99');
- assert.equal(formatCompactPrice(2,'profit'),'1.00');
+ assert.equal(formatCompactPrice(1.01,'board'),'01');
+ assert.equal(formatCompactPrice(1.99,'board'),'99');
+ assert.equal(formatCompactPrice(2,'board'),'1.00');
+ assert.equal(formatCompactPrice(1.27,'board'),'27');
+ assert.equal(formatCompactPrice(1.67,'board'),'67');
+ assert.equal(formatCompactPrice(2.54,'board'),'1.54');
  assert.equal(formatCompactPrice(2,'decimal'),'2.00');
 });

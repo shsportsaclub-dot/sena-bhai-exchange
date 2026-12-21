@@ -78,5 +78,9 @@ export function selectCompactPrices(rows){
 }
 export function formatCompactPrice(price,format='decimal'){
   if(!Number.isFinite(price)||price<=1)return '';
-  return (format==='profit'?price-1:price).toFixed(2);
+  if(format!=='board')return price.toFixed(2);
+  const profitHundredths=Math.round(price*100)-100;
+  if(!Number.isSafeInteger(profitHundredths)||profitHundredths<1)return '';
+  // Compact board convention: 1.67 displays as 67; 2.54 displays as 1.54.
+  return profitHundredths<100?String(profitHundredths).padStart(2,'0'):(profitHundredths/100).toFixed(2);
 }
