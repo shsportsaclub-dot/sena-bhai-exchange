@@ -68,3 +68,19 @@ export function scoreMetrics(match){
   }
   return {crr,projection,chase,comparison};
 }
+
+export function selectCompactPrices(rows){
+  if(!Array.isArray(rows)||rows.length!==2||!rows.every(r=>r?.team&&Number.isFinite(r.back)&&Number.isFinite(r.lay)&&r.back>1&&r.lay>=r.back)||rows[0].team===rows[1].team||rows[0].back===rows[1].back)return [];
+  const favourite=rows[0].back<rows[1].back?0:1;
+  return rows.map((row,i)=>i===favourite
+    ?{team:row.team,label:'Back',style:'bk',price:row.back}
+    :{team:row.team,label:'Lay',style:'ly',price:row.lay});
+}
+export function formatCompactPrice(price,format='decimal'){
+  if(!Number.isFinite(price)||price<=1)return '';
+  if(format!=='board')return price.toFixed(2);
+  const profitHundredths=Math.round(price*100)-100;
+  if(!Number.isSafeInteger(profitHundredths)||profitHundredths<1)return '';
+  // Compact board convention: 1.67 displays as 67; 2.54 displays as 1.54.
+  return profitHundredths<100?String(profitHundredths).padStart(2,'0'):(profitHundredths/100).toFixed(2);
+}

@@ -562,3 +562,5 @@ html:has(.match-tv-dock .tvbox.is-theater){overflow:hidden}
 .score-batting-dot{position:absolute;top:6px;right:6px;width:8px;height:8px;background:var(--ok);border-radius:50%;box-shadow:0 0 6px var(--ok)}
 .compact-mid{min-width:0;padding:5px 2px;align-self:center}.compact-mid .big{color:var(--gold);font-size:clamp(20px,7vw,30px)}.compact-mid small{opacity:1;letter-spacing:0;overflow-wrap:anywhere;color:var(--tx)}.compact-mid .compact-target,.compact-mid .compact-projection b{color:var(--gold)}
 .compact-no-price{color:var(--mu)}.same-ball-scores{border-top:1px solid var(--ln);grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px 10px;padding:4px 3px;font-size:11px}.same-ball-scores b{color:var(--gold)}
+
+.score-single-quote.mc-rates{padding:0;background:none}.score-single-quote.mc-rates .bk{background:#8dd5ff;color:#10283c}.score-single-quote.mc-rates .ly{background:#ffc2d3;color:#3f1730}.score-single-quote.mc-rates span{font-weight:850;padding:2px 5px;border-radius:4px}

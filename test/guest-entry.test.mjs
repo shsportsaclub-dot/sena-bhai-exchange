@@ -810,16 +810,19 @@ test('management sees fresh read-only Back and Lay, plus both sides of the net w
 test('review shows red team names and its own verified odds beside each team, with marked ball-by-ball overs',()=>{
  const {context}=openApp('?demo=1',null,async()=>response({matches:[]}));
  const html=vm.runInNewContext(`GUEST=false; ME={role:'admin'}; const now=Date.now();
- const m={id:'m',started:true,teams:[{n:'Falcons'},{n:'Stars'}],oddsSource:'exchange',oddsAvailable:true,oddsExpiresAt:now+50000,marketOdds:{updatedAt:now,expiresAt:now+50000,runners:[{name:'Stars',back:2.5,lay:2.54},{name:'Falcons',back:1.65,lay:1.66}]},ballTimeline:[{inning:1,over:2,complete:true,balls:[{label:'1.6',result:'W',code:'out'}]},{inning:1,over:3,complete:false,balls:[{label:'2.1',result:'Wd +2',code:'wide'}]}]};reviewLivePanel(m)`,context);
- assert.match(html,/class="review-team-name">Falcons[\s\S]*Back 1\.65[\s\S]*Lay 1\.66[\s\S]*class="review-team-name">Stars[\s\S]*Back 2\.5[\s\S]*Lay 2\.54/);
+ const m={id:'m',started:true,teams:[{n:'Falcons'},{n:'Stars'}],oddsSource:'exchange',oddsAvailable:true,oddsExpiresAt:now+50000,marketOdds:{updatedAt:now,expiresAt:now+50000,runners:[{name:'Stars',back:2.5,lay:2.54},{name:'Falcons',back:1.67,lay:1.68}]},ballTimeline:[{inning:1,over:2,complete:true,balls:[{label:'1.6',result:'W',code:'out'}]},{inning:1,over:3,complete:false,balls:[{label:'2.1',result:'Wd +2',code:'wide'}]}]};reviewLivePanel(m)`,context);
+ assert.match(html,/class="review-team-name">Falcons[\s\S]*Back 67[\s\S]*class="review-team-name">Stars[\s\S]*Lay 1\.54/);
+ assert.doesNotMatch(html,/Lay 1\.66|Back 2\.50/);
  assert.match(html,/Ball by ball[\s\S]*Over 2[\s\S]*1\.6[\s\S]*>W<[\s\S]*End of over 2[\s\S]*Over 3[\s\S]*2\.1[\s\S]*Wd \+2/);
 });
 
 test('compact score puts team badges and odds beside the scores and highlights the current batting side',()=>{
  const {context}=openApp('?demo=1',null,async()=>response({matches:[]}));
- const html=vm.runInNewContext(`GUEST=false;ME={role:'admin'};const now=Date.now(); const m={id:'score-test',started:true,fmt:'T20',inn:1,batFirst:0,teams:[{n:'India',s:'IND'},{n:'Australia',s:'AUS'}],sc:[{r:170,w:5,b:120},{r:91,w:2,b:63}],comparison:{r:80,w:1,b:63},chase:{target:171,runsLeft:80,ballsLeft:57,rrr:8.42,r:91,b:63},oddsAvailable:true,oddsExpiresAt:now+50000,marketOdds:{updatedAt:now,expiresAt:now+50000,runners:[{name:'India',back:1.65,lay:1.66},{name:'Australia',back:2.5,lay:2.54}]}};sbar(m)`,context);
- assert.match(html,/aria-label="India"[\s\S]*\/flags\/in\.svg[\s\S]*Back 1\.65/);
+ const html=vm.runInNewContext(`GUEST=false;ME={role:'admin'};const now=Date.now(); const m={id:'score-test',started:true,fmt:'T20',inn:1,batFirst:0,teams:[{n:'India',s:'IND'},{n:'Australia',s:'AUS'}],sc:[{r:170,w:5,b:120},{r:91,w:2,b:63}],comparison:{r:80,w:1,b:63},chase:{target:171,runsLeft:80,ballsLeft:57,rrr:8.42,r:91,b:63},oddsAvailable:true,oddsExpiresAt:now+50000,marketOdds:{updatedAt:now,expiresAt:now+50000,runners:[{name:'India',back:1.67,lay:1.68},{name:'Australia',back:2.5,lay:2.54}]}};sbar(m)`,context);
+ assert.match(html,/aria-label="India"[\s\S]*\/flags\/in\.svg[\s\S]*Back 67/);
  assert.match(html,/91-2[\s\S]*CRR 8\.67[\s\S]*RRR 8\.42[\s\S]*80 runs left[\s\S]*57 balls left/);
  assert.match(html,/aria-label="Australia"[\s\S]*Batting now[\s\S]*\/flags\/au\.svg/);
+ assert.equal((html.match(/class="(?:bk|ly)"/g)||[]).length,2);
+ assert.match(html,/aria-label="Australia"[\s\S]*Lay 1\.54/);
  assert.match(html,/At 10\.3 overs[\s\S]*80-1[\s\S]*91-2/);
 });
