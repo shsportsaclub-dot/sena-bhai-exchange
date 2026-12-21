@@ -616,3 +616,23 @@ test('signed-in Home has no recurring free-points banner and management gets a s
  assert.match(view("matchVisibilityControl({visibilityControl:{globalHidden:true,hidden:true}})"),/Hidden by Super Admin[\s\S]*disabled/);
  assert.equal(view("ME={role:'user'}; matchVisibilityControl({visibilityControl:{ownHidden:false}})"),'');
 });
+
+test('Home defaults to Upcoming without open live fixtures, but preserves explicit choices', async () => {
+  const match=(id,started,other={})=>({id,started,fmt:'test',teams:[{n:id},{n:'Opposition'}],time:'2026-12-22T08:15:00Z',...other});
+  const upcoming=match('next-match',false);
+  const {context,get}=openApp('?demo=1',null,async()=>response({source:'live',matches:[
+    upcoming,match('closed-match',true,{marketClosed:true}),match('old-match',true,{ended:true}),match('demo-only',true,{demo:true})
+  ]}));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(get('#sports').innerHTML,/class="on" onclick="S.go\('home','upcoming'\)"/);
+  assert.match(get('#view').innerHTML,/class="mc-match" data-match-id="next-match"/);
+  assert.doesNotMatch(get('#view').innerHTML,/class="mc-match" data-match-id="closed-match"/);
+  vm.runInNewContext(`LIST.push(${JSON.stringify(match('live-match',true,{susp:true}))}); render();`,context);
+  assert.match(get('#sports').innerHTML,/class="on" onclick="S.go\('home','inplay'\)"/);
+  assert.match(get('#view').innerHTML,/class="mc-match" data-match-id="live-match"/);
+  assert.doesNotMatch(get('#view').innerHTML,/class="mc-match" data-match-id="next-match"/);
+  vm.runInNewContext("S.go('home','upcoming')",context);
+  assert.match(get('#view').innerHTML,/class="mc-match" data-match-id="next-match"/);
+  vm.runInNewContext("S.go('home')",context);
+  assert.match(get('#view').innerHTML,/class="mc-match" data-match-id="live-match"/);
+});
