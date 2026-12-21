@@ -489,3 +489,10 @@ html:has(.match-tv-dock .tvbox.is-theater){overflow:hidden}
 .screen-code-row{display:flex;justify-content:center;align-items:center;gap:10px;margin:6px 0}
 .screen-code-row output{font-weight:800;letter-spacing:.18em;font-variant-numeric:tabular-nums}
 #screen-code-note{margin-bottom:8px}
+
+.account-search-panel{padding:10px 12px;margin:10px 0;border:1px solid var(--ln);border-radius:10px;background:var(--pn)}
+.account-search-panel label{display:block;color:var(--tx);font-size:15px;font-weight:800;margin-bottom:5px}
+.account-search-panel>div{position:relative}
+.account-search-panel span{position:absolute;left:10px;top:10px;color:var(--tx);font-size:20px;line-height:1;pointer-events:none}
+.account-search-panel input{width:100%;min-height:42px;padding:8px 10px 8px 33px;border:1px solid var(--ln);border-radius:7px;background:var(--pn2);color:var(--tx);font:inherit}
+.account-search-panel input:focus-visible{outline:2px solid var(--gold);outline-offset:1px}

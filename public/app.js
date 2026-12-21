@@ -906,7 +906,10 @@ S.matchHistory=mid=>{
   const chosen=CUR?.id===mid?CUR.teams?.map(t=>t.n).join(' vs '):null;
   const time=CUR?.id===mid?mcTime(CUR):0, defaults=localHistoryDefaults();
   const playedDay=time?new Date(time+19800000).toISOString().slice(0,10):'';
-  if(playedDay>=istDate(-365)&&playedDay<defaults.from)defaults.from=playedDay;
+  if(playedDay>=istDate(-365)&&playedDay<defaults.from){
+    const before=new Date(time+19800000-9*86400000).toISOString().slice(0,10);
+    defaults.from=before<istDate(-365)?istDate(-365):before;defaults.to=playedDay;
+  }
   BETS_PAGE={...defaults,mid,matches:[{id:mid,name:chosen||mid}]};
   go('bets','all');
 };
@@ -1293,16 +1296,16 @@ function adminV() {
   const totals = rows => rows.reduce((a,u)=>({count:a.count+(u.placementTotals?.count||0),points:a.points+(u.placementTotals?.points||0)}),{count:0,points:0});
   const stats = (summary={}) => `${fmt(summary.points)} points placed · ${fmt(summary.count)} recorded placements`;
   const summary = owner ? `<section class="card" aria-label="Exchange totals" style="padding:12px"><b>Exchange totals</b><p>${stats(ADM.placementTotals)}</p><small class="sub">All recorded placements across users</small></section>` : '';
-  const actions = u => `${(u.role==='admin'?u.budget:u.pts)>0 ? `<button class="mini-btn" onclick="S.adm.returnPoints(this,'${u.id}',${u.role==='admin'?u.budget:u.pts})">Return Points</button> ` : ''}<button class="mini-btn" onclick="S.adm.reset('${u.id}')">New password</button> <button class="mini-btn ${u.blocked ? '' : 'red'}" onclick="S.adm.block('${u.id}',${!u.blocked})">${u.blocked ? 'Unblock' : 'Block'}</button> <button type="button" class="mini-btn red" data-delete-account="${esc(u.id)}" onclick="S.adm.deleteAccount(this,this.dataset.deleteAccount)">Delete Account</button>`;
+  const actions = u => `${(u.role==='admin'?u.budget:u.pts)>0 ? `<button class="mini-btn" onclick="S.adm.returnPoints(this,'${u.id}',${u.role==='admin'?u.budget:u.pts})" title="Return points"><span aria-hidden="true">−</span> Return Points</button> ` : ''}<button class="mini-btn" onclick="S.adm.reset('${u.id}')">Reset Password</button> <button class="mini-btn ${u.blocked ? '' : 'red'}" onclick="S.adm.block('${u.id}',${!u.blocked})" aria-label="${u.blocked?'Unblock account':'Block account'}" title="${u.blocked?'Unblock account':'Block account'}"><span aria-hidden="true">${u.blocked?'✓':'⊘'}</span></button> <button type="button" class="mini-btn red" data-delete-account="${esc(u.id)}" onclick="S.adm.deleteAccount(this,this.dataset.deleteAccount)" aria-label="Delete Account" title="Delete Account"><span aria-hidden="true">🗑</span></button>`;
   const rows = (list, kind) => list.length ? list.map(u => `<div class="form" data-account-search="${esc(u.name+' '+u.id)}" style="margin:8px 0"><b>${esc(u.name)}</b> <span class="sub">${esc(u.id)}${u.blocked ? ' · BLOCKED' : ''}</span><p>${kind === 'admin' ? 'Remaining allocation: ' + fmt(u.budget) + ' · Users: ' + fmt(u.userCount||0) : owner ? stats(u.placementTotals) : 'Balance: ' + fmt(u.pts) + ' · ' + stats(u.placementTotals)}</p>
-    ${u.blocked ? '' : kind === 'admin' ? `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}',true)">Allocate Points</button> ` : `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}')">Add Points</button> `}${kind==='user'&&!owner?`<button type="button" class="mini-btn" data-history-player="${esc(u.id)}" onclick="S.adm.openPlayerHistory(this.dataset.historyPlayer)">View Bet History</button> `:''}${actions(u)}</div>`).join('') : '<p class="sub">No accounts yet.</p>';
-  const group=(label,list,adminAccount)=>`<section class="account-group"><h3>${esc(label)} · ${fmt(list.length)} users</h3><p class="sub">${stats(totals(list))}</p>${adminAccount?rows([adminAccount],'admin'):''}${rows(list,'user')}</section>`;
+    ${u.blocked ? '' : kind === 'admin' ? `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}',true)"><span aria-hidden="true">+</span> Allocate Points</button> ` : `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}')"><span aria-hidden="true">+</span> Add Points</button> `}${kind==='user'&&!owner?`<button type="button" class="mini-btn" data-history-player="${esc(u.id)}" onclick="S.adm.openPlayerHistory(this.dataset.historyPlayer)">View Bet History</button> `:''}${actions(u)}</div>`).join('') : '<p class="sub">No accounts yet.</p>';
+  const group=(label,list,adminAccount)=>`<section class="account-group" data-account-group><h3>${esc(label)} · ${fmt(list.length)} users</h3><p class="sub">${stats(totals(list))}</p>${adminAccount?rows([adminAccount],'admin'):''}${rows(list,'user')}</section>`;
   const grouped=owner?[
     ...admins.map(a=>group(a.name+' ('+a.id+')',users.filter(u=>u.managerId===a.id),a)),
     ...(users.some(u=>u.managerId===ME.id)?[group('Created by Super Admin',users.filter(u=>u.managerId===ME.id))]:[]),
     ...(users.some(u=>!u.managerId)?[group('Manager not recorded',users.filter(u=>!u.managerId))]:[])
   ].join(''):rows(users,'user');
-  const listing = `<label for="account-search">Find an account</label><input type="search" id="account-search" placeholder="Name or login ID" oninput="S.adm.filter(this.value)">
+  const listing = `<section class="account-search-panel" aria-label="Find User"><label for="account-search">Find User</label><div><span aria-hidden="true">⌕</span><input type="search" id="account-search" placeholder="Search by name or Login ID" oninput="S.adm.filter(this.value)"></div></section>
     <p id="account-no-match" class="sub" hidden>No matching accounts.</p>
     <h2>${owner ? 'Admins and their users' : 'My Users'} (${users.length})</h2>${grouped||'<p class="sub">No accounts yet.</p>'}`;
   return `${heading}${accountsError ? retry : ''}${summary}${owner?listing:''}
@@ -1316,6 +1319,7 @@ function adminV() {
 S.adm.filter = value => {
   const needle=value.trim().toLocaleLowerCase(),rows=[...document.querySelectorAll('[data-account-search]')];
   for(const row of rows)row.hidden=!row.dataset.accountSearch.toLocaleLowerCase().includes(needle);
+  for(const group of document.querySelectorAll('[data-account-group]'))group.hidden=!!needle&&![...group.querySelectorAll('[data-account-search]')].some(row=>!row.hidden);
   $('#account-no-match').hidden=!needle||rows.some(x=>!x.hidden);
 };
 S.adm.create = async role => { try { const j = await api('/api/admin/create', { name: $('#cn').value, id: $('#ci').value, password: $('#cp').value, role }); NEWCRED = { id: j.user.id, pw: j.password }; await admin(); } catch (e) { $('#cerr').textContent = e.message; } };
@@ -1367,11 +1371,11 @@ S.adm.grant = async (button, id, allocate=false) => {
   finally { button.disabled=false; }
 };
 S.adm.returnPoints = async (button,id,balance) => {
-  const raw=prompt('Points to return from '+id+' to the original funding reserve. Leave the full amount to reset this balance to zero.',String(balance));
+  const raw=prompt('How many points should be returned from '+id+'? Current balance: '+fmt(balance)+' points. Enter the exact amount.','');
   if(raw===null)return;
   const amount=Number(raw);
   if(!/^\d+$/.test(raw.trim())||!Number.isSafeInteger(amount)||amount<1||amount>balance)return toast('Enter whole points within the displayed balance');
-  if(!confirm('Return '+fmt(amount)+' demo points from '+id+' to the original funding reserve?'))return;
+  if(!confirm('Return '+fmt(amount)+' points from '+id+'? The balance will be '+fmt(balance-amount)+' points.'))return;
   const key=JSON.stringify([ME.id,'return',id,amount,balance]),requestId=pendingGrants.get(key)??crypto.randomUUID();
   pendingGrants.set(key,requestId);button.disabled=true;
   try {await api('/api/admin/reset-points',{id,expected:balance,amount,requestId});pendingGrants.delete(key);await admin();toast(fmt(amount)+' demo points returned');}
