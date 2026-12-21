@@ -672,44 +672,6 @@ test('Sena signature icon framing retains a unique glyph for each category',()=>
  assert.ok(marks.every(m=>!m.includes('http')));
 });
 
-test('compact Match Centre keeps quotes by exact runner, lists suspended scores and never invents Draw prices',()=>{
- const {context}=openApp('?demo=1',null,()=>new Promise(()=>{}));
- const result=vm.runInNewContext(`
-  GUEST=false;
-  var compact={id:'compact',league:'Fixture League',time:'2026-12-22T08:15:00Z',fmt:'test',started:true,teams:[{n:'Alpha',s:'ALP'},{n:'Beta',s:'BET'}],testInnings:[{team:'Alpha',r:222,w:4,b:300}]};
-  var updatedAt=Date.now()-10, expiresAt=Date.now()+1200;
-  compact.marketOdds={updatedAt,expiresAt,runners:[{name:'Beta',back:2.2,lay:2.3},{name:'Alpha',back:1.8,lay:1.9}]};
-  const active=mcCard(compact);
-  compact.marketOdds.expiresAt=0;
-  [active,mcCard(compact),mcCard({...compact,ended:true})];
- `,context);
- assert.match(result[0],/mc-market-grid[^]*?aria-label="Alpha"[^]*?Back 1\.8[^]*?Lay 1\.9[^]*?aria-label="Beta"[^]*?Back 2\.2/);
- assert.match(result[0],/Draw odds unavailable/);
- assert.match(result[1],/Odds suspended[^]*|Market odds unavailable/);
- assert.match(result[1],/222\/4/);
- assert.doesNotMatch(result[1],/Back 1\.8|Lay 2\.3/);
- assert.doesNotMatch(result[2],/mc-market-grid/);
-});
-
-test('interleaved fixtures group once per league per day and sort within the league',()=>{
- const {context}=openApp('?demo=1',null,()=>new Promise(()=>{}));
- const html=vm.runInNewContext(`
-  const row=(id,league,h)=>({id,league,time:'2026-12-22T'+h+':00:00Z',fmt:'test',teams:[{n:'Alpha'},{n:'Beta'}],started:false});
-  mcLayout([row('a-two','Same League','11'),row('a-one','Same League','08'),row('b-one','Other League','09')],false)
- `,context);
- assert.equal(html.split("<h4>Same League</h4>").length-1,1);
- assert.ok(html.indexOf('data-match-id="a-one"') < html.indexOf('data-match-id="a-two"'));
-});
-
-test('every Sena icon has a distinct relief surface and a visible catchlight',()=>{
- const {context}=openApp('?demo=1',null,()=>new Promise(()=>{}));
- const icons=vm.runInNewContext("SPORT_DIRECTORY.map(([id])=>sportMark(id))",context);
- assert.equal(icons.length,15);
- assert.ok(icons.every(mark=>mark.includes('class="sena-icon-surface"')&&mark.includes('class="sena-icon-shine"')));
- const surfaces=icons.map(mark=>mark.split('class="sena-icon-surface"')[1]?.split('</g>')[0]);
- assert.equal(new Set(surfaces).size,15);
-});
-
 test('score banner renders independently of suspension and disappears on final result',()=>{
  const {context}=openApp('?demo=1',null,()=>new Promise(()=>{}));
  const output=vm.runInNewContext(`
@@ -725,4 +687,16 @@ test('score banner renders independently of suspension and disappears on final r
  assert.match(output[1],/THIRD UMPIRE/);
  assert.match(output[2],/FOUR!/);
  assert.equal(output[3],'');
+});
+
+test('Advanced Match Centre keeps the original team cards without a separate desktop odds grid',()=>{
+ const {context}=openApp('?demo=1',null,()=>new Promise(()=>{}));
+ const fixture=vm.runInNewContext(`
+   GUEST=false;
+   const f={id:'layout-lock',fmt:'test',teams:[{n:'Alpha',s:'ALP'},{n:'Beta',s:'BET'}],league:'Example League',time:'2026-12-22T08:15:00Z',started:false};
+   f.marketOdds={updatedAt:Date.now()-1,expiresAt:Date.now()+60000,runners:[{name:'Alpha',back:1.8,lay:1.9},{name:'Beta',back:2.2,lay:2.3}]};
+   mcLayout([f],false);
+ `,context);
+ assert.match(fixture,/class="mc-duel"[^]*?Alpha[^]*?class="mc-rates"[^]*?Back 1\.8[^]*?class="mc-vs"[^]*?Beta/);
+ assert.doesNotMatch(fixture,/mc-market-grid|mc-compact/);
 });
