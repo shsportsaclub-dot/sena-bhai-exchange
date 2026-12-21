@@ -10,6 +10,7 @@ import * as feed from './feed.mjs';
 import { accountLedger } from './ledger.mjs';
 import { createProgrammeSync } from './iptv-sync.mjs';
 import { makeExchangeOdds } from './exchange-odds.mjs';
+import { probeStarsHeat } from './one-match-odds.mjs';
 const iptvSync = createProgrammeSync({
   config:process.env.SENA_IPTV_PROGRAMMES_JSON,
   guideUrl:process.env.SENA_IPTV_GUIDE_URL
@@ -21,6 +22,11 @@ const exchangeOdds = makeExchangeOdds({
   exchangeKey:process.env.SENA_ODDS_EXCHANGE_KEY,pollMs:process.env.SENA_ODDS_POLL_MS
 });
 exchangeOdds.start();
+if (!exchangeOdds.enabled) {
+  void probeStarsHeat({key:process.env.SENA_ODDS_API_KEY}).then(result=>{
+    if(result.status!=='skipped')console.log('one-match-odds-probe '+JSON.stringify(result));
+  }).catch(()=>console.log('one-match-odds-probe {"status":"request_failed"}'));
+}
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const PORT = +process.env.PORT || 8090;
