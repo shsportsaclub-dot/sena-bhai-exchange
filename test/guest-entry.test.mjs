@@ -18,7 +18,7 @@ function openApp(search, storedToken, fetch) {
   Object.assign(context, {
     ...slots, ...rates, ...blackjackDemo, window:context, fetch, URLSearchParams, AbortSignal, location: {hash:'',search,pathname:'/'},
     history: {replaceState() {}},
-    document: {querySelector:get,addEventListener() {}},
+    document: {querySelector:id=>id.includes(' iframe')?null:get(id),addEventListener() {}},
     localStorage: {getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
     setInterval() {}, scrollTo() {},
   });
@@ -29,9 +29,8 @@ const response = (body, ok=true) => ({ok,status:ok?200:503,json:async()=>body});
 test('direct demo opens at 1,000 and preserves an existing sign-in without authenticated requests', () => {
   const requests = [];
   const {get,storage} = openApp('?demo=1','saved-account', p=>{requests.push(p);return new Promise(()=>{});});
-  assert.match(get('#view').innerHTML, /Cricket · Guest Demo/);
-  get('#guest-slots').onclick();
-  assert.match(get('#view').innerHTML, /Slot Demo/);
+  assert.match(get('#view').innerHTML, /Guest preview/);
+  assert.doesNotMatch(get('#view').innerHTML, /Slot Demo|Spin/);
   assert.equal(get('#pts').textContent,'1,000');
   assert.equal(storage.get('sb_tok'),'saved-account');
   assert.deepEqual(requests, ['/api/matches']);
@@ -41,9 +40,8 @@ test('guest entry still works after the login session check fails', async () => 
   await new Promise(resolve=>setImmediate(resolve));
   await get('#go').onclick();
   get('#guest').onclick();
-  assert.match(get('#view').innerHTML, /Cricket · Guest Demo/);
-  get('#guest-slots').onclick();
-  assert.match(get('#view').innerHTML, /Slot Demo/);
+  assert.match(get('#view').innerHTML, /Guest preview/);
+  assert.doesNotMatch(get('#view').innerHTML, /Slot Demo|Spin/);
   assert.equal(get('#pts').textContent,'1,000');
   assert.equal(storage.has('sb_tok'),false);
 });
@@ -94,4 +92,31 @@ test('the sign-in-only arcade keeps both games separate from the account and net
   assert.equal(vm.runInNewContext("ME.pts",context),675);
   assert.deepEqual(requests,['/api/matches']);
   assert.match(vm.runInNewContext("ME={id:'friend-two',pts:1}; arcadeV()",context),/Blackjack · 1,000 demo points/);
+});
+
+test('Guest uses signed-in home and match templates without enabling account actions', async () => {
+  const requests=[];
+  const fixture={id:'one',league:'League',teams:[{n:'First',s:'F'},{n:'Second',s:'S'}],inn:0,sc:[{b:0},{b:0}],batFirst:0,markets:[],mo:{run:[]},started:true};
+  const {context,get}=openApp('?demo=1','saved',async (path,opts)=>{
+    requests.push([path,opts?.headers?.authorization,opts?.method]);
+    return response(path.includes('matches')?{source:'live',matches:[fixture]}:{match:fixture,mine:[]});
+  });
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(get('#view').innerHTML,/First v Second/);
+  assert.doesNotMatch(get('#view').innerHTML,/Slot Demo|Casino Demo|Spin/);
+  assert.match(get('#tabs').innerHTML,/Home.*My Bets.*Ledger.*Rules/);
+  vm.runInNewContext("open('one')",context);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(get('#view').innerHTML,/id="sb"/);
+  vm.runInNewContext("go('ledger')",context);
+  assert.match(get('#view').innerHTML,/Sign in to view your account/);
+  assert.deepEqual(requests,[['/api/matches',undefined,'GET'],['/api/match?id=one',undefined,'GET']]);
+});
+
+test('signed-in home never renders a demo promotion or demo matches',()=>{
+ const {context}=openApp('?demo=1',null,()=>new Promise(()=>{}));
+ const output=vm.runInNewContext(`GUEST=false; ME={role:'user'}; SOURCE='demo';
+ LIST=[{demo:true,started:true,teams:[{n:'EXAMPLE'},{n:'DEMO'}]}]; home()`,context);
+ assert.match(output,/Match feed unavailable/);
+ assert.doesNotMatch(output,/Casino Demo|EXAMPLE|Spin/);
 });

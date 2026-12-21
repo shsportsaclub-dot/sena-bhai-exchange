@@ -8,6 +8,7 @@ const pendingGrants = new Map();
 const ls = { get(k) { try { return localStorage.getItem('sb_' + k) } catch { return null } }, set(k, v) { try { v == null ? localStorage.removeItem('sb_' + k) : localStorage.setItem('sb_' + k, v) } catch { } } };
 let ledger = {entries:[],accounts:[]}, ledgerSeq = 0;
 let TOKEN = ls.get('tok'), ME = null, SET = {}, LIST = [], SOURCE = '', CUR = null, MINE = [], USED = 0, slip = null, lastPx = {}, lastEv = 0;
+let GUEST = false;
 const st = { tab: 'home', filter: 'inplay', mid: null, tv: true };
 async function api(p, body, autoLogout = true) {
   const requestToken = TOKEN;
@@ -18,7 +19,7 @@ async function api(p, body, autoLogout = true) {
   if (!r.ok) throw new Error(j.error || 'Error'); return j;
 }
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('on'), 2600); }
-window.S = { go, open, claimTv, showVirtual: () => { st.virtual = true; render(); }, slipOpen, slipClose, place, setStake, logout, arcadeAction, adm: {} };
+window.S = { go, open, claimTv, showVirtual: () => { st.virtual = true; render(); }, slipOpen, slipClose, place, setStake, logout, exitGuest, arcadeAction, adm: {} };
 
 /* ---------- idle session ---------- */
 const SESSION_PACE_MS = 5000;
@@ -109,88 +110,25 @@ async function boot(notice = '') {
   $('#guest').onclick = () => showGuest();
   $('#pw').onkeydown = e => { if (e.key === 'Enter') $('#go').click(); };
 }
-function showGuest(direct = false) {
+function showGuest() {
   if (TOKEN || ME) return;
-  const guest = createGuestSlots();
-  let mode = 'cricket', last = null, note = 'Match three symbols.';
-  const sports = [['cricket','Cricket'],['football','Football / Soccer'],['volleyball','Volleyball']];
-  $('#sports').hidden = false;
-  $('#tabs').hidden = $('#wal').hidden = false;
+  GUEST = true;
+  st.tab = 'home'; st.filter = 'inplay'; st.mid = null; CUR = null; MINE = []; LIST = []; SOURCE = '';
+  $('#wal').open = false;
+  $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = false;
+  $('#account-signout').textContent = 'Back to Login';
+  $('#account-signout').onclick = exitGuest;
+  render();
+  void loadList();
+}
+function exitGuest() {
+  if (!GUEST) return;
+  GUEST = false; st.tab = 'home'; st.mid = null; CUR = null;
+  $('#wal').open = false;
+  $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true;
   $('#side').innerHTML = '';
-  function wallet() {
-    $('#uname').textContent = 'Guest Demo';
-    $('#pts').textContent = fmt(guest.balance);
-    $('#exp').textContent = 'Demo points only';
-    $('#wallet-net').hidden = $('#manage-accounts').hidden = true;
-    $('#account-signout').textContent = 'Back to Login';
-  }
-  function display() {
-    wallet();
-    $('#sports').innerHTML = sports.map(([key,label]) => '<button type="button" data-guest-sport="'+key+'" aria-pressed="'+(mode===key)+'" class="'+(mode===key?'on':'')+'">'+label+'</button>').join('');
-    $('#sports').querySelectorAll('[data-guest-sport]').forEach(b => b.onclick = () => select(b.dataset.guestSport));
-    $('#tabs').innerHTML = `<button id="guest-slots" class="${mode === 'slots' ? 'on' : ''}" aria-pressed="${mode === 'slots'}">Slot Demo</button><button id="guest-cricket" class="${mode === 'cricket' ? 'on' : ''}" aria-pressed="${mode === 'cricket'}">Sports</button><button id="guest-exit">Back to Login</button>`;
-    $('#guest-slots').onclick = () => select('slots');
-    $('#guest-cricket').onclick = () => select('cricket');
-    const exitGuest = () => {
-      $('#wal').open = false;
-      $('#sports').hidden = true;
-      if (direct === true) { location.assign(location.pathname); return; }
-      $('#tabs').hidden = $('#wal').hidden = true;
-      $('#tabs').innerHTML = '';
-      boot();
-    };
-    $('#guest-exit').onclick = exitGuest;
-    $('#account-signout').onclick = exitGuest;
-    if (mode === 'slots') {
-      const reels = last?.reels ?? GUEST_SYMBOLS.slice(0,3);
-      $('#view').innerHTML = `<section class="card guest-demo" aria-labelledby="guest-title">
-        <div class="guest-kicker">PLAY-POINTS ONLY</div><h2 id="guest-title">Slot Demo</h2>
-        <p>Start with 1,000 demo points. No money or prizes.</p>
-        <div class="guest-reels" id="guest-reels">${reels.map(x=>`<span role="img" aria-label="${x.label}">${x.icon}</span>`).join('')}</div>
-        <p class="guest-note" id="guest-note" role="status">${esc(note)}</p>
-        <div class="guest-actions"><button class="btn" id="guest-spin"${guest.balance < SPIN_POINTS ? ' disabled' : ''}>Spin · ${SPIN_POINTS} demo points</button>
-        <button class="btn ghost" id="guest-reset">Reset to 1,000</button></div>
-        <p class="sub">Three matching symbols add ${MATCH_POINTS} demo points. Points reset on entry and never link to a real account.</p><p><a href="/iptv-demo.html">Open IPTV Player Demo</a></p>
-      </section>${androidDownloads()}`;
-      $('#guest-spin').onclick = () => {
-        const result = guest.spin();
-        if (!result) return;
-        last = result;
-        note = result.reward ? `Three match! +${result.reward} demo points.` : 'No match.';
-        if (guest.balance < SPIN_POINTS) note += ' Reset the demo to spin again.';
-        $('#guest-reels').querySelectorAll('span').forEach((el,i)=>{el.textContent=last.reels[i].icon;el.setAttribute('aria-label',last.reels[i].label);});
-        $('#guest-note').textContent = note;
-        $('#guest-spin').disabled = guest.balance < SPIN_POINTS;
-        wallet();
-      };
-      $('#guest-reset').onclick = () => {
-        guest.reset();last=null;note='Demo reset to 1,000 points.';
-        display();$('#guest-reset').focus();
-      };
-      return;
-    }
-    if (mode !== 'cricket') {
-      const label = sports.find(([key]) => key === mode)?.[1] || 'Sports';
-      $('#view').innerHTML = `<h2 id="guest-title">${esc(label)}</h2><div class="card empty">No feed connected for this sport.</div>`;
-      return;
-    }
-    $('#view').innerHTML = `<h2 id="guest-title">Cricket · Guest Demo</h2><div id="demo-matches" aria-live="polite" class="card empty">Loading matches…</div>${androidDownloads()}`;
-    const list = $('#demo-matches');
-    api('/api/matches').then(j => {
-      if (!list.isConnected) return;
-      const matches=(Array.isArray(j.matches) ? j.matches : []).filter(m=>m.teams?.length===2).slice(0,8);
-      list.innerHTML=matches.length ? matches.map((m,i)=>`<button type="button" class="btn ghost guest-match-button" data-guest-match="${i}"><b>${esc(m.teams[0].n)} vs ${esc(m.teams[1].n)}</b><span class="sub"> · ${m.demo || j.source==='demo' ? 'DEMO · ' : ''}${esc(m.status || 'Open score')}</span></button>`).join('') : 'No matches to preview right now.';
-      list.querySelectorAll('[data-guest-match]').forEach(b => b.onclick = () => {
-        const m=matches[Number(b.dataset.guestMatch)];
-        if (!m) return;
-        $('#view').innerHTML = `<button id="guest-match-back" type="button" class="btn ghost">Back to Cricket</button><h2 id="guest-title">${esc(m.teams[0].n)} vs ${esc(m.teams[1].n)}</h2><div class="card form"><b>${m.demo || j.source==='demo' ? 'DEMO · ' : ''}${esc(m.status || 'Match Preview')}</b><p>${esc(line(m) || 'Score not available yet.')}</p></div>`;
-        $('#guest-match-back').onclick=() => select('cricket');
-        $('#guest-match-back').focus();
-      });
-    }).catch(()=>{if(list.isConnected) list.textContent='Match preview unavailable.';});
-  }
-  function select(next) { mode=next;display();scrollTo(0,0);$('#guest-title').tabIndex=-1;$('#guest-title').focus(); }
-  select('cricket');
+  if (new URLSearchParams(location.search).get('demo') === '1') { location.assign(location.pathname); return; }
+  boot();
 }
 function logout(notice = '') { $('#wal').open = false; resetArcade(); sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; PW_LATER = false; pendingGrants.clear(); ledger={entries:[],accounts:[]};ledgerSeq++; NEWCRED = null; BETS = []; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; TOKEN = null; ME = null; ls.set('tok', null); $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
 function start() {
@@ -205,7 +143,14 @@ function start() {
   $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = false; loadList(); render(); }
 
 /* ---------- data ---------- */
-async function loadList() { try { const j = await api('/api/matches'); LIST = j.matches; SOURCE = j.source; if (st.tab === 'home') render(); } catch { } }
+async function loadList() {
+  try {
+    const j = await api('/api/matches');
+    LIST = Array.isArray(j.matches) ? j.matches.filter(m => !m.demo) : [];
+    SOURCE = j.source || 'live';
+  } catch { if (SOURCE && SOURCE !== 'unavailable') return; SOURCE = 'unavailable'; }
+  if (st.tab === 'home') render();
+}
 let matchViewEpoch = 0, matchRequest = 0, appliedMatchRequest = 0;
 async function loadMatch() {
   const mid = st.mid, epoch = matchViewEpoch;
@@ -222,6 +167,13 @@ async function loadMatch() {
 }
 async function loadMe() { if (checkIdle()) return; try { const j = await api('/api/me'); ME = j.me; SET = j.settings; setIdleClock(j); wallet(); } catch { } }
 function wallet() {
+  if (GUEST) {
+    $('#uname').textContent = 'Guest Demo';
+    $('#pts').textContent = fmt(1000);
+    $('#exp').textContent = 'Preview only';
+    $('#wallet-net').hidden = $('#manage-accounts').hidden = true;
+    return;
+  }
   if (!ME) return;
   $('#uname').textContent = ME.name;
   $('#pts').textContent = fmt(ME.pts);
@@ -236,11 +188,11 @@ function wallet() {
 function flash(t) { const sb = $('#sb'); if (!sb) return; sb.classList.remove('flash'); void sb.offsetWidth; sb.dataset.ev = t; sb.classList.add('flash'); }
 
 /* ---------- navigation ---------- */
-function go(tab, f) { st.tab = tab; if (f) st.filter = f; if (tab !== 'match') { st.mid = null; CUR = null; } slipClose(); render(); scrollTo(0, 0); if (tab === 'home') loadList(); if (tab === 'bets') bets(); if (tab === 'board') board(); if (tab === 'admin') admin(); if (tab === 'ledger') loadLedger(); }
+function go(tab, f) { if (tab === 'arcade' || (GUEST && !['home','bets','ledger','rules'].includes(tab))) return; st.tab = tab; if (f) st.filter = f; if (tab !== 'match') { st.mid = null; CUR = null; } slipClose(); render(); scrollTo(0, 0); if (tab === 'home') loadList(); if (GUEST) return; if (tab === 'bets') bets(); if (tab === 'board') board(); if (tab === 'admin') admin(); if (tab === 'ledger') loadLedger(); }
 function open(id) { matchViewEpoch++; st.virtual = false; st.tv = true; st.tab = 'match'; st.mid = id; CUR = null; lastEv = 0; render(); scrollTo(0, 0); loadMatch(); }
 function claimTv() { st.tv = !st.tv; render(); }
 function nav() {
-  $('#sports').innerHTML = [['inplay', '🔴 In-Play'], ['upcoming', '📅 Upcoming'], ['all', '🏏 Cricket'], ['done', '✅ Results']].map(([k, n]) => `<button class="${st.filter === k && st.tab === 'home' ? 'on' : ''}" onclick="S.go('home','${k}')">${n}</button>`).join('');
+  $('#sports').innerHTML = [['inplay', '🔴 In-Play'], ['upcoming', '📅 Upcoming'], ['all', '🏏 Cricket'], ['done', '✅ Results'], ['football', 'Football / Soccer'], ['volleyball', 'Volleyball']].map(([k, n]) => `<button class="${st.filter === k && st.tab === 'home' ? 'on' : ''}" onclick="S.go('home','${k}')">${n}</button>`).join('');
   const I = { ledger:'<path d="M4 3h16v18H4z M7 7v2h10V7zm0 5v2h10v-2z"/>', home: '<path d="M3 11l9-8 9 8v10h-6v-6H9v6H3z"/>', bets: '<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/>', board: '<path d="M4 21V10h4v11zm6 0V4h4v17zm6 0v-7h4v7z"/>', rules: '<path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/>', admin: '<path d="M12 12a4 4 0 100-8 4 4 0 000 8zm-8 9c0-4 4-6 8-6s8 2 8 6z"/>' };
   const tabs = [['home', 'Home'], ['bets', 'My Bets'], ['ledger','Ledger'], ['rules', 'Rules']]; if (ME && /admin|super/.test(ME.role)) tabs.push(['admin', ME.role === 'super' ? 'Super Admin' : 'Admin']);
   $('#tabs').innerHTML = tabs.map(([k, n]) => `<button class="${st.tab === k || (k === 'home' && st.tab === 'match') ? 'on' : ''}" onclick="S.go('${k}')"><svg viewBox="0 0 24 24" fill="currentColor">${I[k]}</svg>${n}</button>`).join('');
@@ -249,11 +201,13 @@ function nav() {
 /* ---------- views ---------- */
 const line = m => { if (!m.started && !m.sc[0].b) return ''; const a = m.teams[m.batFirst], b = m.teams[1 - m.batFirst], s = m.sc; return `${a.s} ${s[0].r}/${s[0].w} (${ov(s[0].b)})` + (m.inn || s[1].b ? ` · ${b.s} ${s[1].r}/${s[1].w} (${ov(s[1].b)})` : ''); };
 function home() {
-  const F = st.filter, list = LIST.filter(m => F === 'inplay' ? m.started && !m.ended : F === 'upcoming' ? !m.started && !m.ended : F === 'done' ? m.ended : true);
-  let h = `<div class="banner"><p>Free points only · <b>no money, no deposits, no withdrawals</b>.</p></div>
-  <section class="card arcade-link"><div><b>Casino Demo</b><p class="sub">Blackjack and Slots · play points only</p><a href="/iptv-demo.html">IPTV Player Demo</a></div><button type="button" class="btn ghost" onclick="S.go('arcade')">Open Demo</button></section>`;
-  if (SOURCE === 'demo') h += `<div class="note">Live match feed is not reachable right now. Showing DEMO matches. Real matches come back automatically.</div>`;
-  if (!LIST.length) h += `<div class="card empty">Loading matches…</div>`; else if (!list.length) h += `<div class="card empty">No matches here right now.</div>`;
+  const F = st.filter, list = LIST.filter(m => !m.demo).filter(m => F === 'inplay' ? m.started && !m.ended : F === 'upcoming' ? !m.started && !m.ended : F === 'done' ? m.ended : true);
+  const unavailableSport = F === 'football' ? 'Football / Soccer' : F === 'volleyball' ? 'Volleyball' : '';
+  let h = GUEST ? '<div class="banner"><p>Guest preview · <b>1,000 demo points</b> · <button type="button" class="mini-btn" onclick="S.exitGuest()">Sign in</button></p></div>' : '<div class="banner"><p>Free points only · <b>no money, no deposits, no withdrawals</b>.</p></div>';
+  if (unavailableSport) return h + '<h2>' + unavailableSport + '</h2><div class="card empty">No feed connected for this sport.</div>';
+  if (SOURCE === 'demo' || SOURCE === 'unavailable') return h + '<div role="status" class="card empty">Match feed unavailable. Try again shortly.</div>';
+  if (!SOURCE) h += '<div class="card empty">Loading matches…</div>';
+  else if (!list.length) h += '<div class="card empty">No matches here right now.</div>';
   const g = {}; for (const m of list) (g[m.league] = g[m.league] || []).push(m);
   for (const [lg, ms] of Object.entries(g)) {
     h += `<h2>${F === 'inplay' ? '<span class="dot"></span>' : ''}${esc(lg)}</h2>`;
@@ -324,13 +278,14 @@ function sbar(m) {
 }
 function px(mk, ri, kind, v, sub, lv) {
   const key = `${CUR.id}:${mk.key}:${ri}:${kind}:${lv || 0}`, old = lastPx[key]; lastPx[key] = v; const c = old == null || old === v ? '' : (v > old ? 'up' : 'dn');
-  return `<button class="px ${kind === 'back' || kind === 'yes' ? 'bk' : 'ly'} ${lv ? 'dim' : ''} ${c}" onclick="S.slipOpen('${mk.key}',${ri},'${kind}',${lv || 0})"><b>${v}</b><small>${sub || ''}</small></button>`;
+  return `<button class="px ${kind === 'back' || kind === 'yes' ? 'bk' : 'ly'} ${lv ? 'dim' : ''} ${c}" ${GUEST ? 'disabled' : ''} onclick="S.slipOpen('${mk.key}',${ri},'${kind}',${lv || 0})"><b>${v}</b><small>${sub || ''}</small></button>`;
 }
 const plOf = (mk, name) => MINE.filter(b => !b.st && b.mk === mk).reduce((a, b) => { const won = b.runner === name, back = b.kind === 'back', r = b.type === 'bm' ? b.rate / 100 : b.rate - 1; return a + (back ? (won ? b.stake * r : -b.stake) : (won ? -b.stake * r : b.stake)); }, 0);
 function match() {
   const m = CUR; if (!m) return `<button class="back" onclick="S.go('home')">‹ Back</button><div class="card empty">Loading match…</div>`;
   let h = `<button class="back" onclick="S.go('home')">‹ ${esc(m.league)}</button><div class="mtitle">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</div>` + sbar(m) + `<div class="status">${esc(m.status)}</div>`;
-  if(ME.role==='user') h += `<div class="lim">Available demo balance: <b>${fmt(ME.pts)}</b> points</div>`;
+  if(GUEST) h += '<div class="lim">Guest preview · 1,000 demo points · Read only</div>';
+  if(ME?.role==='user') h += `<div class="lim">Available demo balance: <b>${fmt(ME.pts)}</b> points</div>`;
   h += `<div class="tvbar"><span>📺 Live TV</span><button class="sw ${st.tv ? 'on' : ''}" type="button" aria-label="Live TV" role="switch" aria-checked="${st.tv}" onclick="S.claimTv()"><i></i></button></div>`;
   if (st.tv) {
     const vid = !m.demo && /^[\w-]{11}$/.test(m.tvVideoId || '') ? m.tvVideoId : null;
@@ -541,6 +496,7 @@ S.adm.pw = async () => { try { const j = await api('/api/password', { old: $('#o
 
 /* ---------- bet slip ---------- */
 function slipOpen(mkKey, ri, kind, lv) {
+  if (GUEST) return;
   const m = CUR; if (!m || m.susp) return toast('Market suspended'); const mk = m.markets.find(x => x.key === mkKey), r = mk.run[ri];
   slip = mk.type === 'fancy' ? { mk: r.key, mkName: r.n, type: 'fancy', kind, line: kind === 'no' ? r.no : r.yes, runner: `${r.n} ${kind.toUpperCase()}` } : { mk: mk.key, mkName: mk.name, type: mk.type, kind, rate: (kind === 'back' ? r.b : r.l)[lv || 0], runner: r.n };
   const e = $('#slip'), isB = kind === 'back' || kind === 'yes'; e.className = 'slip on ' + (isB ? 'b' : 'l');
@@ -557,23 +513,24 @@ function calc() {
   $('#calc').textContent=check.error || `Potential win +${fmt(check.win)} · Required ${fmt(check.risk)} · Available ${fmt(ME.pts)} demo points`;
   $('#pl').disabled=!!check.error;
 }
-async function place() { const b = slip; if (!b) return; $('#pl').disabled = true;
+async function place() { if (GUEST) return; const b = slip; if (!b) return; $('#pl').disabled = true;
   try { const j = await api('/api/bet', { mid: CUR.id, mk: b.mk, kind: b.kind, rate: b.rate, line: b.line, runner: b.type === 'fancy' ? undefined : b.runner, stake: $('#stk').value }); ME = j.me; slipClose(); toast('Bet placed · ' + fmt(j.bet.stake) + ' points'); loadMatch(); wallet(); }
   catch (e) { toast(e.message); $('#pl').disabled = false; loadMatch(); } }
 function slipClose() { $('#slip').className = 'slip'; slip = null; }
 
 /* ---------- render loop ---------- */
 function render() {
-  if (!ME) return; nav(); wallet();
-  const reminder = ME.needsPasswordChange && !PW_LATER ? '<div class="form" role="status"><b>You signed in with a temporary password.</b><p class="sub">Choose your own password, or continue and change it later.</p><button class="btn" onclick="S.adm.pwNow()">Change password</button> <button class="btn ghost" onclick="S.adm.pwLater()">Later</button></div>' : '';
-  const html = reminder + { home, match, bets: betsV, ledger: ledgerV, board: boardV, rules: rulesV, admin: adminV, arcade:arcadeV }[st.tab]();
+  if (!ME && !GUEST) return; nav(); wallet();
+  const reminder = ME?.needsPasswordChange && !PW_LATER ? '<div class="form" role="status"><b>You signed in with a temporary password.</b><p class="sub">Choose your own password, or continue and change it later.</p><button class="btn" onclick="S.adm.pwNow()">Change password</button> <button class="btn ghost" onclick="S.adm.pwLater()">Later</button></div>' : '';
+  const guestAccount = GUEST && (st.tab === 'bets' || st.tab === 'ledger');
+  const html = guestAccount ? '<div class="card empty">Sign in to view your account.<br><button type="button" class="btn ghost" onclick="S.exitGuest()">Sign in</button></div>' : reminder + { home, match, bets: betsV, ledger: ledgerV, board: boardV, rules: rulesV, admin: adminV }[st.tab]();
   const fr = st.tab === 'match' && st.tv && $('#view .tvbox iframe');
   if (fr) { const t = document.createElement('div'); t.innerHTML = html; const nb = t.querySelector('.tvbox'); if (nb && nb.querySelector('iframe')?.getAttribute('src') === fr.getAttribute('src')) nb.replaceWith(fr.parentNode); $('#view').replaceChildren(...t.childNodes); }
   else $('#view').innerHTML = html;
   $('#side').innerHTML = st.tab === 'match' ? side() : '';
 }
-setInterval(() => { if (!ME) return; if (st.tab === 'match') loadMatch(); }, 4000);
-setInterval(() => { if (!ME) return; loadMe(); if (st.tab === 'home') loadList(); }, 15000);
+setInterval(() => { if (!ME && !GUEST) return; if (st.tab === 'match') loadMatch(); }, 4000);
+setInterval(() => { if (!ME && !GUEST) return; if (ME) loadMe(); if (st.tab === 'home') loadList(); }, 15000);
 setInterval(() => { if (ME && LIST.length === 0) loadList(); }, 3000);
 const setupTicket = new URLSearchParams(location.hash.slice(1)).get('owner-setup');
 if (/^[a-f0-9]{64}$/.test(setupTicket || '')) {
@@ -581,5 +538,5 @@ if (/^[a-f0-9]{64}$/.test(setupTicket || '')) {
   ownerSetup(setupTicket);
 } else if (new URLSearchParams(location.search).get('demo') === '1') {
   TOKEN = null; // The guest view never uses or deletes the saved account session.
-  showGuest(true);
+  showGuest();
 } else boot();

@@ -13,7 +13,7 @@ test('top balance opens a native profile menu with separate net and sign out',()
 test('wallet renders net from settled wins less losses, not from balance or exposure',()=>{
  const body = app.slice(app.indexOf('function wallet() {',app.indexOf('async function loadMe')),app.indexOf('function flash'));
  const nodes=new Map();
- const env={ $:k=>{if(!nodes.has(k)) nodes.set(k,{});return nodes.get(k);},fmt:n=>String(n),ME:{role:'super',name:'Owner',pts:900,exposure:50,won:120,lost:100}};
+ const env={ GUEST:false, $:k=>{if(!nodes.has(k)) nodes.set(k,{});return nodes.get(k);},fmt:n=>String(n),ME:{role:'super',name:'Owner',pts:900,exposure:50,won:120,lost:100}};
  const ctx=vm.createContext(env);vm.runInContext(body+'wallet()',ctx);
  assert.equal(nodes.get('#pts').textContent,'900');
  assert.equal(nodes.get('#wallet-net').textContent,'Net +20');
@@ -32,4 +32,3 @@ test('profile logout invokes existing sign-out and admin shortcut is role-gated'
  assert.match(app,/#manage-accounts'\)\.onclick[\s\S]{0,220}go\('admin'\)/);
  assert.match(app,/id="user-accounts"/);
 });
- test('guest enters Cricket by default with other sports labeled when unavailable',()=>{const guest=app.slice(app.indexOf('function showGuest'),app.indexOf('function logout'));assert.match(guest,/select\('cricket'\);\s*}/);assert.match(guest,/Football \/ Soccer/);assert.match(guest,/No feed connected for this sport/);assert.match(guest,/data-guest-match/);});
