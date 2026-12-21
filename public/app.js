@@ -35,7 +35,7 @@ async function api(p, body, autoLogout = true) {
   } finally { if(body) pendingWrites--; }
 }
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('on'), 2600); }
-window.S = { go, open, toggleMatchTheme, openHomeQuote, claimTv, showVirtual: () => { st.virtual = true; render(); }, slipOpen, slipClose, place, setStake, logout, exitGuest, arcadeAction, sport, filterSports, reviewMatch, reviewBack, loadReview, filterReview, jumpReview, loadOdds, adm: {} };
+window.S = { go, open, toggleMatchTheme, openHomeQuote, claimTv, showVirtual: () => { st.virtual = true; render(); }, slipOpen, slipClose, place, setStake, addStake, logout, exitGuest, arcadeAction, sport, filterSports, reviewMatch, reviewBack, loadReview, filterReview, jumpReview, loadOdds, adm: {} };
 
 /* ---------- idle session ---------- */
 const SESSION_PACE_MS = 5000;
@@ -493,7 +493,7 @@ function match() {
     const d = mk.type === 'odds';
     h += `<div class="mk"><div class="mkh">${mk.name}<small>${mk.type === 'bm' ? 'Rate per 100 points' : 'Back / Lay'}</small></div><div class="mkhd ${d ? 'd' : ''}"><span></span>${d ? '<span></span><span></span>' : ''}<span class="hb">BACK</span><span class="hl">LAY</span>${d ? '<span></span><span></span>' : ''}</div>`;
     mk.run.forEach((r, ri) => { const has = MINE.some(b => !b.st && b.mk === mk.key), pl = plOf(mk.key, r.n);
-      h += `<div class="run ${d ? 'd' : ''} ${off ? 'susp' : ''}"><div><div class="n">${esc(r.n)}</div>${has ? `<div class="pnl ${pl >= 0 ? 'pos' : 'neg'}">${pl >= 0 ? '+' : ''}${fmt(pl)}</div>` : ''}</div>` + (d ? px(mk, ri, 'back', r.b[2], '', 2) + px(mk, ri, 'back', r.b[1], '', 1) : '') + px(mk, ri, 'back', r.b[0]) + px(mk, ri, 'lay', r.l[0]) + (d ? px(mk, ri, 'lay', r.l[1], '', 1) + px(mk, ri, 'lay', r.l[2], '', 2) : '') + `</div>`; });
+      h += `<div class="run ${d ? 'd' : ''} ${off ? 'susp' : ''}"><div><div class="n">${esc(r.n)}</div>${has ? `<div class="pnl ${pl >= 0 ? 'pos' : 'neg'}">${pl >= 0 ? '+' : ''}${fmt(pl)}</div>` : ''}<div class="draft-outcome" data-draft-market="${esc(mk.key)}" data-draft-runner="${esc(r.n)}">${draftOutcomeBadge(mk.key,r.n)}</div></div>` + (d ? px(mk, ri, 'back', r.b[2], '', 2) + px(mk, ri, 'back', r.b[1], '', 1) : '') + px(mk, ri, 'back', r.b[0]) + px(mk, ri, 'lay', r.l[0]) + (d ? px(mk, ri, 'lay', r.l[1], '', 1) + px(mk, ri, 'lay', r.l[2], '', 2) : '') + `</div>`; });
     h += '</div>';
   }
   return h;
@@ -924,6 +924,7 @@ S.adm.pwNow = () => { go('board'); $('#op')?.focus(); };
 S.adm.pw = async () => { try { const j = await api('/api/password', { old: $('#op').value, password: $('#np').value }); TOKEN = j.token; ls.set('tok', TOKEN); await loadMe(); toast('Password changed'); $('#op').value = $('#np').value = ''; render(); } catch (e) { $('#perr').textContent = e.message; } };
 
 /* ---------- bet slip ---------- */
+const QUICK_POINTS=[100,500,1000,2000,5000,10000,25000,50000];
 function slipOpen(mkKey, ri, kind, lv, previousRate = null) {
   if (GUEST || ME?.role !== 'user' || CUR?.oddsSource === 'exchange') return;
   const m = CUR; if (!m || isClosed(m) || m.susp) return toast('Market suspended');
@@ -933,21 +934,47 @@ function slipOpen(mkKey, ri, kind, lv, previousRate = null) {
   if (mk.type !== 'fancy' && (!['back','lay'].includes(kind) || !Number.isFinite(rate) || rate <= 0 || (mk.type === 'odds' && rate <= 1))) return;
   if (mk.type === 'fancy' && !['yes','no'].includes(kind)) return;
   slip = mk.type === 'fancy' ? { mk: r.key, mkName: r.n, type: 'fancy', kind, line: kind === 'no' ? r.no : r.yes, runner: `${r.n} ${kind.toUpperCase()}` } : { mk: mk.key, mkName: mk.name, type: mk.type, kind, rate, runner: r.n };
+  slip.mid=m.id;
   slip.choice = `${m.id}:${mk.key}:${ri}:${kind}:${lv || 0}`;
   paintQuoteChoice();
   const e = $('#slip'), isB = kind === 'back' || kind === 'yes'; e.className = 'slip on ' + (isB ? 'b' : 'l');
   e.innerHTML = `<div class="hd"><span><span class="tag ${isB ? 'b' : 'l'}">${kind.toUpperCase()}</span> ${esc(slip.runner)}</span><button onclick="S.slipClose()">✕</button></div><div class="sub" style="margin:-4px 0 8px">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)} · ${esc(slip.mkName)}</div>
   ${previousRate === null ? '' : `<p class="quote-change" role="status">Rate changed from ${previousRate} to ${slip.rate}. Review updated rate before placing points.</p>`}
-  <div class="row"><div><label>${slip.type === 'fancy' ? 'Line' : slip.type === 'bm' ? 'Rate' : 'Odds'}</label><input value="${slip.type === 'fancy' ? slip.line : slip.rate}" readonly></div><div><label>Points</label><input id="stk" type="number" inputmode="numeric" value="${Math.min(100, Math.floor(ME.pts))}"></div></div>
-  <div class="chips">${[50, 100, 200, 500, 1000, 2000].filter(c => c <= ME.pts).map(c => `<button onclick="S.setStake(${c})">${c}</button>`).join('')}</div><div class="pr" id="calc" aria-live="polite"></div>
+  <div class="row"><div><label>${slip.type === 'fancy' ? 'Line' : slip.type === 'bm' ? 'Rate' : 'Odds'}</label><input value="${slip.type === 'fancy' ? slip.line : slip.rate}" readonly></div><div><label>Points</label><input id="stk" type="number" inputmode="numeric" min="0" step="1" value="" placeholder="0"></div></div>
+  <div class="quick-points" role="group" aria-label="Quick points"><div class="quick-points-label"><span>Quick points</span><button type="button" class="mini-btn" aria-label="Clear points" onclick="S.setStake(0)">Clear</button></div><div class="quick-points-grid">${QUICK_POINTS.map(c => `<button type="button" aria-label="Add ${fmt(c)} points" onclick="S.addStake(${c})">+${c>=1000?c/1000+'k':c}</button>`).join('')}</div></div><div class="pr" id="calc" aria-live="polite"></div>
   <div class="act"><button class="btn ghost" onclick="S.slipClose()">Cancel</button><button class="btn" id="pl" onclick="S.place()">Place bet</button></div>`;
   $('#stk').oninput = calc; calc();
 }
-function setStake(v) { $('#stk').value = v; calc(); }
+function setStake(v) {
+  if(!slip||slip.submitting||!$('#stk'))return;
+  $('#stk').value=v; calc();
+}
+function addStake(delta){
+  if(!slip||slip.submitting||!$('#stk')||!QUICK_POINTS.includes(delta))return;
+  const before=Number($('#stk').value);
+  if(!Number.isSafeInteger(before)||before<0)return;
+  const next=before+delta;
+  if(!Number.isSafeInteger(next))return;
+  setStake(next);
+}
+function draftOutcome(market, runner){
+  if(!slip?.review||CUR?.id!==slip.mid||isClosed(CUR)||CUR.susp||slip.mk!==market||slip.type==='fancy')return null;
+  const win=slip.kind==='lay'?runner!==slip.runner:runner===slip.runner;
+  return win?slip.review.win:-slip.review.risk;
+}
+function draftOutcomeBadge(market,runner){
+  const n=draftOutcome(market,runner);
+  return n===null?'':`<span class="pnl ${pointTone(n)}">Preview ${pointSign(n)}</span>`;
+}
+function paintDraftOutcomes(){
+  for(const node of $('#view').querySelectorAll('[data-draft-market]'))node.innerHTML=draftOutcomeBadge(node.dataset.draftMarket,node.dataset.draftRunner);
+}
 function calc() {
   if(!slip || !$('#stk')) return;
   const order={...slip,stake:Number($('#stk').value)}, quote=pointsQuote(order);
   const check=demoBalanceCheck(order,ME.pts);
+  slip.review=quote.error?null:quote;
+  paintDraftOutcomes();
   const warning=check.error==='Not enough demo points'
     ? 'Not enough points to place. Available: '+fmt(ME.pts)+' pts.'
     : check.error?.replace('demo points','points');
@@ -997,7 +1024,7 @@ function paintQuoteChoice() {
     button.setAttribute('aria-pressed', String(button.dataset.quoteChoice === slip?.choice));
   }
 }
-function slipClose() { $('#slip').className = 'slip'; slip = null; paintQuoteChoice(); }
+function slipClose() { $('#slip').className = 'slip'; slip = null; paintQuoteChoice(); paintDraftOutcomes(); }
 
 /* ---------- render loop ---------- */
 function render() {

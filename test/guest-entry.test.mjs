@@ -487,3 +487,28 @@ test('top Match Centre uses a wrapping grid with two logos and short names, not 
  assert.match(css,/\.fixture-grid\{display:grid;/);
  assert.doesNotMatch(css,/\.fixture-grid\{[^}]*overflow-x\s*:\s*(auto|scroll)/);
 });
+
+test('quick point buttons add to draft, remain visible with zero balance, and Clear never sends',async()=>{
+ const calls=[];
+ const {context,get}=openApp('?demo=1',null,async(p,opts)=>{calls.push(opts?.method);return response({source:'live',matches:[]});});
+ await new Promise(r=>setImmediate(r));
+ vm.runInNewContext(`GUEST=false; ME={role:'user',pts:0}; TOKEN='t'; CUR={id:'fixture',teams:[{n:'Tamil Nadu'},{n:'Andhra'}],markets:[{key:'mo',type:'odds',name:'Match Odds',run:[{n:'Tamil Nadu',b:[1.97],l:[1.98]}]}]}; slipOpen('mo',0,'back',0);`,context);
+ const html=get('#slip').innerHTML;
+ assert.match(html,/Quick points/);
+ assert.match(html,/Add 1,000 points/);
+ assert.match(html,/Clear points/);
+ context.S.setStake(0);
+ context.S.addStake(1000);
+ context.S.addStake(2000);
+ assert.equal(Number(get('#stk').value),3000);
+ assert.match(get('#calc').innerHTML,/\+2,910/);
+ assert.equal(vm.runInNewContext("draftOutcome('mo','Tamil Nadu')",context),2910);
+ assert.equal(vm.runInNewContext("draftOutcome('mo','Andhra')",context),-3000);
+ assert.equal(vm.runInNewContext("draftOutcome('bm','Tamil Nadu')",context),null);
+ assert.equal(get('#pl').disabled,true);
+ context.S.setStake(0);
+ assert.equal(vm.runInNewContext("draftOutcome('mo','Tamil Nadu')",context),null);
+ assert.equal(Number(get('#stk').value),0);
+ assert.equal(get('#pl').disabled,true);
+ assert.equal(calls.includes('POST'),false);
+});
