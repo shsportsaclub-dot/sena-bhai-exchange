@@ -9,6 +9,7 @@ import { matches, refreshList, refreshDetail, demoStep } from './feed.mjs';
 import * as feed from './feed.mjs';
 import { accountLedger } from './ledger.mjs';
 import { createProgrammeSync } from './iptv-sync.mjs';
+import { createWatchGuide } from './watch-guide.mjs';
 import {controlFor,setSuspension,freshMatchMarket,verifiedSelection,isMatchVisible,visibilityFor,setMatchVisibility} from './verified-points.mjs';
 import { marketClosed, resultKnown } from './market-close.mjs';
 import { createOddsTab } from './odds-tab.mjs';
@@ -254,6 +255,20 @@ R['GET /api/iptv-match'] = (req, b) => {
   const m = matches.get(id);
   const stream = m && !marketClosed(m) ? iptvForMatch(m) : null;
   return stream ? [200, { stream }] : [404, { error:'No approved video for this match' }];
+};
+// Live TV, filled in automatically: approved channel / admin video for this match, official YouTube lives of the sport's own
+// channels, free-TV playlist channels run by their own broadcaster (health-checked), official broadcaster links, demo feed last.
+const watchGuide = createWatchGuide({ env: process.env });
+R['GET /api/watch-options'] = async (req, b) => {
+  const id=String(b.id||'');
+  if(!isMatchVisible(db,who(req),id))return [404,{error:'Match not found'}];
+  const m=matches.get(id);
+  if(!m||m.demo)return [404,{error:'Match not found'}];
+  const own=[], tv=(db.tvStreams??{})[id], approved=!marketClosed(m)?iptvForMatch(m):null;
+  if(approved)own.push({name:'Approved TV',kind:'own',type:'hls',url:approved});
+  if(tv&&/^[\w-]{11}$/.test(tv.videoId||''))own.push({name:'Official video',kind:'own',type:'youtube',video:tv.videoId,embed:'https://www.youtube-nocookie.com/embed/'+tv.videoId,url:'https://www.youtube.com/watch?v='+tv.videoId});
+  const country=/^[A-Z]{2}$/.test(String(b.country||''))?b.country:'IN';
+  return [200, await watchGuide.options({key:id,sport:m.sport||'cricket',series:m.league||'',name:'',teams:(m.teams||[]).map(t=>({name:t.n,short:t.s}))},{country,own})];
 };
 R['GET /api/match'] = async (req, b) => {
   const id=String(b.id||''), m=matches.get(id);

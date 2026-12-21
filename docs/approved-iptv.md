@@ -15,3 +15,18 @@ Set `SENA_IPTV_GUIDE_URL` to the operator-approved broadcaster's public HTTPS JS
 The `Update IPTV JSON Guide` workflow runs hourly at minute 17 and supports manual runs. It skips until the repository has `SENA_EPG_XMLTV_URL` (approved direct XML/XML.GZ metadata URL) and `SENA_EPG_CHANNEL_MAP` (JSON mapping XMLTV IDs to your existing approved channel IDs). `SENA_EPG_FIXTURES_URL` is optional; the default is the same Scoring Heroes live match list used by Sena Bhai. No auth token or video URL is published. The workflow commits changed programme metadata only; do not point Render at the raw guide URL until a real guide exists and one channel has separately approved playback.
 
 The converter uses explicit XMLTV time offsets and the fixture source's `dateTimeGMT` for event start. It includes only explicit live entries, never replays, guessed start times, or ambiguous fixtures. It accepts direct plain XML or gzip and does not follow redirects. Configuration and production activation are deliberately separate.
+
+## Automatic Live TV (watch-guide.mjs)
+
+Every match's Live TV panel is filled in automatically by `GET /api/watch-options?id=`:
+
+1. Approved TV for this match (above) and the official video an admin saved.
+2. Official YouTube lives of the sport's own channels (BWF, WTT, Volleyball World, ICC), matched by team names.
+3. Free-TV playlists (`IPTV_PLAYLISTS`, iptv-org by default). A channel is linked only when its stream runs on the
+   channel's own broadcaster or on a host listed in `IPTV_ALLOWED_HOSTS`. Relays, links that need faked headers,
+   tokens, plain http and geo-blocked entries are rejected and listed with the reason under "How this match was linked".
+   Linked streams are health-checked every 10 minutes; a dead one is skipped and the player moves to the next.
+4. Official broadcaster buttons for India (JioHotstar, Star Sports, Sony LIV, FanCode, DD Sports, …).
+
+Sena Bhai never plays a demo or test video in a match panel; when nothing real is available the panel says so.
+Nothing is proxied or re-hosted, and no Scoring Heroes channel is used here.

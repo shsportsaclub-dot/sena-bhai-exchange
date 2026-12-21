@@ -112,7 +112,8 @@ test('Guest uses signed-in home and match templates without enabling account act
   assert.match(get('#view').innerHTML,/id="sb"/);
   vm.runInNewContext("go('ledger')",context);
   assert.match(get('#view').innerHTML,/Sign in to view your account/);
-  assert.deepEqual(requests,[['/api/matches',undefined,'GET'],['/api/match?id=one',undefined,'GET']]);
+  // the public Live TV guide is the only other request; no account request and no sign-in header
+  assert.deepEqual(requests,[['/api/matches',undefined,'GET'],['/api/match?id=one',undefined,'GET'],['/api/watch-options?id=one',undefined,'GET']]);
 });
 
 test('signed-in home never renders a demo promotion or demo matches',()=>{
