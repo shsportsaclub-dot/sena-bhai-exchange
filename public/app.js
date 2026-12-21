@@ -42,7 +42,7 @@ async function api(p, body, autoLogout = true) {
   } finally { if(body) pendingWrites--; }
 }
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('on'), 2600); }
-window.S = { go, open, toggleMatchTheme, pageFixtures, closeProfile, profileGo, openHomeQuote, claimTv, showVirtual: () => { st.virtual = true; render(); }, slipOpen, slipClose, place, setStake, addStake, logout, exitGuest, arcadeAction, sport, filterSports, reviewMatch, reviewBack, loadReview, filterReview, jumpReview, loadOdds, adm: {} };
+window.S = { go, open, toggleMatchTheme, pageFixtures, closeProfile, profileGo, openHomeQuote, claimTv, showVirtual: () => { st.virtual = true; render(); }, slipOpen, slipClose, place, setStake, addStake, logout, exitGuest, arcadeAction, sport, filterSports, reviewMatch, reviewBack, loadReview, filterReview, jumpReview, loadOdds, setMatchSuspension, adm: {} };
 
 /* ---------- idle session ---------- */
 const SESSION_PACE_MS = 5000;
@@ -275,7 +275,7 @@ async function openHomeQuote(event, button) {
   const epoch = matchViewEpoch + 1;
   await open(matchId);
   if (st.tab !== 'match' || st.mid !== matchId || matchViewEpoch !== epoch || !ME) return;
-  if (!CUR || CUR.id !== matchId || isClosed(CUR) || CUR.susp || CUR.oddsSource === 'exchange') return toast('This rate is unavailable');
+  if (!CUR || CUR.id !== matchId || !mayPick(CUR)) return toast('This rate is unavailable');
   const market = CUR.markets?.find(m => m.key === 'mo' && m.type === 'odds');
   const rows = market?.run ?? [], ri = rows.findIndex(r => r.n === runner);
   const price = rows[ri]?.[side === 'back' ? 'b' : 'l']?.[0];
@@ -410,9 +410,11 @@ function mcLogo(key,team){
   const fallback=/^https:\/\/[\w.-]+(?:\/|$)/i.test(img)?'<img src="'+esc(img)+'" alt="" loading="lazy" referrerpolicy="no-referrer">':'';
   return '<span class="mc-logo" data-mark="'+esc(key)+'" aria-hidden="true">'+fallback+'</span>';
 }
+const freshExchange = m => m?.oddsAvailable === true && Number.isFinite(m.oddsExpiresAt) && m.oddsExpiresAt > Date.now();
+function mayPick(m){return !!m&&!isClosed(m)&&!m.susp&&(m.oddsSource!=='exchange'||m.pointsMarketEnabled===true&&freshExchange(m));}
 function mcQuote(m,name,now){
   const q=m.marketOdds;
-  if (GUEST||isClosed(m)||m.susp||!q||q.updatedAt>now||!(q.expiresAt>now))return null;
+  if (GUEST||isClosed(m)||(m.susp&&!m.rateSuspended)||!q||q.updatedAt>now||!(q.expiresAt>now))return null;
   return q.runners.find(r=>r.name===name&&Number.isFinite(r.back)&&r.back>1&&Number.isFinite(r.lay)&&r.lay>1)??null;
 }
 function mcCard(m){
@@ -423,7 +425,7 @@ function mcCard(m){
   });
   const time=mcTime(m), score=line(m)||'';
   const status=isResult(m)?[score,m.status].filter(Boolean).join(' · '):(score||m.status||'');
-  const points=closed||test||m.oddsSource==='exchange'||!rows.length?'':`<details class="mc-points" data-points-id="${esc(m.id)}"><summary>Points rates · not market odds</summary><div class="home-quotes" aria-label="Points rates"><div class="home-quote-head"><span>Team</span><span>Back</span><span>Lay</span></div>${rows.map(r=>`<div class="home-quote-row"><span class="home-quote-runner">${esc(r.n)}</span>${homeQuote(m,r,'back')}${homeQuote(m,r,'lay')}</div>`).join('')}</div></details>`;
+  const points=closed||test||!mayPick(m)||!rows.length?'':`<details class="mc-points" data-points-id="${esc(m.id)}"><summary>${m.oddsSource==='exchange'?'Choose Back / Lay':'Points rates · not market odds'}</summary><div class="home-quotes" aria-label="Points rates"><div class="home-quote-head"><span>Team</span><span>Back</span><span>Lay</span></div>${rows.map(r=>`<div class="home-quote-row"><span class="home-quote-runner">${esc(r.n)}</span>${homeQuote(m,r,'back')}${homeQuote(m,r,'lay')}</div>`).join('')}</div></details>`;
   return `<article class="mc-match" data-match-id="${esc(m.id)}"><div class="mc-meta">${Number.isFinite(time)?mcDate(time,{hour:'numeric',minute:'2-digit'})+' IST':''} ${test?'· Test Match':''} ${m.started&&!closed?' <span class="live">LIVE</span>':''}</div><button type="button" class="home-match-open" data-match-id="${esc(m.id)}" onclick="S.open(this.dataset.matchId)"><span class="mc-duel">${teams.join('<span class="mc-vs">VS</span>')}</span></button>${status?`<p class="mc-status">${esc(status)}</p>`:''}${closed?'':!m.teams.some(t=>mcQuote(m,t.n,now))?'<p class="mc-status">Market odds unavailable</p>':'<p class="mc-status">Verified market odds · view only</p>'}${points}</article>`;
 }
 function mcLayout(list,finished){
@@ -547,12 +549,12 @@ function match() {
     else if (!official && m.live && m.started && !isClosed(m) && st.virtual) h += `<div class="tvbox"><iframe title="Scoring Heroes Virtual Live" src="https://scoring-heroes-api.onrender.com/virtual-live.html?id=${encodeURIComponent(m.id)}&lang=en" allow="autoplay; fullscreen" allowfullscreen></iframe></div><p class="sub">Virtual Live · simulation, not match footage.</p>`;
     else if (!official) h += `<div class="tvbox"><div class="empty">No authorized TV stream is attached to this match.${m.live && m.started && !isClosed(m) ? '<br><button class="btn ghost" onclick="S.showVirtual()">Open Virtual Live</button>' : ''}</div></div>`;
   }
-  if (m.oddsSource === 'exchange') return h + reviewOdds(m, 'exchange');
-  h += '<p class="sub" aria-label="Demo odds">Demo odds</p>';
+  if (m.oddsSource==='exchange'&&!mayPick(m)) return h+(m.rateSuspended?'<p class="sub">Placement suspended by management.</p>':'')+reviewOdds(m,'exchange');
+  h += m.oddsSource==='exchange'?'<p class="sub">Verified market rates · points only</p>':'<p class="sub" aria-label="Demo odds">Demo odds</p>';
   for (const mk of m.markets ?? []) {
     const off = m.susp;
     if (mk.type === 'fancy') { h += `<div class="mk"><div class="mkh">${mk.name}<small>Even points · 1:1</small></div><div class="fhd"><span>Session</span><span class="no">NO</span><span class="yes">YES</span></div>`; mk.run.forEach((r, ri) => { h += `<div class="run ${off ? 'susp' : ''}"><div class="n">${esc(r.n)}</div>${px(mk, ri, 'no', r.no, '100')}${px(mk, ri, 'yes', r.yes, '100')}</div>`; }); h += '</div>'; continue; }
-    const d = mk.type === 'odds';
+    const d = mk.type === 'odds' && m.oddsSource !== 'exchange';
     h += `<div class="mk"><div class="mkh">${mk.name}<small>${mk.type === 'bm' ? 'Rate per 100 points' : 'Back / Lay'}</small></div><div class="mkhd ${d ? 'd' : ''}"><span></span>${d ? '<span></span><span></span>' : ''}<span class="hb">BACK</span><span class="hl">LAY</span>${d ? '<span></span><span></span>' : ''}</div>`;
     mk.run.forEach((r, ri) => { const has = MINE.some(b => !b.st && b.mk === mk.key), pl = plOf(mk.key, r.n);
       h += `<div class="run ${d ? 'd' : ''} ${off ? 'susp' : ''}"><div><div class="n">${esc(r.n)}</div>${has ? `<div class="pnl ${pl >= 0 ? 'pos' : 'neg'}">${pl >= 0 ? '+' : ''}${fmt(pl)}</div>` : ''}<div class="draft-outcome" data-draft-market="${esc(mk.key)}" data-draft-runner="${esc(r.n)}">${draftOutcomeBadge(mk.key,r.n)}</div></div>` + (d ? px(mk, ri, 'back', r.b[2], '', 2) + px(mk, ri, 'back', r.b[1], '', 1) : '') + px(mk, ri, 'back', r.b[0]) + px(mk, ri, 'lay', r.l[0]) + (d ? px(mk, ri, 'lay', r.l[1], '', 1) + px(mk, ri, 'lay', r.l[2], '', 2) : '') + `</div>`; });
@@ -794,10 +796,35 @@ function reviewMatchCard(m) {
       : `<p class="sub">${info}</p>`}
     </article>`;
 }
-const freshExchange = m => m?.oddsAvailable === true && Number.isFinite(m.oddsExpiresAt) && m.oddsExpiresAt > Date.now();
+let matchSuspensionBusy=false;
+async function setMatchSuspension(suspend){
+  if(!management()||st.tab!=='review'||!review.match||typeof suspend!=='boolean'||matchSuspensionBusy)return;
+  const target=reviewFeed, mid=review.match.id, epoch=sessionEpoch;
+  matchSuspensionBusy=true;
+  try{
+    const response=await api('/api/admin/match-suspension',{id:mid,suspend});
+    if(epoch!==sessionEpoch||st.tab!=='review'||review.match?.id!==mid)return;
+    if(target?.detail){
+      target.detail.rateControl=response.control;
+      target.detail.rateSuspended=response.control.suspended;
+    }
+    review.match.rateControl=response.control;
+    toast(suspend?'Placement suspended':'Placement resumed when verified rates are available');
+  }catch(e){if(epoch===sessionEpoch)toast(e.message);}
+  finally{matchSuspensionBusy=false;if(epoch===sessionEpoch&&st.tab==='review'&&review.match?.id===mid){render();void loadReviewScore();}}
+}
+function matchSuspensionControl(detail){
+  const c=detail?.rateControl;
+  if(!management()||!c)return '';
+  if(isClosed(detail))return '<div class="card empty">Finished market. Placement cannot reopen.</div>';
+  const blocked=ME.role==='admin'&&c.globalSuspended, scoped=ME.role==='super'?'All users':'Your users only';
+  const text=blocked?'Suspended by Super Admin':c.suspended?'Placement suspended':'Placement allowed only when verified rates are available';
+  return `<div class="form match-rate-control"><b>Market placement · ${scoped}</b><p class="sub">${text}</p>
+    <button type="button" class="mini-btn" onclick="S.setMatchSuspension(${!c.ownSuspended})" ${blocked||matchSuspensionBusy?'disabled':''}>${c.ownSuspended?'Resume placement':'Suspend placement'}</button></div>`;
+}
 function exchangeCardOdds(m) {
   const rows = m.mo?.run;
-  if (isClosed(m) || m.susp || !freshExchange(m) || !Array.isArray(rows) || !rows.length) return '<p class="sub">Odds unavailable</p>';
+  if (isClosed(m) || m.susp&&!m.rateSuspended || !freshExchange(m) || !Array.isArray(rows) || !rows.length) return '<p class="sub">Odds unavailable</p>';
   return `<table class="review-odds" aria-label="Exchange odds">
     <thead><tr><th scope="col">Exchange odds</th><th scope="col">Back</th><th scope="col">Lay</th></tr></thead>
     <tbody>${rows.map(r=>`<tr><th scope="row">${esc(r.n)}</th><td class="bk">${reviewPrice(r.b?.[0])}</td><td class="ly">${reviewPrice(r.l?.[0])}</td></tr>`).join('')}</tbody></table>`;
@@ -806,7 +833,7 @@ function reviewOdds(detail, source = detail?.oddsSource) {
   const exchange = source === 'exchange', label = exchange ? 'Exchange odds' : 'Demo odds';
   const box = body => `<section aria-label="${label}"><h2>${label}</h2><p class="sub">${exchange ? 'Read only · no point placement' : 'Read only · app demo rates, not an external odds feed.'}</p>` + body + '</section>';
   if (isClosed(detail)) return '<div class="card empty">Odds closed.</div>';
-  if (!detail || detail.susp || (exchange && !freshExchange(detail))) return box('<div class="card empty">' +
+  if (!detail || detail.susp&&!detail.rateSuspended || (exchange && !freshExchange(detail))) return box('<div class="card empty">' +
     (!detail || exchange ? 'Odds unavailable.' : 'Market suspended.') + '</div>');
   const markets = Array.isArray(detail.markets) ? detail.markets.filter(m => Array.isArray(m.run) && m.run.length) : [];
   if (!markets.length) return box('<div class="card empty">Odds unavailable.</div>');
@@ -825,7 +852,7 @@ function reviewLivePanel(m) {
   return `<section id="review-summary" tabindex="-1" aria-label="Match score"><h2>Match score</h2>${board}
     <p class="sub">${esc(detail.status || '')}${current?.error ? ' · Updates unavailable' : ''}</p></section>
     ${isClosed(detail) ? '' : approvedIptvFrame(current?.error ? null : current?.detail) || officialBroadcast(m)}
-    <div id="review-rates" tabindex="-1">${reviewOdds(current?.error ? null : current?.detail, detail.oddsSource)}</div>`;
+    <div id="review-rates" tabindex="-1">${matchSuspensionControl(detail)}${reviewOdds(current?.error ? null : current?.detail, detail.oddsSource)}</div>`;
 }
 const reviewClock = new Intl.DateTimeFormat('en-IN', { timeZone:'Asia/Kolkata', day:'2-digit', month:'short', year:'numeric', hour:'numeric', minute:'2-digit', second:'2-digit', hour12:true });
 const reviewTime = at => Number.isFinite(at) && Math.abs(at) <= 8.64e15 ? reviewClock.format(at) + ' IST' : 'Time not recorded';
@@ -996,7 +1023,7 @@ S.adm.pw = async () => { try { const j = await api('/api/password', { old: $('#o
 /* ---------- bet slip ---------- */
 const QUICK_POINTS=[100,500,1000,2000,5000,10000,25000,50000,100000,150000,200000,250000];
 function slipOpen(mkKey, ri, kind, lv, previousRate = null) {
-  if (GUEST || ME?.role !== 'user' || CUR?.oddsSource === 'exchange') return;
+  if (GUEST || ME?.role !== 'user' || !mayPick(CUR)) return;
   const m = CUR; if (!m || isClosed(m) || m.susp) return toast('Market suspended');
   const mk = m.markets?.find(x => x.key === mkKey), r = mk?.run?.[ri];
   if (!r) return;
@@ -1061,7 +1088,7 @@ function calc() {
   $('#pl').disabled=!!(check.error||slip.submitting);
 }
 async function place() {
-  if(GUEST||ME?.role!=='user'||!CUR||isClosed(CUR)||CUR.susp||CUR.oddsSource==='exchange')return;
+  if(GUEST||ME?.role!=='user'||!mayPick(CUR))return;
   const b=slip,button=$('#pl');
   if(!b||!button||button.disabled||b.submitting)return;
   b.submitting=true;
@@ -1135,6 +1162,7 @@ setInterval(() => {
     for(const m of ODDS.data.matches??[]) if(m.runners&&m.expiresAt<=now){m.runners=null;changed=true;}
     if(ready&&!ODDS.retryReady){ODDS.retryReady=true;changed=true;}
   }
+  if(st.tab==='match'&&slip&&!mayPick(CUR))slipClose();
   if (changed) render();
 }, 1000);
 setInterval(() => { if (!ME && !GUEST) return; if (st.tab === 'match') loadMatch(); if (st.tab === 'review') loadReviewScore(); if(st.tab==='odds'&&!document.hidden) loadOdds(false,true); }, 5000);
