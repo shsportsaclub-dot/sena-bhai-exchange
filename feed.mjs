@@ -1,4 +1,5 @@
 import {observeBallEvents,buildBallTimeline} from './score-ball-events.mjs';
+import {firstInningsAt,readChaseSnapshot} from './public/compact-score.mjs';
 import {recordFinalStatus} from './market-close.mjs';
 import {officialDomesticClosure} from './official-domestic-closure.mjs';
 // Live cricket matches from the scoring server (server-to-server, so no browser CORS problems).
@@ -32,7 +33,7 @@ export function fromList(r) {
     time: r.dateTimeGMT || r.date || '', started: !!r.started, ended: !!r.ended || !!old.ended, seenAt: Date.now() };
   if (isTestFormat(m.fmt) && (!fresh || !old.testInnings?.length)) m.testInnings=rows.slice(0,4).map(x=>({team:String(x.inning??'').replace(/ innings.*$/i,''),r:+x.r,w:+x.w||0,b:oversToBalls(x.o)}));
   recordFinalStatus(m,r.status);
-  if (!fresh) { m.sc = sc; m.inn = rows.length > 1 ? 1 : 0; m.batFirst = bf; m.statusText = r.status || old.statusText || ''; }
+  if (!fresh) { m.chase=null; m.comparison=null; m.sc = sc; m.inn = rows.length > 1 ? 1 : 0; m.batFirst = bf; m.statusText = r.status || old.statusText || ''; }
   if (m.ended && m.winner == null) { m.statusText = r.status || m.statusText; m.winner = winnerFrom(m); if (m.winner === null) delete m.winner; }
   const official=officialDomesticClosure(m);
   // Expose the official final only as a display/availability override. The
@@ -77,6 +78,14 @@ export async function refreshDetail(m) {
     m.bowler = bw ? { name: bw.bowler?.name || bw.name || '', o: bw.o, r: bw.r, w: bw.w } : null;
     const target = sc.live?.target;
     m.target = Number.isSafeInteger(target) && target > 0 ? target : null;
+    // Metrics are separate from the engine's target/settlement state.
+    const status=sc.status||J.status||m.statusText;
+    const chasing=m.teams[1-m.batFirst];
+    const firstLabel=cards[0]?.inning;
+    m.shortenedInnings=[...cards.map(c=>c.inning),sc.live?.text,sc.live?.status,status].some(x=>/\b(?:rain|revised|reduced|shortened|dls|duckworth)\b/i.test(String(x??'')));
+    m.chase=ix===1?readChaseSnapshot(sc.live,m.sc[ix],[chasing?.n,chasing?.s],status):null;
+    m.comparison=ix===1&&!/\bsuper[- ]over\b/i.test(String(status??''))?firstInningsAt(J.points,firstLabel,m.sc[0],m.sc[1].b,J.balls):null;
+
     const balls = (J.balls || []).filter(b => { const i = b.inning ?? b.innings; return i == null || +i === ix || +i === ix + 1; }).slice(-18);
     const strip = balls.map(b => { if (b.wicket || b.dismissal || b.out) return 'W'; if (b.wide) return 'wd'; if (b.noball) return 'nb'; return +(b.runs ?? b.batsman_run ?? 0) || 0; });
     if (m.strip && strip.length && (strip.length !== m.strip.length || strip.join() !== m.strip.join())) {

@@ -5,6 +5,7 @@ import { ov, pointPlacementCheck, pointsQuote } from './rates.mjs';
 import { createGuestSlots, GUEST_SYMBOLS, SPIN_POINTS, MATCH_POINTS } from './guest-slots.mjs';
 import { createBlackjack, DEAL_POINTS } from './blackjack-demo.mjs';
 import { nextWebUrl, validWebRevision } from './web-update.mjs';
+import {scoreMetrics} from './compact-score.mjs';
 import {pointReceipt, matchPointScenarios, matchOutcomePreview} from './points-receipt.mjs';
 const $ = s => document.querySelector(s), fmt = n => Math.round(n || 0).toLocaleString('en-IN');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -531,7 +532,7 @@ $('#wal')?.addEventListener?.('toggle',()=>{if($('#wal').open)$('#profile-close'
 const SCORE_BANNER_CODES=new Set(['running','review','out','wide','no-ball','extras','four','six','dot','runs']);
 function scoreBannerHTML(m){
   if(!m.started||m.demo||isClosed(m))return '';
-  const e=activeBallBanner?.mid===m.id&&activeBallBanner.expiresAt>Date.now()?activeBallBanner.event:m.scorePhase;
+  const e=activeBallBanner?.mid===m.id&&(activeBallBanner?.expiresAt??0)>Date.now()?activeBallBanner.event:m.scorePhase;
   if(!e||!SCORE_BANNER_CODES.has(e.code)||typeof e.label!=='string')return '';
   return '<div class="ball-event-banner ev-'+e.code+'" role="status"><span>'+esc(e.label)+'</span></div>';
 }
@@ -861,13 +862,27 @@ function arcadeV() {
   <p class="sub">Dealer stands on 17. Demo wins pay 1:1. No splitting or doubling down.</p></section>`;
 }
 function sbar(m) {
-  const i = m.inn, s = m.sc[i], bt = m.teams[i === 0 ? m.batFirst : 1 - m.batFirst], bw = m.teams[i === 0 ? 1 - m.batFirst : m.batFirst];
-  if (!m.started && !s.b) return `<div class="sbar" id="sb"><div class="bat"><small>${esc(m.teams[0].s)}</small><div class="pl">${esc(m.teams[0].n)}</div></div><div class="mid"><small>${esc((m.fmt || '').toUpperCase())}</small><div class="big">vs</div></div><div class="bowl"><small>${esc(m.teams[1].s)}</small><div class="pl">${esc(m.teams[1].n)}</div></div></div>`;
-  const crr = s.b ? (s.r / s.b * 6).toFixed(2) : '0.00';
-  return `<div class="sbar" id="sb"><div class="bat"><small>BATTING · ${esc(bt.s)}</small><div class="pl">${(m.batters || []).map(p => `${esc(p.name)}${p.s ? '*' : ''} <b>${p.r}</b>(${p.b})`).join('<br>') || esc(bt.n)}</div></div>
-  <div class="mid"><small>${esc(bt.s)} · CRR ${crr}</small><div class="big">${s.r}-${s.w}</div><small>${ov(s.b)} ov${i ? ` · T ${m.target || m.sc[0].r + 1}` : ''}</small></div>
-  <div class="bowl"><small>BOWLING · ${esc(bw.s)}</small><div class="pl">${m.bowler ? `${esc(m.bowler.name)} <b>${m.bowler.w ?? 0}-${m.bowler.r ?? 0}</b>` : esc(bw.n)}</div></div>${scoreBannerHTML(m)}</div>
-  ${!m.ballTimeline?.length && (m.strip || []).length ? `<div class="strip">${m.strip.map(x => `<i class="${x === 'W' ? 'w' : x === 4 ? 'f' : x === 6 ? 'x' : typeof x === 'string' ? 'e' : ''}">${x}</i>`).join('')}</div>` : ''}`;
+  const s=m.sc?.[m.inn], underway=!!(m.started||s?.b>0);
+  const inactive=/\b(?:innings break|rain delay|stumps|lunch|tea break|match suspended)\b/i.test(m.status??'');
+  const current=underway&&!isClosed(m)&&!inactive&&[0,1].includes(m.batFirst)&&[0,1].includes(m.inn)?(m.inn===0?m.batFirst:1-m.batFirst):-1;
+  const sides=m.teams.map((team,index)=>{
+    const prices=freshExchange(m)?mcQuote(m,team.n,Date.now()):null;
+    const label=team.n;
+    return `<div class="compact-side" aria-label="${esc(label)}">${index===current?'<span class="score-batting-dot" role="img" aria-label="Batting now" title="Batting now"></span>':''}
+      ${mcLogo(mcKey(label),team,m)}
+      ${mcQuoteMarkup(prices)}${!prices&&!GUEST&&!isClosed(m)?'<small class="score-no-price" aria-label="Odds unavailable">—</small>':''}</div>`;
+  });
+  const {crr,projection,chase,comparison}=scoreMetrics(m);
+  const scoreText=r=>Number.isSafeInteger(r?.r)&&Number.isSafeInteger(r?.w)?`${r.r}-${r.w}`:'—';
+  const mn=n=>Number.isFinite(n)?n.toFixed(2):'—';
+  const runrates=underway?`<small class="compact-rates">CRR ${mn(crr)}${m.inn===1&&!isClosed(m)?' · RRR '+mn(chase?.rrr):''}</small>`:'';
+  const left=chase?`<small class="compact-target">Target ${chase.target}</small><small class="compact-left">${chase.runsLeft} runs left${chase.ballsLeft===null?'':' · '+chase.ballsLeft+' balls left'}</small>`:'';
+  const estimate=projection?`<small class="compact-projection">Projected target at ${projection.overs} ov: <b>${projection.target}</b></small>`:'';
+  const same=comparison&&[0,1].includes(m.batFirst)?`<div class="same-ball-scores"><small>At ${ov(comparison.second.b)} overs</small><span>${esc(m.teams[m.batFirst].s||m.teams[m.batFirst].n)} <b>${scoreText(comparison.first)}</b></span><span>${esc(m.teams[1-m.batFirst].s||m.teams[1-m.batFirst].n)} <b>${scoreText(comparison.second)}</b></span></div>`:'';
+  return `<div class="sbar compact-score" id="sb">
+    ${sides[0]}<div class="compact-mid"><small>${esc((m.fmt||'').toUpperCase())}${current!==-1?' · '+esc(m.teams[current].s||'Batting'):''}</small>
+      <div class="big">${underway?scoreText(s):'VS'}</div>${underway&&Number.isSafeInteger(s?.b)?`<small>${ov(s.b)} ov</small>`:''}${runrates}${left}${estimate}</div>${sides[1]}${same}${scoreBannerHTML(m)}</div>
+    ${!m.ballTimeline?.length && (m.strip||[]).length ? `<div class="strip">${m.strip.map(x=>`<i class="${x==='W'?'w':x===4?'f':x===6?'x':typeof x==='string'?'e':''}">${esc(x)}</i>`).join('')}</div>` : ''}`;
 }
 function px(mk, ri, kind, v, sub, lv) {
   const key = `${CUR.id}:${mk.key}:${ri}:${kind}:${lv || 0}`, old = lastPx[key]; lastPx[key] = v; const c = old == null || old === v ? '' : (v > old ? 'up' : 'dn');
