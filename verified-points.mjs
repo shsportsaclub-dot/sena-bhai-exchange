@@ -34,6 +34,6 @@ export function verifiedSelection(db,user,match,quote,input,now=Date.now()){
   if(!m)return {ok:false,error:'Verified market odds unavailable. No points placed.'};
   if(input.mk!=='mo'||!['back','lay'].includes(input.kind))return {ok:false,error:'This market has no verified point rate'};
   const r=m.run.find(x=>x.n===input.runner),rate=r?.[input.kind==='back'?'b':'l']?.[0];
-  if(!r||typeof input.rate!=='number'||rate!==input.rate)return {ok:false,error:'Rate changed. Review the new rate.'};
+  if(!r||typeof input.rate!=='number'||rate!==input.rate)return {ok:false,code:'ODDS_CHANGED',error:'Odds changed. No bet placed. Select the new odds and place again.'};
   return {ok:true,selection:{type:'odds',mk:'mo',mkName:m.name,kind:input.kind,rate,runner:r.n,marketSource:'betfair_ex_uk',quoteUpdatedAt:quote.updatedAt}};
 }

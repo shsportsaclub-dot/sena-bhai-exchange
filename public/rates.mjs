@@ -64,6 +64,30 @@ export function demoBalanceCheck(b, balance) {
   if (!Number.isSafeInteger(Math.ceil(balance+win))) return {error:'This point amount is too large to record safely'};
   return {risk,win};
 }
+export const POINT_LIMITS=Object.freeze({session:100000,matchOrder:500000,matchTotal:2500000});
+export function matchAmountUsed(bets,uid,mid){
+  let used=0;
+  for(const b of bets){
+    if(b.uid!==uid||b.mid!==mid)continue;
+    if(!Number.isSafeInteger(b.stake)||b.stake<0)return POINT_LIMITS.matchTotal;
+    used+=b.stake;
+    if(used>=POINT_LIMITS.matchTotal)return POINT_LIMITS.matchTotal;
+  }
+  return used;
+}
+export function pointPlacementCheck(b,balance,used){
+  const session=b.type==='fancy';
+  const singleLimit=session?POINT_LIMITS.session:POINT_LIMITS.matchOrder;
+  if(Number.isSafeInteger(b.stake)&&b.stake>singleLimit){
+    return {code:session?'SESSION_LIMIT':'PLACEMENT_LIMIT',error:session?'Limit exceeded: max 1,00,000 points per Session placement.':'Limit exceeded: max 5,00,000 points per Match Odds placement.'};
+  }
+  if(!Number.isSafeInteger(used)||used<0)return {code:'LIMIT_UNAVAILABLE',error:'Match point limit unavailable. Refresh before placing.'};
+  if(Number.isSafeInteger(b.stake)&&b.stake>0&&b.stake>POINT_LIMITS.matchTotal-used)
+    return {code:'MATCH_LIMIT',error:'Limit exceeded: max 25,00,000 total points per user per match.'};
+  const checked=demoBalanceCheck(b,balance);
+  if(checked.error==='Not enough demo points')return {code:'BALANCE_LIMIT',error:'Limit exceeded: Not enough points to cover this selection.'};
+  return checked;
+}
 export function profitIf(b, winName) {
   const won = b.runner === winName, back = b.kind === 'back';
   if (b.type === 'odds') return back ? (won ? b.stake * (b.rate - 1) : -b.stake) : (won ? -b.stake * (b.rate - 1) : b.stake);

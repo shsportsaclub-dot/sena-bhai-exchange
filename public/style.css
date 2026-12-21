@@ -377,3 +377,4 @@ html[data-match-theme=night]{color-scheme:dark}
 .account-group h3{font-size:13px;color:var(--gold)}
 .fixture-prices.is-unavailable .bk{background:#b8dcee}
 .fixture-prices.is-unavailable .ly{background:#f1bfce}
+.odds-change-notice{margin:6px 0 9px;padding:8px 10px;border:1px solid var(--gold);border-radius:7px;background:var(--pn2);color:var(--tx);font-weight:700}

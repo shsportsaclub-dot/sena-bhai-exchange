@@ -586,3 +586,23 @@ test('match-level Suspend and Resume labels respect Super Admin override',()=>{
  assert.match(render("matchSuspensionControl({rateControl:{ownSuspended:true,suspended:true,globalSuspended:true}})"),/Suspended by Super Admin[\s\S]*disabled/);
  assert.equal(render("ME={role:'user'}; matchSuspensionControl({rateControl:{ownSuspended:false}})"),'');
 });
+
+test('a newer price closes the old slip, shows a notification and never silently resubmits',async()=>{
+ const now=Date.now(), posts=[];
+ const fixture={id:'match-a',team:'A',teams:[{n:'A',s:'A'},{n:'B',s:'B'}],league:'BBL',started:true,ended:false,inn:0,batFirst:0,sc:[{r:12,w:1,b:12},{r:0,w:0,b:0}],oddsSource:'exchange',pointsMarketEnabled:true,oddsAvailable:true,oddsExpiresAt:now+60000,
+  markets:[{key:'mo',type:'odds',name:'Match Odds',run:[{n:'A',b:[1.97],l:[1.98]},{n:'B',b:[2.01],l:[2.02]}]}]};
+ const {context,get}=openApp('?demo=1',null,async(path,o)=>{
+  if(path==='/api/bet'){posts.push(JSON.parse(o.body));return {ok:false,status:409,json:async()=>({code:'ODDS_CHANGED',error:'Odds changed. No bet placed. Select the new odds and place again.'})};}
+  if(path.startsWith('/api/match?'))return response({match:{...fixture,markets:[{...fixture.markets[0],run:[{n:'A',b:[1.95],l:[1.96]},{n:'B',b:[2.03],l:[2.04]}]}]},mine:[],used:0});
+  return response({source:'live',matches:[]});
+ });
+ await new Promise(r=>setImmediate(r));
+ context.matchFixture=fixture;
+ vm.runInNewContext("GUEST=false; ME={id:'player',name:'Player',role:'user',pts:1000}; TOKEN='t'; st.tab='match'; st.mid=matchFixture.id; st.tv=false; CUR=matchFixture; toast=m=>{lastPx.notice=m}; slipOpen('mo',0,'back',0); S.setStake(100);",context);
+ await context.S.place();await new Promise(r=>setImmediate(r));
+ assert.equal(posts.length,1);
+ assert.equal(posts[0].rate,1.97);
+ assert.equal(vm.runInNewContext('slip',context),null);
+ assert.match(get('#view').innerHTML,/Odds changed\. No bet placed\. Select the new odds and place again/);
+ await context.S.place();assert.equal(posts.length,1);
+});
