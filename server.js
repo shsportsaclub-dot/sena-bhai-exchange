@@ -288,11 +288,16 @@ R['GET /api/mybets'] = (req) => { const u = who(req); if (!u) return [401, { err
 R['GET /api/leaderboard'] = () => [200, { top: [] }];
 /* admin */
 const admin = (fn) => (req, b) => { const u = who(req); if (!isAdmin(u)) return [403, { error: 'Admin only' }]; return fn(u, b, req); };
-R['GET /api/admin/users'] = admin(me => [200, {
-  users: Object.values(db.users).filter(u => me.role === 'super' ? u.role !== 'super' : ownPlayer(me,u))
-    .map(u => ({...pub(u), ...(u.role === 'admin' ? {budget:budget(u)} : {})})).sort((a,b) => b.created-a.created),
-  budget:budget(me)
-}]);
+R['GET /api/admin/users'] = admin(me => {
+  const all=Object.values(db.users), superUser=me.role==='super';
+  const visible=all.filter(u=>superUser?u.role!=='super':ownPlayer(me,u));
+  const counts=new Map();
+  if(superUser)for(const u of visible)if(u.role==='user'&&u.by)counts.set(u.by,(counts.get(u.by)||0)+1);
+  return [200,{users:visible.map(u=>({...pub(u),
+    ...(u.role==='admin'?{budget:budget(u),userCount:counts.get(u.id)||0}:{}),
+    ...(superUser&&u.role==='user'?{managerId:u.by===me.id||account(u.by)?.role==='admin'?u.by:null}:{})
+  })).sort((a,b)=>b.created-a.created),budget:budget(me)}];
+});
 function youtubeVideoId(input) {
   if (typeof input !== 'string' || input.length > 2048) return null;
   let u;

@@ -24,8 +24,33 @@
   </details>
   <img class="logo" src="logo.png" alt="Sena Bhai">
   <details class="wal" id="wal" hidden>
-    <summary aria-label="Profile and demo points"><small id="uname">Points</small><b id="pts">0</b><span id="wallet-net" hidden></span><br><em id="exp">Exp 0</em></summary>
-    <div class="wallet-menu"><button type="button" id="manage-accounts" hidden>Manage Users</button><button type="button" id="account-signout">Logout</button></div>
+    <summary aria-label="Profile and points"><small id="uname">Points</small><b id="pts">0</b><span id="wallet-net" hidden></span><br><em id="exp">Exp 0</em></summary>
+    <button type="button" class="profile-scrim" aria-label="Close profile" onclick="S.closeProfile()"></button>
+    <aside class="wallet-menu" id="profile-panel" aria-labelledby="profile-title">
+      <div class="profile-heading"><h2 id="profile-title">My Profile</h2><button type="button" id="profile-close" aria-label="Close profile panel" onclick="S.closeProfile()">✕</button></div>
+      <div id="profile-details">
+        <p class="profile-identity"><strong id="profile-name"></strong><small id="profile-id"></small></p>
+        <div class="profile-metrics">
+          <div><small id="profile-balance-label">Available points</small><strong id="profile-points">0</strong></div>
+          <div><small>Exposure</small><strong id="profile-risk">0</strong></div>
+          <div><small>Profit / Loss</small><strong id="profile-net">0</strong></div>
+        </div>
+        <p class="sub" id="profile-managed" hidden></p>
+        <div class="profile-links">
+          <button type="button" onclick="S.profileGo('ledger')">Account Statement</button>
+          <div id="profile-player-links">
+            <button type="button" onclick="S.profileGo('bets','all')">Bet History</button>
+            <button type="button" onclick="S.profileGo('bets','open')">Unsettled bets</button>
+            <button type="button" onclick="S.profileGo('bets','settled')">Profit / Loss history</button>
+            <button type="button" onclick="S.profileGo('rules')">Rules</button>
+            <button type="button" onclick="S.profileGo('home','done')">Results</button>
+          </div>
+          <button type="button" id="manage-accounts" hidden>Manage Users</button>
+          <button type="button" onclick="S.profileGo('password')">Change Password</button>
+        </div>
+      </div>
+      <button type="button" id="account-signout">Logout</button>
+    </aside>
   </details>
 </header>
 <nav id="sports" hidden></nav>
