@@ -141,7 +141,7 @@ function showGuest(direct = false) {
         <p class="guest-note" id="guest-note" role="status">${esc(note)}</p>
         <div class="guest-actions"><button class="btn" id="guest-spin"${guest.balance < SPIN_POINTS ? ' disabled' : ''}>Spin · ${SPIN_POINTS} demo points</button>
         <button class="btn ghost" id="guest-reset">Reset to 1,000</button></div>
-        <p class="sub">Three matching symbols add ${MATCH_POINTS} demo points. Points reset on entry and never link to a real account.</p>
+        <p class="sub">Three matching symbols add ${MATCH_POINTS} demo points. Points reset on entry and never link to a real account.</p><p><a href="/iptv-demo.html">Open IPTV Player Demo</a></p>
       </section>${androidDownloads()}`;
       $('#guest-spin').onclick = () => {
         const result = guest.spin();
@@ -210,7 +210,7 @@ const line = m => { if (!m.started && !m.sc[0].b) return ''; const a = m.teams[m
 function home() {
   const F = st.filter, list = LIST.filter(m => F === 'inplay' ? m.started && !m.ended : F === 'upcoming' ? !m.started && !m.ended : F === 'done' ? m.ended : true);
   let h = `<div class="banner"><p>Free points only · <b>no money, no deposits, no withdrawals</b>.</p></div>
-  <section class="card arcade-link"><div><b>Casino Demo</b><p class="sub">Blackjack and Slots · play points only</p></div><button type="button" class="btn ghost" onclick="S.go('arcade')">Open Demo</button></section>`;
+  <section class="card arcade-link"><div><b>Casino Demo</b><p class="sub">Blackjack and Slots · play points only</p><a href="/iptv-demo.html">IPTV Player Demo</a></div><button type="button" class="btn ghost" onclick="S.go('arcade')">Open Demo</button></section>`;
   if (SOURCE === 'demo') h += `<div class="note">Live match feed is not reachable right now. Showing DEMO matches. Real matches come back automatically.</div>`;
   if (!LIST.length) h += `<div class="card empty">Loading matches…</div>`; else if (!list.length) h += `<div class="card empty">No matches here right now.</div>`;
   const g = {}; for (const m of list) (g[m.league] = g[m.league] || []).push(m);

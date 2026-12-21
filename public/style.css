@@ -164,3 +164,7 @@ header .logo{height:62px;margin:-4px 0 -2px;filter:drop-shadow(0 2px 4px #0008)}
 .arcade-card.red{color:#a51b37}
 .arcade-card.concealed{background:#3e2d65;color:#fff}
 .arcade-controls button{min-height:44px}
+
+.iptv-demo-wrap{width:min(100%,680px);margin:0 auto;padding:12px}
+.iptv-demo-wrap video{display:block;width:100%;aspect-ratio:16/9;background:#100b1e;border-radius:10px}
+.iptv-demo-wrap #iptv-load{min-height:44px}

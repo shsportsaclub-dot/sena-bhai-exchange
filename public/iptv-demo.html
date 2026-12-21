@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#1a0d38">
+<meta name="referrer" content="no-referrer">
+<title>IPTV Player Demo · Sena Bhai</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="icon" href="/mark.png">
+<script type="module" src="/iptv-demo.mjs"></script>
+</head>
+<body>
+<header id="hdr"><a href="/" aria-label="Sena Bhai home"><img class="logo" src="/logo.png" alt="Sena Bhai"></a></header>
+<main>
+  <div class="iptv-demo-wrap">
+    <a class="back" href="/?demo=1">‹ Back to Guest Demo</a>
+    <section class="card guest-demo" aria-labelledby="iptv-title">
+      <div class="guest-kicker">PLAYBACK DEMO ONLY</div>
+      <h1 id="iptv-title">IPTV Player Demo</h1>
+      <p>This sample tests HLS playback. It is not a live match or a TV channel.</p>
+      <video id="iptv-player" controls playsinline preload="none" aria-label="IPTV test video"></video>
+      <p id="iptv-status" role="status">Load the demo stream to get started.</p>
+      <button type="button" id="iptv-load" class="btn">Load demo stream</button>
+      <p class="sub"><a href="https://peach.blender.org/" target="_blank" rel="noopener noreferrer">Big Buck Bunny — Blender Foundation</a> · <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener noreferrer">CC BY 3.0</a> · <a href="https://test-streams.mux.dev/" target="_blank" rel="noopener noreferrer">Mux test stream</a></p>
+    </section>
+  </div>
+</main>
+</body>
+</html>
