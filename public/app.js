@@ -272,7 +272,18 @@ function fixtureStrip() {
   const live = LIST.filter(m => !m.demo && m.started && !isClosed(m)).slice(0,6-upcoming.length);
   const cards = [...live,...upcoming];
   if (!cards.length) return '';
-  return `<section class="fixture-tray" aria-label="Live and upcoming matches"><div class="fixture-label">Match Centre</div><div class="fixture-strip">${cards.map(m => `<button type="button" class="fixture-chip" data-match-id="${esc(m.id)}" onclick="S.open(this.dataset.matchId)"><small>${m.started ? 'LIVE' : 'UPCOMING'}</small><span>${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</span></button>`).join('')}</div></section>`;
+  return `<section class="fixture-tray" aria-label="Live and upcoming matches"><div class="fixture-label">Match Centre</div><div class="fixture-grid">${cards.map(m => {
+    const status=m.started?'LIVE':'UPCOMING';
+    const name=m.teams.map(t=>t.n).join(' vs ');
+    const team=t=>{
+      const short=String(t.s||t.n.split(/\s+/).map(x=>x[0]).join('')).slice(0,7).toUpperCase();
+      const marks={india:'🇮🇳','sri-lanka':'🇱🇰','south-africa':'🇿🇦','new-zealand':'🇳🇿',bangladesh:'🇧🇩',australia:'🇦🇺'};
+      const key=mcKey(t.n), flag=marks[key.replace(/-(?:men|women)$/,'')];
+      const logo=flag?`<span class="fixture-flag" aria-hidden="true">${flag}</span>`:mcLogo(key,t);
+      return `<span class="fixture-team">${logo}<strong>${esc(short)}</strong></span>`;
+    };
+    return `<button type="button" class="fixture-chip" aria-label="${esc(name)} · ${status}" data-match-id="${esc(m.id)}" onclick="S.open(this.dataset.matchId)"><small>${status}</small><span class="fixture-versus">${m.teams.slice(0,2).map(team).join('<span class="fixture-vs" aria-hidden="true">VS</span>')}</span></button>`;
+  }).join('')}</div></section>`;
 }
 function nav() {
   if (!$('#sport-directory').innerHTML) filterSports('');
@@ -994,7 +1005,6 @@ function render() {
   const reminder = ME?.needsPasswordChange && !PW_LATER ? '<div class="form" role="status"><b>You signed in with a temporary password.</b><p class="sub">Choose your own password, or continue and change it later.</p><button class="btn" onclick="S.adm.pwNow()">Change password</button> <button class="btn ghost" onclick="S.adm.pwLater()">Later</button></div>' : '';
   const guestAccount = GUEST && (st.tab === 'bets' || st.tab === 'ledger');
   const html = guestAccount ? '<div class="card empty">Sign in to view your account.<br><button type="button" class="btn ghost" onclick="S.exitGuest()">Sign in</button></div>' : reminder + { home, match, bets: betsV, ledger: ledgerV, board: boardV, rules: rulesV, admin: adminV, review: reviewV, odds: oddsV }[st.tab]();
-  const fixtureScroll = $('.fixture-strip')?.scrollLeft;
   const openPoints=[...document.querySelectorAll?.('.mc-points[open]')??[]].map(x=>x.dataset.pointsId);
   const keepCashOutOpen = $('#view .cashout-preview')?.open;
   const fr = st.tab === 'match' && st.tv && $('#view .tvbox iframe');
@@ -1009,7 +1019,6 @@ function render() {
     } else view.replaceChildren(...t.childNodes);
   } else $('#view').innerHTML = html;
   for(const d of document.querySelectorAll?.('.mc-points')??[])if(openPoints.includes(d.dataset.pointsId))d.open=true;
-  if (fixtureScroll && $('.fixture-strip')) $('.fixture-strip').scrollLeft = fixtureScroll;
   if (keepCashOutOpen && $('#view .cashout-preview')) $('#view .cashout-preview').open=true;
   $('#side').innerHTML = '';
 }

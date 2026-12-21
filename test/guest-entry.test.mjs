@@ -103,7 +103,7 @@ test('Guest uses signed-in home and match templates without enabling account act
     return response(path.includes('matches')?{source:'live',matches:[fixture]}:{match:fixture,mine:[]});
   });
   await new Promise(resolve=>setImmediate(resolve));
-  assert.match(get('#view').innerHTML,/First v Second/);
+  assert.match(get('#view').innerHTML,/First vs Second/);
   assert.doesNotMatch(get('#view').innerHTML,/Slot Demo|Casino Demo|Spin/);
   assert.match(get('#tabs').innerHTML,/Home.*My Bets.*Ledger.*Rules/);
   vm.runInNewContext("open('one')",context);
@@ -126,7 +126,7 @@ test('shared home shows a real only fixture strip and a searchable sports drawer
  const f={id:'schedule1',league:'League',teams:[{n:'Alpha',s:'A'},{n:'Beta',s:'B'}],inn:0,sc:[{b:0},{b:0}],batFirst:0,markets:[],mo:{run:[]},started:false};
  const {context,get}=openApp('?demo=1',null,async()=>response({source:'live',matches:[f,{...f,id:'fake',demo:true}]}));
  await new Promise(resolve=>setImmediate(resolve));
- assert.match(get('#view').innerHTML,/fixture-strip/);
+ assert.match(get('#view').innerHTML,/fixture-grid/);
  assert.match(get('#view').innerHTML,/data-match-id="schedule1"/);
  assert.doesNotMatch(get('#view').innerHTML,/data-match-id="fake"/);
  assert.match(get('#sport-directory').innerHTML,/Cricket/);
@@ -474,4 +474,16 @@ test('unfunded stake still previews profit, total return and risk without placin
  vm.runInNewContext("ME.pts=200; S.setStake(100);",context);
  assert.equal(get('#pl').disabled,false);
  assert.equal(calls.includes('POST'),false);
+});
+
+test('top Match Centre uses a wrapping grid with two logos and short names, not a scroller',()=>{
+ const {context}=openApp('?demo=1',null,async()=>response({source:'live',matches:[]}));
+ const html=vm.runInNewContext(`SOURCE='live'; LIST=[{id:'bbl',started:true,teams:[{n:'Sydney Sixers',s:'SIX'},{n:'Melbourne Stars',s:'STA'}]}]; fixtureStrip()`,context);
+ assert.match(html,/class="fixture-grid"/);
+ assert.match(html,/aria-label="Sydney Sixers vs Melbourne Stars · LIVE"/);
+ assert.match(html,/data-mark="sydney-sixers"[\s\S]*SIX[\s\S]*class="fixture-vs"[^>]*>VS[\s\S]*data-mark="melbourne-stars"[\s\S]*STA/);
+ assert.doesNotMatch(html,/class="fixture-strip"/);
+ const css=readFileSync(new URL('../public/style.css',import.meta.url),'utf8');
+ assert.match(css,/\.fixture-grid\{display:grid;/);
+ assert.doesNotMatch(css,/\.fixture-grid\{[^}]*overflow-x\s*:\s*(auto|scroll)/);
 });
