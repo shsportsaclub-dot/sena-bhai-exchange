@@ -269,13 +269,16 @@ R['POST /api/password'] = (req, b) => {
 };
 R['GET /api/market-odds'] = async (req, q) => {
   const actor=who(req);if(!actor)return [401,{error:'Sign in to view market odds'}];
-  const out=await marketOddsTab.read(()=>[...matches.values()].filter(m=>isMatchVisible(db,actor,m.id)),q.refresh==='1');
+  if(helplineLocked(actor))return helplineLockReply();
+  const mid=typeof q.mid==='string'&&q.mid?q.mid:null;
+  if(mid&&(!matches.has(mid)||!isMatchVisible(db,actor,mid)))return [404,{error:'Match not found'}];
+  const out=await marketOddsTab.read(()=>[...matches.values()].filter(m=>isMatchVisible(db,actor,m.id)),q.refresh==='1',mid);
   const current=who(req);if(!current)return [401,{error:'Sign in to view market odds'}];
-  return [200,{...out,matches:out.matches.filter(m=>isMatchVisible(db,current,m.id))}];
+  return [200,{...out,matches:out.matches.filter(m=>(!mid||m.id===mid)&&isMatchVisible(db,current,m.id))}];
 };
-async function cachedQuotes(actor,refresh=false){
+async function cachedQuotes(actor,refresh=false,mid=null){
   if(!actor||!marketOddsTab.configured)return new Map();
-  const {matches:list}=await marketOddsTab.read(()=>[...matches.values()].filter(m=>isMatchVisible(db,actor,m.id)),refresh);
+  const {matches:list}=await marketOddsTab.read(()=>[...matches.values()].filter(m=>isMatchVisible(db,actor,m.id)),refresh,mid);
   return new Map(list.filter(q=>q.runners).map(q=>[q.id,q]));
 }
 R['GET /api/matches'] = async req => {
@@ -376,7 +379,7 @@ R['GET /api/match'] = async (req, b) => {
   archiveResult(matches.get(m.id)||m);
   settleAll();
   const actor=who(req);
-  if(actor&&!helplineLocked(actor))void cachedQuotes(actor,'auto').catch(()=>{});
+  if(actor&&!helplineLocked(actor))void cachedQuotes(actor,'auto',id).catch(()=>{});
   const cached=await cachedQuotes(actor);
   const u=who(req);if(!isMatchVisible(db,u,id))return [404,{error:'Match not found'}];
   const mine=u?db.bets.filter(x=>x.uid===u.id&&x.mid===m.id):[];

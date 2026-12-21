@@ -826,3 +826,17 @@ test('compact score puts team badges and odds beside the scores and highlights t
  assert.match(html,/aria-label="Australia"[\s\S]*Lay 1\.54/);
  assert.match(html,/At 10\.3 overs[\s\S]*80-1[\s\S]*91-2/);
 });
+
+test('user match always explains missing Odds above FanCode and places verified prices before broadcaster links',()=>{
+ const {context}=openApp('?demo=1',null,async()=>response({}));
+ const [missing,fresh]=vm.runInNewContext(`GUEST=false; ME={role:'user',pts:0}; st.tv=true;
+ CUR={id:'fixture',teams:[{n:'A'},{n:'B'}],inn:0,sc:[{r:0,w:0,b:0}],batFirst:0,fmt:'t20',started:false,marketClosed:false,oddsSource:'exchange',oddsAvailable:false,pointsMarketEnabled:false,markets:[]};
+ WATCH.set('fixture',{at:Date.now(),data:{ok:true,official:[{name:'FanCode',kind:'official',url:'https://www.fancode.com/'}]}});
+ const before=match();
+ CUR.oddsAvailable=CUR.pointsMarketEnabled=true;CUR.oddsExpiresAt=Date.now()+30000;
+ CUR.markets=[{key:'mo',type:'odds',name:'Match Odds',run:[{n:'A',b:[1.67],l:[1.68]},{n:'B',b:[2.5],l:[2.54]}]}];
+ [before,match()]`,context);
+ assert.match(missing,/id="match-odds-status"[\s\S]*No fresh Back\/Lay rates[\s\S]*Refresh match odds[\s\S]*FanCode/);
+ assert.match(fresh,/Match Odds[\s\S]*data-quote-choice[\s\S]*FanCode/);
+ assert.doesNotMatch(missing,/data-quote-choice/);
+});

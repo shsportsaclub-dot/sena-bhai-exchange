@@ -40,6 +40,7 @@ const st = { tab: 'home', filter: null, mid: null, tv: true };
 let pendingWrites = 0;
 const ODDS_CHANGED_NOTICE='Odds changed. No bet placed. Select the new odds and place again.';
 let oddsChangeNoticeId=null;
+let matchOddsRefresh=null;
 async function api(p, body, autoLogout = true) {
   const requestToken = TOKEN;
   if(body) pendingWrites++;
@@ -53,7 +54,7 @@ async function api(p, body, autoLogout = true) {
   } finally { if(body) pendingWrites--; }
 }
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('on'), 2600); }
-window.S = { go, open, openSport, sideOpenMatch, sideToggle, toggleMatchTheme, pageFixtures, closeProfile, profileGo, openHomeQuote, claimTv, tvFullView, showVirtual: () => { st.virtual = true; render(); }, wtHow: open => { st.wtHow = !!open; }, slipOpen, slipClose, place, setStake, addStake, logout, exitGuest, arcadeAction, sport, filterSports, reviewMatch, reviewBack, loadReview, filterReview, jumpReview, loadOdds, setMatchSuspension, setVisibility, adm: {} };
+window.S = { go, open, openSport, sideOpenMatch, sideToggle, toggleMatchTheme, pageFixtures, closeProfile, profileGo, openHomeQuote, claimTv, tvFullView, showVirtual: () => { st.virtual = true; render(); }, wtHow: open => { st.wtHow = !!open; }, slipOpen, slipClose, place, setStake, addStake, logout, exitGuest, arcadeAction, sport, filterSports, reviewMatch, reviewBack, loadReview, filterReview, jumpReview, loadOdds, setMatchSuspension, setVisibility, refreshMatchOdds, adm: {} };
 
 /* ---------- idle session ---------- */
 const SESSION_PACE_MS = 5000;
@@ -539,7 +540,7 @@ function scoreBannerHTML(m){
 
 /* ---------- navigation ---------- */
 function go(tab, f) { if (ME?.helplineLocked&&tab!=='admin')return; if (tab === 'arcade' || (['admin','review'].includes(tab) && !management()) || (management() && !['admin','review','ledger','board','odds'].includes(tab)) || (GUEST && !['home','bets','ledger','rules'].includes(tab))) return; if(tab!=='admin'&&st.tab==='admin')NEWCRED=null; st.tab = tab; if (tab === 'odds') ODDS = {busy:true,data:null,error:false,retryReady:false}; if(tab==='bets') {if(f==null)BETS_PAGE={};st.betFilter=['open','settled'].includes(f)?f:'all';} else if (tab === 'home') st.filter = f ?? null; if (tab !== 'match') { st.mid = null; CUR = null; } slipClose(); render(); scrollTo(0, 0); if (tab === 'home' || tab === 'review') loadList(); if (GUEST) return; if (tab === 'bets') bets(); if (tab === 'board') board(); if (tab === 'admin') admin(); if (tab === 'ledger') loadLedger(); if (tab === 'odds') loadOdds(); }
-function open(id) { if (management()) return; if(oddsChangeNoticeId!==id)oddsChangeNoticeId=null; USED=0; slipClose(); matchViewEpoch++; st.virtual = false; st.tv = true; st.tab = 'match'; st.mid = id; CUR = null; activeBallBanner = null; render(); scrollTo(0, 0); return loadMatch(); }
+function open(id) { if (management()) return; if(oddsChangeNoticeId!==id)oddsChangeNoticeId=null; matchOddsRefresh=null; USED=0; slipClose(); matchViewEpoch++; st.virtual = false; st.tv = true; st.tab = 'match'; st.mid = id; CUR = null; activeBallBanner = null; render(); scrollTo(0, 0); return loadMatch(); }
 async function openHomeQuote(event, button) {
   event.stopPropagation();
   if (GUEST || ME?.role !== 'user' || !TOKEN) return;
@@ -997,10 +998,46 @@ function ballTimelineV(m){
     ${rows.length>6?`<details class="timeline-earlier" data-timeline-match="${esc(m.id)}"><summary>Earlier overs</summary>${lines(rows.slice(0,-6))}</details>`:''}
     ${lines(rows.slice(-6))}</section>`;
 }
+function matchOddsStatus(m){
+  if(m.oddsSource!=='exchange'||isClosed(m)||/\btest\b/i.test(m.fmt))return '';
+  if(freshExchange(m)){
+    if(m.rateSuspended)return '<p id="match-odds-status" class="sub">Rates are view only. Placement is suspended by management.</p>';
+    return '';
+  }
+  const state=matchOddsRefresh?.mid===m.id?matchOddsRefresh:null;
+  const cooling=Number.isFinite(state?.retryAt)&&state.retryAt>Date.now();
+  const note=GUEST?'Sign in to check live rates.':state?.message||'No fresh Back/Lay rates for this match. Points placement is paused.';
+  const when=cooling?'<small class="sub"> Next refresh '+esc(mcDate(state.retryAt,{hour:'numeric',minute:'2-digit'}))+' IST.</small>':'';
+  return `<section class="card match-odds-status" id="match-odds-status" aria-label="Match odds status"><b>Match Odds</b><p role="status">${esc(note)}${when}</p>
+    ${!GUEST&&ME?.role==='user'&&!state?.uncovered?`<button type="button" class="mini-btn" onclick="S.refreshMatchOdds()" ${cooling||state?.busy?'disabled':''}>${state?.busy?'Checking odds…':'Refresh match odds'}</button>`:''}</section>`;
+}
+async function refreshMatchOdds(){
+  const mid=CUR?.id,epoch=sessionEpoch;
+  if(!TOKEN||ME?.role!=='user'||st.tab!=='match'||!mid||isClosed(CUR)||matchOddsRefresh?.busy||
+     (matchOddsRefresh?.mid===mid&&matchOddsRefresh.retryAt>Date.now()))return;
+  const task={mid,busy:true,message:''};matchOddsRefresh=task;render();
+  try{
+    const data=await api('/api/market-odds?'+new URLSearchParams({mid,refresh:'1'}));
+    if(matchOddsRefresh!==task||sessionEpoch!==epoch||st.mid!==mid)return;
+    const row=data.matches?.find(x=>x.id===mid);
+    task.retryAt=data.retryAt;
+    task.uncovered=data.configured===false||!row;
+    task.message=data.configured===false?'The live odds feed is not enabled.':
+      !row?'Verified exchange odds are not available for this match.':
+      row.runners?'Rates refreshed. Checking availability…':'The provider has no fresh Back/Lay pair for this match.';
+    await loadMatch();
+    if(matchOddsRefresh===task&&CUR?.id===mid&&!freshExchange(CUR)&&row?.runners)task.message='No selectable Back/Lay rates right now.';
+  }catch(e){
+    if(matchOddsRefresh===task)task.message='Could not refresh match odds. Try again.';
+  }finally{
+    task.busy=false;
+    if(matchOddsRefresh===task&&sessionEpoch===epoch&&st.mid===mid&&st.tab==='match')render();
+  }
+}
 function match() {
   const m = CUR; if (!m) return `<button class="back" onclick="S.go('home')">‹ Back</button><div class="card empty">Loading match…</div>`;
   let h = `<button class="back" onclick="S.go('home')">‹ ${esc(m.league)}</button><div class="mtitle">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</div>` + (/\btest\b/i.test(m.fmt)?'<div class="card score-test-board">'+esc(line(m)||'Innings scores unavailable')+scoreBannerHTML(m)+'</div>':sbar(m)) + `<div class="status">${esc(m.status)}</div>`;
-  h+=ballTimelineV(m);
+  h+=matchOddsStatus(m)+ballTimelineV(m);
   if(ME?.role==='user'&&!isClosed(m)){
     const rows=matchOutcomePreview(MINE.filter(b=>b.mid===m.id),m.teams.map(t=>t.n));
     h+=teamOutcomePanel(rows.map(({team,placed,userNet})=>({team,placed,net:userNet})),false);
@@ -1011,7 +1048,7 @@ function match() {
   if (/\btest\b/i.test(m.fmt)) return h + '<div class="card empty">Test Match · Score view only</div>';
   if(GUEST) h += '<div class="lim">Guest preview · 1,000 demo points · Read only</div>';
   if(ME?.role==='user') h += `<div class="lim">Available points: <b>${fmt(ME.pts)}</b></div>` + matchReceipts(m);
-  let frame='', placeholder='';
+  let frame='', placeholder='', tvLinks='';
   const virtualButton=m.live&&m.started&&!isClosed(m)?'<button class="btn ghost" onclick="S.showVirtual()">Open Virtual Live</button>':'';
   if(st.tv){
     if(!m.demo)loadWatch(m.id);
@@ -1020,19 +1057,20 @@ function match() {
     if(iptv)frame=iptv;
     else if(vid){
       frame=`<div class="tvbox"><iframe title="Official match broadcast" src="https://www.youtube-nocookie.com/embed/${vid}?playsinline=1" allow="encrypted-media; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>`;
-      h+=`<p class="sub">Official video · <a href="https://www.youtube.com/watch?v=${vid}" target="_blank" rel="noopener noreferrer">Watch on YouTube</a></p>`;
-    }else if(official)h+=official;
+      tvLinks+=`<p class="sub">Official video · <a href="https://www.youtube.com/watch?v=${vid}" target="_blank" rel="noopener noreferrer">Watch on YouTube</a></p>`;
+    }else if(official)tvLinks+=official;
     else if(virtualButton&&st.virtual){
       frame=`<div class="tvbox"><iframe title="Scoring Heroes Virtual Live" src="https://scoring-heroes-api.onrender.com/virtual-live.html?id=${encodeURIComponent(m.id)}&lang=en" allow="autoplay; fullscreen" allowfullscreen></iframe></div>`;
-      h+='<p class="sub">Virtual Live · simulation, not match footage.</p>';
+      tvLinks+='<p class="sub">Virtual Live · simulation, not match footage.</p>';
     }else if(!m.demo&&WATCH.get(m.id)?.data?.play?.length){
       frame=`<div class="tvbox tvauto"><iframe title="Live TV" src="/live-tv.html?id=${encodeURIComponent(m.id)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>`;
-      if(virtualButton)h+='<p class="sub">'+virtualButton+'</p>';
+      if(virtualButton)tvLinks+='<p class="sub">'+virtualButton+'</p>';
     }else placeholder='<div class="card empty">No authorized TV stream is attached to this match.'+(virtualButton?'<br>'+virtualButton:'')+'</div>';
-    h+=watchPanel(m);
+    tvLinks+=watchPanel(m);
   }
-  const view=details=>matchTvDock(m,frame,placeholder)+'<div class="match-tv-details">'+details+'</div>';
-  if (m.oddsSource==='exchange'&&!mayPick(m)) return view(h+(m.rateSuspended?'<p class="sub">Placement suspended by management.</p>':m.started?'<p class="sub">Odds suspended · Live score remains available.</p>':'')+reviewOdds(m,'exchange'));
+  const view=details=>matchTvDock(m,frame,placeholder)+'<div class="match-tv-details">'+details+tvLinks+'</div>';
+  if (m.oddsSource==='exchange'&&!mayPick(m)) return view(h+(freshExchange(m)?reviewOdds(m,'exchange'):''));
+
   h += m.oddsSource==='exchange'?'<p class="sub">Verified market rates · points only</p>':'<p class="sub" aria-label="Demo odds">Demo odds</p>';
   for (const mk of m.markets ?? []) {
     const off = m.susp;
@@ -2019,6 +2057,9 @@ setInterval(() => {
     const ready=!!ODDS.data.retryAt&&ODDS.data.retryAt<=now;
     for(const m of ODDS.data.matches??[]) if(m.runners&&m.expiresAt<=now){m.runners=null;changed=true;}
     if(ready&&!ODDS.retryReady){ODDS.retryReady=true;changed=true;}
+  }
+  if(st.tab==='match'&&matchOddsRefresh?.retryAt>0&&matchOddsRefresh.retryAt<=Date.now()){
+    matchOddsRefresh.retryAt=null;changed=true;
   }
   if(st.tab==='match'&&slip&&!mayPick(CUR))slipClose();
   if (changed) render();
