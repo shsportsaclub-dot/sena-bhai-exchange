@@ -65,7 +65,7 @@ test('a late response for the previous match cannot replace the new match broadc
   assert.equal(vm.runInNewContext("CUR.id + ':' + CUR.tvVideoId",context), 'new:abcdefghijk');
 });
 
-test('the match panel renders only its assigned authorized video and never a demo video', () => {
+test('the match panel renders only its assigned authorized video or the animated live score, never a demo video', () => {
   const {context} = openApp('?demo=1', null, ()=>new Promise(()=>{}));
   const assigned = vm.runInNewContext(`
     ME = {role:'user'};
@@ -75,7 +75,8 @@ test('the match panel renders only its assigned authorized video and never a dem
   assert.match(assigned,/https:\/\/www\.youtube-nocookie\.com\/embed\/abcdefghijk/);
   const missing = vm.runInNewContext("CUR.tvVideoId=null; match()",context);
   assert.match(missing,/No authorized TV stream/);
-  assert.doesNotMatch(missing,/<iframe/);
+  assert.match(missing,/src="\/live-tv\.html\?id=match-a&sport=cricket"/,'Live TV shows the animated live score');
+  assert.doesNotMatch(missing,/youtube|test-streams|mux\.dev/);
   const demo = vm.runInNewContext("CUR.demo=true; CUR.tvVideoId='abcdefghijk'; match()",context);
   assert.doesNotMatch(demo,/<iframe/);
 });
@@ -743,7 +744,7 @@ test('Advanced Match Centre keeps the original team cards without a separate des
  assert.doesNotMatch(fixture,/mc-market-grid|mc-compact/);
 });
 
-test('Match TV has a dedicated dock, with full view only when a player exists',()=>{
+test('Match TV has a dedicated dock; with no video the animated live score plays there',()=>{
  const {context}=openApp('?demo=1',null,()=>new Promise(()=>{}));
  const markup=vm.runInNewContext(`
    CUR={id:'test-tv',title:'TV check',tvVideoId:'abcdefghijk',status:'Upcoming',league:'BBL',
@@ -753,7 +754,8 @@ test('Match TV has a dedicated dock, with full view only when a player exists',(
    st.tv=false; [on,empty,match()];
  `,context);
  assert.match(markup[0],/match-tv-dock[^]*?tvbox[^]*?youtube-nocookie\.com\/embed\/abcdefghijk\?playsinline=1[^]*?Full view[^]*?match-tv-details/);
- assert.doesNotMatch(markup[1],/Full view|match-tv-dock is-playing/);
+ assert.match(markup[1],/match-tv-dock is-playing[^]*?live-tv\.html\?id=test-tv&sport=cricket[^]*?Full view/,'no video: the animated live score plays, with full view');
+ assert.doesNotMatch(markup[1],/youtube/);
  assert.doesNotMatch(markup[2],/Full view|<iframe/);
 });
 

@@ -21,6 +21,7 @@ const L = {   // official places to watch (links go to the rights holder's own s
   bwftv: { name: 'BWF TV on YouTube', kind: 'youtube', url: 'https://www.youtube.com/@bwf' },
   wtt: { name: 'WTT on YouTube', kind: 'youtube', url: 'https://www.youtube.com/@WTTGlobal' },
   vbtv: { name: 'Volleyball World TV', kind: 'app', url: 'https://volleyballworld.tv' },
+  pcbyt: { name: 'PCB on YouTube (outside Pakistan)', kind: 'youtube', url: 'https://www.youtube.com/pakistancricketofficial' },
   icclist: { name: 'ICC official broadcasters list', kind: 'list', url: 'https://www.icc-cricket.com/tournaments/mens-t20-world-cup-2026/official-broadcasters' },
 };
 // Rules are checked in order; every rule that fits adds its places. `checked` is when the rights were last confirmed.
@@ -38,6 +39,7 @@ export const RULES = [
   { id: 'host-south-africa', sport: 'cricket', host: 'south africa', IN: ['jiohotstar', 'starsports'], checked: '2026-12' },
   { id: 'host-england', sport: 'cricket', host: 'england', IN: ['sonyliv', 'sonysports'], checked: '2026-12' },
   { id: 'host-new-zealand', sport: 'cricket', host: 'new zealand', IN: ['sonyliv', 'sonysports'], checked: '2026-12' },
+  { id: 'pak-domestic', sport: 'cricket', test: /\b(national t20 cup|quaid[- ]e[- ]azam trophy|president'?s (trophy|cup))\b/i, ALL: ['pcbyt'], checked: '2026-12' },   // latestly 7 Mar 2026: PCB streams free on its YouTube channel outside Pakistan
   { id: 'india-free', sport: 'cricket', india: true, IN: ['ddsports'], checked: '2026-12' },
   { id: 'premier-league', sport: 'football', test: /\b(premier league|epl)\b/i, notTest: /\b(indian|bangladesh|caribbean|lanka|nepal)\b/i, IN: ['jiohotstar', 'starsports'], checked: '2026-12' },
   { id: 'pkl', sport: 'kabaddi', test: /\b(pro kabaddi|pkl)\b/i, IN: ['jiohotstar', 'starsports'], checked: '2026-12' },
@@ -78,6 +80,7 @@ export const YT_CHANNELS = [
   { handle: '@WTTGlobal', name: 'World Table Tennis', sports: ['table tennis'] },
   { handle: '@volleyballworld', name: 'Volleyball World', sports: ['volleyball', 'beach volleyball'] },
   { handle: '@ICC', name: 'ICC', sports: ['cricket'] },
+  { handle: 'pakistancricketofficial', name: 'Pakistan Cricket (PCB)', sports: ['cricket'] },
 ];
 export function parseLivePage(html) {   // the channel's own /live page: is it on air, which video
   const s = String(html || '');
