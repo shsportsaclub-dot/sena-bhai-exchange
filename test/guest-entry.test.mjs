@@ -551,6 +551,9 @@ test('fixture paging offers previous and next and puts only current verified rat
  render('S.pageFixtures(1)');
  const next=render('fixtureStrip()');
  assert.match(next,/data-match-id="m3"/);assert.doesNotMatch(next,/data-match-id="m1"|Back 1\.5/);
+ assert.match(next,/fixture-prices is-unavailable/);
+ assert.match(next,/<span class="bk"[^>]*>—<\/span>/);
+ assert.match(next,/<span class="ly"[^>]*>—<\/span>/);
 });
 
 test('profile panel shows only the signed-in user’s own balance and profit/loss',async()=>{

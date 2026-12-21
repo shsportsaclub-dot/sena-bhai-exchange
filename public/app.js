@@ -338,7 +338,7 @@ function fixtureStrip() {
     const team=(t,i)=>{
       const short=String(t.s||t.n.split(/\s+/).map(x=>x[0]).join('')).slice(0,7).toUpperCase();
       const key=mcKey(t.n), logo=mcLogo(key,t), q=quotes[i];
-      return `<span class="fixture-team"><span class="fixture-team-head">${logo}<strong>${esc(short)}</strong></span>${q?`<span class="fixture-prices"><span class="bk" title="Back ${q.back}">${q.back}</span><span class="ly" title="Lay ${q.lay}">${q.lay}</span></span>`:''}</span>`;
+      return `<span class="fixture-team"><span class="fixture-team-head">${logo}<strong>${esc(short)}</strong></span>${q?`<span class="fixture-prices"><span class="bk" title="Back ${q.back}">${q.back}</span><span class="ly" title="Lay ${q.lay}">${q.lay}</span></span>`:'<span class="fixture-prices is-unavailable"><span class="bk" title="Back odds unavailable">—</span><span class="ly" title="Lay odds unavailable">—</span></span>'}</span>`;
     };
     return `<button type="button" class="fixture-chip" aria-label="${esc(name)} · ${status}" ${description?`aria-description="${esc(description)}"`:''} data-match-id="${esc(m.id)}" onclick="S.open(this.dataset.matchId)"><small>${status}</small><span class="fixture-versus">${m.teams.map(team).join('<span class="fixture-vs" aria-hidden="true">VS</span>')}</span></button>`;
   }).join('')}</div></section>`;
