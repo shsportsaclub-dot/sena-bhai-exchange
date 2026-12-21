@@ -31,10 +31,16 @@ test('reference-only, wrong-file and remote artwork cannot appear in Match Centr
  }
 });
 
-test('the original in-app DP does not impersonate an approved crest or cross to another season',()=>{
+test('unapproved examples stay outside Match Centre even after generation',()=>{
   const team={n:'Larkana Bulls'};
   assert.equal(logos.teamLogoSource(base,team),null);
-  assert.equal(logos.originalTeamDP(base,team),'/team-dps/silver-2026-27/larkana-bulls.svg');
+  assert.equal(logos.originalTeamDP(base,team),null);
   assert.equal(logos.originalTeamDP({...base,league:'National T20 Cup Gold 2026'},team),null);
   assert.equal(logos.originalTeamDP(base,{n:'Sialkot Stallions'}),null);
+});
+
+test('the old mascot generator cannot publish on a schedule or manual run',()=>{
+ const workflow=readFileSync(new URL('../.github/workflows/sena-team-dps.yml',import.meta.url),'utf8');
+ assert.doesNotMatch(workflow,/schedule:|contents: write|git push|node scripts\/team-dp-worker/);
+ assert.match(workflow,/node --test test\/\*\.test\.mjs/);
 });
