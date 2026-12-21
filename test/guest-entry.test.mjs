@@ -214,3 +214,31 @@ test('management match page shows current score, clearly marked demo odds and re
   assert.match(page,/player1<\/b> · 125 demo points/);
   assert.doesNotMatch(page,/slipOpen|Place bet/);
 });
+
+test('match record filtering clears the previous results and requests the exact selected user', async () => {
+  const requested=[];
+  const match={id:'match1',teams:[{n:'Alpha'},{n:'Beta'}]};
+  const {context,get}=openApp('','test',async path=>{
+    requested.push(path);
+    if(path==='/api/me')return response({me:{id:'mgr',role:'admin'}});
+    if(path==='/api/admin/users')return response({users:[{id:'player1',role:'user',name:'Player One'}],budget:0});
+    if(path==='/api/matches')return response({matches:[match],source:'live'});
+    if(path==='/api/match?id=match1')return response({match});
+    if(path.includes('uid=player1'))return response({bets:[{uid:'player1',stake:30}],nextBefore:'p1-before'});
+    return response({bets:[{uid:'player1',stake:30},{uid:'player2',stake:40}]});
+  });
+  const tick=()=>new Promise(resolve=>setImmediate(resolve));
+  await tick(); context.S.go('review'); await tick();
+  context.S.reviewMatch('match1'); await tick();
+  assert.match(get('#view').innerHTML,/player2<\/b>/);
+  context.S.filterReview(' PLAYER1 ');
+  assert.doesNotMatch(get('#view').innerHTML,/player2<\/b>/);
+  await tick();
+  assert.match(get('#view').innerHTML,/Player One/);
+  assert.match(get('#view').innerHTML,/player1<\/b>/);
+  assert.ok(requested.includes('/api/admin/bets?mid=match1&limit=50&uid=player1'));
+  await context.S.loadReview(true);
+  assert.ok(requested.includes('/api/admin/bets?mid=match1&limit=50&uid=player1&before=p1-before'));
+  context.S.filterReview(''); await tick();
+  assert.match(get('#view').innerHTML,/player2<\/b>/);
+});

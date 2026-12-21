@@ -23,7 +23,7 @@ async function api(p, body, autoLogout = true) {
   if (!r.ok) throw new Error(j.error || 'Error'); return j;
 }
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('on'), 2600); }
-window.S = { go, open, claimTv, showVirtual: () => { st.virtual = true; render(); }, slipOpen, slipClose, place, setStake, logout, exitGuest, arcadeAction, sport, filterSports, reviewMatch, reviewBack, loadReview, adm: {} };
+window.S = { go, open, claimTv, showVirtual: () => { st.virtual = true; render(); }, slipOpen, slipClose, place, setStake, logout, exitGuest, arcadeAction, sport, filterSports, reviewMatch, reviewBack, loadReview, filterReview, jumpReview, adm: {} };
 
 /* ---------- idle session ---------- */
 const SESSION_PACE_MS = 5000;
@@ -459,6 +459,19 @@ function reviewMatch(id) {
   void loadReview();
   void loadReviewScore();
 }
+function filterReview(value) {
+  if (!management() || st.tab !== 'review' || !review.match) return;
+  const uid = String(value ?? '').trim().toLowerCase();
+  reviewSeq++;
+  review = { ...review, uid, bets: [], nextBefore: null, busy: false, error: '' };
+  void loadReview();
+}
+function jumpReview(id) {
+  if (!management() || st.tab !== 'review' || !['review-summary','review-rates','review-records'].includes(id)) return;
+  const target = document.getElementById(id);
+  target?.scrollIntoView({block:'start'});
+  target?.focus({preventScroll:true});
+}
 async function loadReview(more = false) {
   if (!management() || st.tab !== 'review' || !review.match || review.busy) return;
   const seq = ++reviewSeq, epoch = sessionEpoch, current = review;
@@ -466,6 +479,7 @@ async function loadReview(more = false) {
   render();
   try {
     const params = new URLSearchParams({ mid: current.match.id, limit: '50' });
+    if (current.uid) params.set('uid', current.uid);
     if (more && current.nextBefore) params.set('before', current.nextBefore);
     const j = await api('/api/admin/bets?' + params);
     if (seq !== reviewSeq || epoch !== sessionEpoch || !management()) return;
@@ -489,7 +503,17 @@ async function loadReviewScore() {
     item.error = true;
   } finally {
     item.busy = false;
-    if (item === reviewFeed && st.tab === 'review' && management()) render();
+    if (item === reviewFeed && st.tab === 'review' && management()) {
+      const live = document.getElementById?.('review-live');
+      if (!live) render();
+      else {
+        const next = reviewLivePanel(review.match);
+        if (live.dataset.markup !== next) {
+          live.innerHTML = next;
+          live.dataset.markup = next;
+        }
+      }
+    }
   }
 }
 function reviewOdds(detail) {
@@ -507,6 +531,14 @@ function reviewOdds(detail) {
         <td class="ly">${price(session ? r.yes : r.l?.[0])}</td></tr>`).join('')}</tbody></table></div>`;
   }).join(''));
 }
+function reviewLivePanel(m) {
+  const current = reviewFeed?.id === m.id ? reviewFeed : null;
+  const detail = current?.detail ?? m;
+  const board = detail.sc?.[detail.inn] && detail.teams?.[0] && detail.teams?.[1] ? sbar(detail) : '<div class="card empty">Score unavailable.</div>';
+  return `<section id="review-summary" tabindex="-1" aria-label="Match score"><h2>Match score</h2>${board}
+    <p class="sub">${esc(detail.status || '')}${current?.error ? ' · Updates unavailable' : ''}</p></section>
+    <div id="review-rates" tabindex="-1">${reviewOdds(current?.error ? null : current?.detail)}</div>`;
+}
 function reviewV() {
   if (!management()) return '';
   const scope = ME.role === 'super' ? 'All players' : 'Your players only';
@@ -517,16 +549,26 @@ function reviewV() {
       (choices.length ? choices.map(m => `<div class="card"><button type="button" class="mini-btn" data-match-id="${esc(m.id)}" onclick="S.reviewMatch(this.dataset.matchId)">${esc(m.teams.map(t => t.n).join(' v '))}</button><p class="sub">${esc(m.league)}</p></div>`).join('') :
         '<div class="card empty">'+ (!SOURCE ? 'Loading matches…' : SOURCE === 'unavailable' || SOURCE === 'demo' ? 'Match feed unavailable.' : 'No matches available.') +'</div>');
   }
-  const current = reviewFeed?.id === m.id ? reviewFeed : null;
-  const detail = current?.detail ?? m;
-  const board = detail.sc?.[detail.inn] && detail.teams?.[0] && detail.teams?.[1] ? sbar(detail) : '<div class="card empty">Score unavailable.</div>';
+  const hints = (ADM?.users || []).filter(u => u.role === 'user' && u.id)
+    .map(u => `<option value="${esc(u.id)}">${esc(u.name || u.id)}</option>`).join('');
   return `<button type="button" class="back" onclick="S.reviewBack()">‹ Match Centre</button>
     <h2>${esc(m.teams.map(t => t.n).join(' v '))}</h2><p class="sub">${esc(m.league)} · ${scope}</p>
-    <section aria-label="Match score"><h2>Match score</h2>${board}
-    <p class="sub">${esc(detail.status || '')}${current?.error ? ' · Updates unavailable' : ''}</p></section>
-    ${reviewOdds(current?.error ? null : current?.detail)}
+    <nav class="review-jumps" aria-label="Match sections">
+      <button type="button" class="mini-btn" onclick="S.jumpReview('review-summary')">Score</button>
+      <button type="button" class="mini-btn" onclick="S.jumpReview('review-rates')">Back / Lay</button>
+      <button type="button" class="mini-btn" onclick="S.jumpReview('review-records')">User records</button>
+    </nav>
+    <div id="review-live">${reviewLivePanel(m)}</div>
+    <section id="review-records" tabindex="-1" aria-label="User records">
     <h2>Recorded demo-point bets</h2>
-    <button class="mini-btn" type="button" onclick="S.loadReview()" ${review.busy?'disabled':''}>Refresh records</button>
+    <form class="form review-filter" onsubmit="event.preventDefault();S.filterReview(this.elements.userId.value)">
+      <label for="review-user-id">User ID</label>
+      <input id="review-user-id" name="userId" placeholder="Enter a User ID" autocomplete="off" autocapitalize="none" maxlength="40" value="${esc(review.uid || '')}" list="review-users">
+      <datalist id="review-users">${hints}</datalist>
+      <div><button type="submit" class="mini-btn">Find user</button>
+      <button type="button" class="mini-btn" onclick="S.filterReview('')">All users</button>
+      <button class="mini-btn" type="button" onclick="S.loadReview()" ${review.busy?'disabled':''}>Refresh records</button></div>
+    </form>
     ${review.error ? `<p role="alert" class="err">${esc(review.error)}</p>` : ''}
     <div aria-live="polite">${review.bets.length ? review.bets.map(b => {
       const price = b.type === 'fancy' ? (b.line == null ? '—' : 'Line ' + b.line) :
@@ -536,7 +578,7 @@ function reviewV() {
         <div>${esc(price)} · ${esc(b.st || 'Open')}</div>
         <small class="sub">${Number.isFinite(b.at) ? esc(ledgerTime(b.at)) : ''}</small></article>`;
     }).join('') : review.busy ? 'Loading records…' : review.error ? '' : 'No recorded bets for this match.'}</div>
-    ${review.nextBefore ? `<button class="mini-btn" type="button" onclick="S.loadReview(true)" ${review.busy?'disabled':''}>Load older records</button>` : ''}`;
+    ${review.nextBefore ? `<button class="mini-btn" type="button" onclick="S.loadReview(true)" ${review.busy?'disabled':''}>Load older records</button>` : ''}</section>`;
 }
 function historyV() {
   if (ME?.role !== 'super') return '';

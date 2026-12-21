@@ -203,3 +203,5 @@ header .logo{height:62px;margin:-4px 0 -2px;filter:drop-shadow(0 2px 4px #0008)}
 .fixture-chip span{font-size:11px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 .review-odds{width:100%;table-layout:fixed;text-align:center}.review-odds th:first-child{width:50%;text-align:left;overflow-wrap:anywhere}.review-odds td{color:#13101d;font-weight:700}.review-odds .bk{background:#8dd5ff}.review-odds .ly{background:#ffc2d3}
+
+.review-jumps,.review-filter>div{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.review-jumps button,.review-filter button{min-height:40px}#review-summary,#review-rates,#review-records{scroll-margin-top:85px}#review-summary:focus,#review-rates:focus,#review-records:focus{outline:1px solid var(--gold);outline-offset:3px}
