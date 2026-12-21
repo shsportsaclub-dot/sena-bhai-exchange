@@ -47,7 +47,7 @@ async function api(p, body, autoLogout = true) {
   } finally { if(body) pendingWrites--; }
 }
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('on'), 2600); }
-window.S = { go, open, toggleMatchTheme, pageFixtures, closeProfile, profileGo, openHomeQuote, claimTv, showVirtual: () => { st.virtual = true; render(); }, wtHow: open => { st.wtHow = !!open; }, slipOpen, slipClose, place, setStake, addStake, logout, exitGuest, arcadeAction, sport, filterSports, reviewMatch, reviewBack, loadReview, filterReview, jumpReview, loadOdds, setMatchSuspension, setVisibility, adm: {} };
+window.S = { go, open, toggleMatchTheme, pageFixtures, closeProfile, profileGo, openHomeQuote, claimTv, tvFullView, showVirtual: () => { st.virtual = true; render(); }, wtHow: open => { st.wtHow = !!open; }, slipOpen, slipClose, place, setStake, addStake, logout, exitGuest, arcadeAction, sport, filterSports, reviewMatch, reviewBack, loadReview, filterReview, jumpReview, loadOdds, setMatchSuspension, setVisibility, adm: {} };
 
 /* ---------- idle session ---------- */
 const SESSION_PACE_MS = 5000;
@@ -655,6 +655,43 @@ function officialBroadcast(m) {
   const url = 'https://www.fancode.com/cricket/tour/icc-cricket-world-cup-qualifiers-playoff-2026-20056915/matches/nepal-vs-kuwait-4251201/live-match-info';
   return `<div class="card form"><a class="btn ghost" href="${url}" target="_blank" rel="noopener noreferrer">Open on FanCode</a><p class="sub">Official match page · playback and access are handled by FanCode.</p></div>`;
 }
+let activeTvBox=null, nativeTvBox=null;
+function finishTvFullView(box=activeTvBox){
+  if(!box)return;
+  box.classList.remove('is-theater');
+  const control=box.querySelector('.match-tv-full');
+  if(control){control.textContent='⛶ Full view';control.setAttribute('aria-pressed','false');}
+  if(activeTvBox===box)activeTvBox=null;
+  if(nativeTvBox===box){nativeTvBox=null;window.screen?.orientation?.unlock?.();}
+}
+async function tvFullView(control){
+  const box=control.closest('.tvbox');
+  if(!box?.querySelector('iframe'))return;
+  if(activeTvBox===box){
+    if(document.fullscreenElement===box)await document.exitFullscreen?.().catch(()=>{});
+    finishTvFullView(box);return;
+  }
+  activeTvBox=box;box.classList.add('is-theater');
+  control.textContent='× Exit full view';control.setAttribute('aria-pressed','true');
+  if(!box.requestFullscreen)return;
+  try{
+    await box.requestFullscreen();
+    if(activeTvBox!==box||document.fullscreenElement!==box)return;
+    nativeTvBox=box;
+    if(window.matchMedia?.('(pointer: coarse)').matches)await window.screen?.orientation?.lock?.('landscape');
+  }catch{/* The in-page landscape player remains usable without browser fullscreen or rotation. */}
+}
+document.addEventListener?.('fullscreenchange',()=>{
+  if(nativeTvBox&&document.fullscreenElement!==nativeTvBox)finishTvFullView(nativeTvBox);
+});
+document.addEventListener?.('keydown',e=>{
+  if(e.key==='Escape'&&activeTvBox&&!document.fullscreenElement)finishTvFullView();
+});
+function matchTvDock(m, frame, placeholder){
+  const player=frame?frame.replace(/^(<div class="tvbox[^"]*">)/,'$1<div class="tv-screen">')
+    .replace('</iframe></div>','</iframe><button type="button" class="match-tv-full" aria-pressed="false" onclick="S.tvFullView(this)">⛶ Full view</button></div></div>'):'';
+  return `<aside class="match-tv-dock${player?' is-playing':''}" data-tv-match="${esc(m.id)}" aria-label="Match Live TV"><div class="tvbar"><span>📺 Live TV</span><button class="sw ${st.tv ? 'on' : ''}" type="button" aria-label="Live TV" role="switch" aria-checked="${st.tv}" onclick="S.claimTv()"><i></i></button></div>${player||placeholder}</aside>`;
+}
 function match() {
   const m = CUR; if (!m) return `<button class="back" onclick="S.go('home')">‹ Back</button><div class="card empty">Loading match…</div>`;
   let h = `<button class="back" onclick="S.go('home')">‹ ${esc(m.league)}</button><div class="mtitle">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</div>` + (/\btest\b/i.test(m.fmt)?'<div class="card score-test-board">'+esc(line(m)||'Innings scores unavailable')+scoreBannerHTML(m)+'</div>':sbar(m)) + `<div class="status">${esc(m.status)}</div>`;
@@ -664,20 +701,28 @@ function match() {
   if (/\btest\b/i.test(m.fmt)) return h + '<div class="card empty">Test Match · Score view only</div>';
   if(GUEST) h += '<div class="lim">Guest preview · 1,000 demo points · Read only</div>';
   if(ME?.role==='user') h += `<div class="lim">Available points: <b>${fmt(ME.pts)}</b></div>` + matchReceipts(m);
-  h += `<div class="tvbar"><span>📺 Live TV</span><button class="sw ${st.tv ? 'on' : ''}" type="button" aria-label="Live TV" role="switch" aria-checked="${st.tv}" onclick="S.claimTv()"><i></i></button></div>`;
-  if (st.tv) {
-    if (!m.demo) loadWatch(m.id);
-    const iptv = approvedIptvFrame(m);
-    const official = iptv || officialBroadcast(m);
-    h += official;
-    const vid = !m.demo && /^[\w-]{11}$/.test(m.tvVideoId || '') ? m.tvVideoId : null;
-    if (vid && !iptv) h += `<div class="tvbox"><iframe title="Official match broadcast" src="https://www.youtube-nocookie.com/embed/${vid}" allow="encrypted-media; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div><p class="sub">Official video · <a href="https://www.youtube.com/watch?v=${vid}" target="_blank" rel="noopener noreferrer">Watch on YouTube</a></p>`;
-    else if (!official && m.live && m.started && !isClosed(m) && st.virtual) h += `<div class="tvbox"><iframe title="Scoring Heroes Virtual Live" src="https://scoring-heroes-api.onrender.com/virtual-live.html?id=${encodeURIComponent(m.id)}&lang=en" allow="autoplay; fullscreen" allowfullscreen></iframe></div><p class="sub">Virtual Live · simulation, not match footage.</p>`;
-    else if (!official && !m.demo && WATCH.get(m.id)?.data?.play?.length) h += `<div class="tvbox tvauto"><iframe title="Live TV" src="/live-tv.html?id=${encodeURIComponent(m.id)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>${m.live && m.started && !isClosed(m) ? '<p class="sub"><button class="btn ghost" onclick="S.showVirtual()">Open Virtual Live</button></p>' : ''}`;
-    else if (!official) h += `<div class="tvbox"><div class="empty">No authorized TV stream is attached to this match.${m.live && m.started && !isClosed(m) ? '<br><button class="btn ghost" onclick="S.showVirtual()">Open Virtual Live</button>' : ''}</div></div>`;
-    h += watchPanel(m);
+  let frame='', placeholder='';
+  const virtualButton=m.live&&m.started&&!isClosed(m)?'<button class="btn ghost" onclick="S.showVirtual()">Open Virtual Live</button>':'';
+  if(st.tv){
+    if(!m.demo)loadWatch(m.id);
+    const iptv=approvedIptvFrame(m), official=iptv?'':officialBroadcast(m);
+    const vid=!m.demo&&/^[\w-]{11}$/.test(m.tvVideoId||'')?m.tvVideoId:null;
+    if(iptv)frame=iptv;
+    else if(vid){
+      frame=`<div class="tvbox"><iframe title="Official match broadcast" src="https://www.youtube-nocookie.com/embed/${vid}?playsinline=1" allow="encrypted-media; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div>`;
+      h+=`<p class="sub">Official video · <a href="https://www.youtube.com/watch?v=${vid}" target="_blank" rel="noopener noreferrer">Watch on YouTube</a></p>`;
+    }else if(official)h+=official;
+    else if(virtualButton&&st.virtual){
+      frame=`<div class="tvbox"><iframe title="Scoring Heroes Virtual Live" src="https://scoring-heroes-api.onrender.com/virtual-live.html?id=${encodeURIComponent(m.id)}&lang=en" allow="autoplay; fullscreen" allowfullscreen></iframe></div>`;
+      h+='<p class="sub">Virtual Live · simulation, not match footage.</p>';
+    }else if(!m.demo&&WATCH.get(m.id)?.data?.play?.length){
+      frame=`<div class="tvbox tvauto"><iframe title="Live TV" src="/live-tv.html?id=${encodeURIComponent(m.id)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>`;
+      if(virtualButton)h+='<p class="sub">'+virtualButton+'</p>';
+    }else placeholder='<div class="card empty">No authorized TV stream is attached to this match.'+(virtualButton?'<br>'+virtualButton:'')+'</div>';
+    h+=watchPanel(m);
   }
-  if (m.oddsSource==='exchange'&&!mayPick(m)) return h+(m.rateSuspended?'<p class="sub">Placement suspended by management.</p>':m.started?'<p class="sub">Odds suspended · Live score remains available.</p>':'')+reviewOdds(m,'exchange');
+  const view=details=>matchTvDock(m,frame,placeholder)+'<div class="match-tv-details">'+details+'</div>';
+  if (m.oddsSource==='exchange'&&!mayPick(m)) return view(h+(m.rateSuspended?'<p class="sub">Placement suspended by management.</p>':m.started?'<p class="sub">Odds suspended · Live score remains available.</p>':'')+reviewOdds(m,'exchange'));
   h += m.oddsSource==='exchange'?'<p class="sub">Verified market rates · points only</p>':'<p class="sub" aria-label="Demo odds">Demo odds</p>';
   for (const mk of m.markets ?? []) {
     const off = m.susp;
@@ -688,7 +733,7 @@ function match() {
       h += `<div class="run ${d ? 'd' : ''} ${off ? 'susp' : ''}"><div><div class="n">${esc(r.n)}</div>${has ? `<div class="pnl ${pl >= 0 ? 'pos' : 'neg'}">${pl >= 0 ? '+' : ''}${fmt(pl)}</div>` : ''}<div class="draft-outcome" data-draft-market="${esc(mk.key)}" data-draft-runner="${esc(r.n)}">${draftOutcomeBadge(mk.key,r.n)}</div></div>` + (d ? px(mk, ri, 'back', r.b[2], '', 2) + px(mk, ri, 'back', r.b[1], '', 1) : '') + px(mk, ri, 'back', r.b[0]) + px(mk, ri, 'lay', r.l[0]) + (d ? px(mk, ri, 'lay', r.l[1], '', 1) + px(mk, ri, 'lay', r.l[2], '', 2) : '') + `</div>`; });
     h += '</div>';
   }
-  return h;
+  return view(h);
 }
 const pointSign = n => !Number.isFinite(n) ? '—' : (n>0?'+':n<0?'−':'')+fmt(Math.abs(n))+' pts';
 const pointTone = n => n>0?'pos':n<0?'neg':'neutral';
@@ -1284,17 +1329,17 @@ function render() {
   const html = guestAccount ? '<div class="card empty">Sign in to view your account.<br><button type="button" class="btn ghost" onclick="S.exitGuest()">Sign in</button></div>' : reminder + { home, match, bets: betsV, ledger: ledgerV, board: boardV, rules: rulesV, admin: adminV, review: reviewV, odds: oddsV }[st.tab]();
   const openPoints=[...document.querySelectorAll?.('.mc-points[open]')??[]].map(x=>x.dataset.pointsId);
   const keepCashOutOpen = $('#view .cashout-preview')?.open;
-  const fr = st.tab === 'match' && st.tv && $('#view .tvbox iframe');
-  if (fr) {
-    const view = $('#view'), t = document.createElement('div'); t.innerHTML = html;
-    const keep = fr.parentNode, next = t.querySelector('.tvbox');
-    if (keep.parentNode === view && next?.parentNode === t && next.querySelector('iframe')?.getAttribute('src') === fr.getAttribute('src')) {
-      for (const child of [...view.childNodes]) if (child !== keep) child.remove();
-      while (t.firstChild !== next) view.insertBefore(t.firstChild, keep);
-      next.remove();
-      view.append(...t.childNodes);
-    } else view.replaceChildren(...t.childNodes);
-  } else $('#view').innerHTML = html;
+  const fr=st.tab==='match'&&st.tv&&$('#view .match-tv-dock iframe');
+  if(fr){
+    const view=$('#view'), t=document.createElement('div');t.innerHTML=html;
+    const keep=fr.closest('.match-tv-dock'), next=t.querySelector('.match-tv-dock');
+    if(keep?.parentNode===view&&next?.parentNode===t&&keep.dataset.tvMatch===next.dataset.tvMatch&&
+      next.querySelector('iframe')?.getAttribute('src')===fr.getAttribute('src')){
+      for(const child of [...view.childNodes])if(child!==keep)child.remove();
+      while(t.firstChild!==next)view.insertBefore(t.firstChild,keep);
+      next.remove();view.append(...t.childNodes);
+    }else{finishTvFullView();view.replaceChildren(...t.childNodes);}
+  }else{finishTvFullView();$('#view').innerHTML=html;}
   for(const d of document.querySelectorAll?.('.mc-points')??[])if(openPoints.includes(d.dataset.pointsId))d.open=true;
   if (keepCashOutOpen && $('#view .cashout-preview')) $('#view .cashout-preview').open=true;
   $('#side').innerHTML = '';
