@@ -18,7 +18,7 @@ function setMatchTheme(value){
   document.body?.setAttribute('data-match-theme',theme);
   ls.set('match_theme',theme);
   const button=$('#mc-theme');
-  if(button){button.textContent=day?'🌙':'☀';button.setAttribute?.('aria-label',day?'Switch to Night mode':'Switch to Day mode');}
+  if(button){button.textContent=day?'☀':'🌙';button.setAttribute?.('aria-label',day?'Switch to Night mode':'Switch to Day mode');}
 }
 function toggleMatchTheme(){setMatchTheme(ls.get('match_theme')==='day'?'night':'day');}
 const ls = { get(k) { try { return localStorage.getItem('sb_' + k) } catch { return null } }, set(k, v) { try { v == null ? localStorage.removeItem('sb_' + k) : localStorage.setItem('sb_' + k, v) } catch { } } };
