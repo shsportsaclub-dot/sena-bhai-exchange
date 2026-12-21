@@ -9,12 +9,18 @@ import { matches, refreshList, refreshDetail, demoStep } from './feed.mjs';
 import * as feed from './feed.mjs';
 import { accountLedger } from './ledger.mjs';
 import { createProgrammeSync } from './iptv-sync.mjs';
+import { makeExchangeOdds } from './exchange-odds.mjs';
 const iptvSync = createProgrammeSync({
   config:process.env.SENA_IPTV_PROGRAMMES_JSON,
   guideUrl:process.env.SENA_IPTV_GUIDE_URL
 });
 const iptvForMatch = iptvSync.match;
 iptvSync.start();
+const exchangeOdds = makeExchangeOdds({
+  url:process.env.SENA_ODDS_API_URL,key:process.env.SENA_ODDS_API_KEY,
+  exchangeKey:process.env.SENA_ODDS_EXCHANGE_KEY,pollMs:process.env.SENA_ODDS_POLL_MS
+});
+exchangeOdds.start();
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const PORT = +process.env.PORT || 8090;
@@ -110,8 +116,12 @@ const budget = u => u.role === 'super' ? db.pointReserve : (u.pointBudget ?? 0);
 const wholePoints = n => Number.isSafeInteger(n) && n > 0 && n <= POINT_POOL;
 function view(m, full) {
   const o = { id: m.id, demo: !!m.demo, league: m.league, teams: m.teams, fmt: m.fmt, balls: m.balls, started: m.started, ended: m.ended, inn: m.inn, sc: m.sc, batFirst: m.batFirst, status: m.statusText, time: m.time, susp: suspended(m), rank: m.rank };
-  const mk = buildMarkets({ ...m, plines: m.plines });
-  o.mo = mk[0];
+  const verified = exchangeOdds.enabled ? exchangeOdds.resolve(m, matches.values()) : null;
+  const mk = exchangeOdds.enabled ? (verified ? [verified.market] : []) : buildMarkets({ ...m, plines: m.plines });
+  o.oddsSource = exchangeOdds.enabled ? 'exchange' : 'demo';
+  o.oddsAvailable = !m.ended && mk.length > 0;
+  if (verified) o.oddsExpiresAt = verified.expiresAt;
+  o.mo = mk[0] ?? null;
   if (full) Object.assign(o, { markets: mk, batters: m.batters || [], bowler: m.bowler, strip: m.strip || [], target: m.target, venue: m.venue, ev: m.evAt && Date.now() - m.evAt < 9000 ? { t: m.ev, at: m.evAt } : null, live: !!m.live, tvVideoId: !m.demo && Object.hasOwn(db.tvStreams ?? {}, m.id) ? db.tvStreams[m.id].videoId : null });
   if (full) o.iptvAvailable = !!iptvForMatch(m);
   return o;
@@ -212,6 +222,7 @@ R['GET /api/match'] = async (req, b) => {
   return [200, { match: view(m,true), mine }];
 };
 R['POST /api/bet'] = (req, b) => {
+  if (exchangeOdds.enabled) return [409, { error:'Exchange odds are read-only; demo points cannot be placed in this mode' }];
   const u = who(req); if (!u) return [401, { error: 'Login' }]; if (u.role !== 'user') return [403,{error:'Player account required'}]; daily(u);
   const m = matches.get(String(b.mid || '')); if (!m) return [404, { error: 'Match not found' }];
   if (suspended(m)) return [409, { error: 'Market suspended, try again' }];

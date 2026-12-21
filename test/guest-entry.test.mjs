@@ -313,3 +313,20 @@ test('approved IPTV displays a same-origin video-only frame and does not expose 
   assert.doesNotMatch(content,/Open on FanCode|src="https:/);
   assert.doesNotMatch(vm.runInNewContext('CUR.demo=true; match()',context),/match-video\.html/);
 });
+
+test('external exchange mode labels verified rates and removes stale rates and all placement controls', () => {
+  const {context}=openApp('?demo=1',null,()=>new Promise(()=>{}));
+  const good=vm.runInNewContext(`
+    const market={type:'odds',key:'mo',name:'Match Odds',run:[{n:'Nepal',b:[1.91],l:[1.96]}]};
+    CUR={id:'fixture-x',teams:[{n:'Nepal'},{n:'Kuwait'}],inn:0,sc:[{b:0}],batFirst:0,
+      oddsSource:'exchange',oddsAvailable:true,oddsExpiresAt:Date.now()+10_000,markets:[market],mo:market};
+    match();
+  `,context);
+  assert.match(good,/Exchange odds[\s\S]*1\.91[\s\S]*1\.96/);
+  assert.doesNotMatch(good,/Demo odds|slipOpen|Place bet/);
+  assert.match(vm.runInNewContext('reviewMatchCard(CUR)',context),/Exchange odds/);
+  const stale=vm.runInNewContext('CUR.oddsExpiresAt=Date.now()-1; match()+reviewMatchCard(CUR)',context);
+  assert.match(stale,/Odds unavailable/);
+  assert.doesNotMatch(stale,/1\.91|1\.96|Demo odds|slipOpen/);
+  assert.match(vm.runInNewContext("CUR.oddsSource='demo'; CUR.markets=[]; match()",context),/Demo odds/);
+});
