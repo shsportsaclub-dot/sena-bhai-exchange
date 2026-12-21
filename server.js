@@ -129,6 +129,7 @@ function view(m, full) {
   const o = { id: m.id, demo: !!m.demo, league: m.league, teams: m.teams, fmt: m.fmt, balls: m.balls, started: m.started, ended: m.ended, inn: m.inn, sc: m.sc, batFirst: m.batFirst, status: m.marketFinal || m.statusText, time: m.time, susp: closed || suspended(m), rank: m.rank, marketClosed: closed, resultKnown: resultKnown(m) };
   const verified = !closed && exchangeOdds.enabled ? exchangeOdds.resolve(m, matches.values()) : null;
   const mk = closed || feed.isTestFormat(m.fmt) ? [] : exchangeOdds.enabled ? (verified ? [verified.market] : []) : buildMarkets({ ...m, plines: m.plines });
+  if(m.resultSource)o.resultSource=m.resultSource;
   if(feed.isTestFormat(m.fmt))o.testInnings=m.testInnings??[];
   o.oddsSource = exchangeOdds.enabled ? 'exchange' : 'demo';
   o.oddsAvailable = !m.ended && mk.length > 0;

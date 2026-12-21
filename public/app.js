@@ -338,7 +338,7 @@ function fixtureStrip() {
     const team=(t,i)=>{
       const short=String(t.s||t.n.split(/\s+/).map(x=>x[0]).join('')).slice(0,7).toUpperCase();
       const key=mcKey(t.n), logo=mcLogo(key,t), q=quotes[i];
-      return `<span class="fixture-team"><span class="fixture-team-head">${logo}<strong>${esc(short)}</strong></span>${q?`<span class="fixture-prices"><span class="bk" title="Back ${q.back}">${q.back}</span><span class="ly" title="Lay ${q.lay}">${q.lay}</span></span>`:''}</span>`;
+      return `<span class="fixture-team"><span class="fixture-team-head">${logo}<strong>${esc(short)}</strong></span>${q?`<span class="fixture-prices"><span class="bk" title="Back ${q.back}">${q.back}</span><span class="ly" title="Lay ${q.lay}">${q.lay}</span></span>`:'<span class="fixture-prices is-unavailable"><span class="bk" title="Back odds unavailable">—</span><span class="ly" title="Lay odds unavailable">—</span></span>'}</span>`;
     };
     return `<button type="button" class="fixture-chip" aria-label="${esc(name)} · ${status}" ${description?`aria-description="${esc(description)}"`:''} data-match-id="${esc(m.id)}" onclick="S.open(this.dataset.matchId)"><small>${status}</small><span class="fixture-versus">${m.teams.map(team).join('<span class="fixture-vs" aria-hidden="true">VS</span>')}</span></button>`;
   }).join('')}</div></section>`;
@@ -532,7 +532,7 @@ function officialBroadcast(m) {
 function match() {
   const m = CUR; if (!m) return `<button class="back" onclick="S.go('home')">‹ Back</button><div class="card empty">Loading match…</div>`;
   let h = `<button class="back" onclick="S.go('home')">‹ ${esc(m.league)}</button><div class="mtitle">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</div>` + (/\btest\b/i.test(m.fmt)?'<div class="card">'+esc(line(m)||'Innings scores unavailable')+'</div>':sbar(m)) + `<div class="status">${esc(m.status)}</div>`;
-  if(m.resultSource && /^https:\/\/(?:www\.)?(?:cricket\.com\.au|icc-cricket\.com)\//i.test(m.resultSource)) h += `<p><a href="${esc(m.resultSource)}" target="_blank" rel="noopener noreferrer">Official result</a></p>`;
+  if(m.resultSource && /^https:\/\/(?:www\.)?(?:cricket\.com\.au|icc-cricket\.com|bcci\.tv)\//i.test(m.resultSource)) h += `<p><a href="${esc(m.resultSource)}" target="_blank" rel="noopener noreferrer">Official result</a></p>`;
   if(isClosed(m)) return h + '<div class="card empty">' + (isResult(m) ? 'Match finished. Odds closed.' : 'Odds closed. Awaiting the official result.') + '</div>' + (ME?.role==='user' ? matchReceipts(m) : '');
   if (/\btest\b/i.test(m.fmt)) return h + '<div class="card empty">Test Match · Score view only</div>';
   if(GUEST) h += '<div class="lim">Guest preview · 1,000 demo points · Read only</div>';
@@ -994,7 +994,7 @@ S.adm.pwNow = () => { go('board'); $('#op')?.focus(); };
 S.adm.pw = async () => { try { const j = await api('/api/password', { old: $('#op').value, password: $('#np').value }); TOKEN = j.token; ls.set('tok', TOKEN); await loadMe(); toast('Password changed'); $('#op').value = $('#np').value = ''; render(); } catch (e) { $('#perr').textContent = e.message; } };
 
 /* ---------- bet slip ---------- */
-const QUICK_POINTS=[100,500,1000,2000,5000,10000,25000,50000];
+const QUICK_POINTS=[100,500,1000,2000,5000,10000,25000,50000,100000,150000,200000,250000];
 function slipOpen(mkKey, ri, kind, lv, previousRate = null) {
   if (GUEST || ME?.role !== 'user' || CUR?.oddsSource === 'exchange') return;
   const m = CUR; if (!m || isClosed(m) || m.susp) return toast('Market suspended');

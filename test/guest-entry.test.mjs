@@ -496,6 +496,7 @@ test('quick point buttons add to draft, remain visible with zero balance, and Cl
  const html=get('#slip').innerHTML;
  assert.match(html,/Quick points/);
  assert.match(html,/Add 1,000 points/);
+ assert.deepEqual([...html.matchAll(/aria-label="Add ([0-9,]+) points"/g)].map(x=>x[1]).slice(-5),['50,000','1,00,000','1,50,000','2,00,000','2,50,000']);
  assert.match(html,/Clear points/);
  context.S.setStake(0);
  context.S.addStake(1000);
@@ -550,6 +551,9 @@ test('fixture paging offers previous and next and puts only current verified rat
  render('S.pageFixtures(1)');
  const next=render('fixtureStrip()');
  assert.match(next,/data-match-id="m3"/);assert.doesNotMatch(next,/data-match-id="m1"|Back 1\.5/);
+ assert.match(next,/fixture-prices is-unavailable/);
+ assert.match(next,/<span class="bk"[^>]*>—<\/span>/);
+ assert.match(next,/<span class="ly"[^>]*>—<\/span>/);
 });
 
 test('profile panel shows only the signed-in user’s own balance and profit/loss',async()=>{

@@ -19,10 +19,11 @@ test('seven IST days by default and separate recorded settlements',()=>{
  assert.equal(r[1].entries.find(e=>e.kind==='placed').sport,'Cricket');
  assert.equal(r[1].entries.find(e=>e.kind==='placed').rate,1.8);
  assert.ok(!JSON.stringify(r).includes('"staff"'));
- assert.equal(accountLedger(state,users.staff,{id:'p2'},at)[0],200);
+ assert.equal(accountLedger(state,users.staff,{id:'p2'},at)[0],404);
  assert.equal(accountLedger(state,users.staff,{id:'rival'},at)[0],404);
  assert.equal(accountLedger(state,users.p1,{id:'p2'},at)[0],404);
- assert.ok(JSON.stringify(accountLedger(state,users.staff,{},at+10000)).includes('Secret match'));
+ assert.ok(!JSON.stringify(accountLedger(state,users.staff,{},at+10000)).includes('Secret match'));
+ assert.deepEqual(accountLedger(state,users.staff,{},at+10000)[1].accounts.map(u=>u.id),['staff','p1']);
  assert.ok(JSON.stringify(accountLedger(state,users.owner,{},at+10000)).includes('Secret match'));
 });
 test('date validation, older records, settled-only range and pagination',()=>{

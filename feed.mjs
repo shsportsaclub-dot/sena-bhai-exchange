@@ -1,4 +1,5 @@
 import {recordFinalStatus} from './market-close.mjs';
+import {officialDomesticClosure} from './official-domestic-closure.mjs';
 // Live cricket matches from the scoring server (server-to-server, so no browser CORS problems).
 // If the feed cannot be reached, two demo matches keep the site usable and are labelled DEMO.
 const FEED = (process.env.FEED_URL || 'https://scoring-heroes-api.onrender.com').replace(/\/$/, '');
@@ -32,6 +33,10 @@ export function fromList(r) {
   recordFinalStatus(m,r.status);
   if (!fresh) { m.sc = sc; m.inn = rows.length > 1 ? 1 : 0; m.batFirst = bf; m.statusText = r.status || old.statusText || ''; }
   if (m.ended && m.winner == null) { m.statusText = r.status || m.statusText; m.winner = winnerFrom(m); if (m.winner === null) delete m.winner; }
+  const official=officialDomesticClosure(m);
+  // Expose the official final only as a display/availability override. The
+  // score provider still owns ended/winner for normal automatic settlement.
+  if(official&&!m.ended){m.marketFinal=official.status;m.resultSource=official.source;}
   return m;
 }
 export async function refreshList() {

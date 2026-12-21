@@ -375,3 +375,5 @@ html[data-match-theme=night]{color-scheme:dark}
 .profile-links button,#profile-panel #account-signout{border-top:1px solid var(--ln)}
 .account-group{border:1px solid var(--ln);background:var(--pn);border-radius:9px;margin:8px 0;padding:8px}
 .account-group h3{font-size:13px;color:var(--gold)}
+.fixture-prices.is-unavailable .bk{background:#b8dcee}
+.fixture-prices.is-unavailable .ly{background:#f1bfce}
