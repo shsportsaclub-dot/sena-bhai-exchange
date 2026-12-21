@@ -242,10 +242,23 @@ test('noncash point budgets and account privacy are enforced by the server', asy
     await call('/api/admin/delete-account',s,{id:'owner1',confirmation:'owner1'},404);
     await create(a,'unused-user','user');
     const unused=await login('unused-user');
+    const resetResult=await call('/api/admin/reset',a,{id:'unused-user'});
+    assert.equal(resetResult.user.id,'unused-user');
+    assert.equal(resetResult.user.name,'unused-user');
+    assert.equal(resetResult.user.needsPasswordChange,true);
+    assert.ok(resetResult.password.length>=10);
+    const afterReset=JSON.parse(await readFile(file,'utf8'));
+    assert.notEqual(afterReset.users['unused-user'].hash,resetResult.password);
+    assert.equal(afterReset.users['unused-user'].needsPasswordChange,true);
+    await call('/api/me',unused,null,401);
+    await call('/api/login',null,{id:'unused-user',password:'SecurePass123'},401);
+    const newLogin=await call('/api/login',null,{id:'unused-user',password:resetResult.password});
+
     assert.equal((await call('/api/admin/delete-account',a,{id:'unused-user',confirmation:'unused-user'})).deleted,true);
     assert.equal((await call('/api/admin/delete-account',a,{id:'unused-user',confirmation:'unused-user'})).deleted,true);
     await call('/api/me',unused,null,401);
     await call('/api/login',null,{id:'unused-user',password:'SecurePass123'},401);
+    await call('/api/me',newLogin.token,null,401);
     await call('/api/admin/block',a,{id:'unused-user',blocked:false},404);
     assert.ok(!(await call('/api/admin/users',a)).users.some(u=>u.id==='unused-user'));
     await stop();
