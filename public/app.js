@@ -7,7 +7,7 @@ const pendingGrants = new Map();
 const ls = { get(k) { try { return localStorage.getItem('sb_' + k) } catch { return null } }, set(k, v) { try { v == null ? localStorage.removeItem('sb_' + k) : localStorage.setItem('sb_' + k, v) } catch { } } };
 let ledger = {entries:[],accounts:[]}, ledgerSeq = 0;
 let TOKEN = ls.get('tok'), ME = null, SET = {}, LIST = [], SOURCE = '', CUR = null, MINE = [], USED = 0, slip = null, lastPx = {}, lastEv = 0;
-const st = { tab: 'home', filter: 'inplay', mid: null, tv: ls.get('tv') === '1' };
+const st = { tab: 'home', filter: 'inplay', mid: null, tv: true };
 async function api(p, body, autoLogout = true) {
   const requestToken = TOKEN;
   const r = await fetch(p, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', ...(TOKEN ? { authorization: 'Bearer ' + TOKEN } : {}) }, body: body ? JSON.stringify(body) : undefined });
@@ -175,8 +175,16 @@ function start() { $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = 
 
 /* ---------- data ---------- */
 async function loadList() { try { const j = await api('/api/matches'); LIST = j.matches; SOURCE = j.source; if (st.tab === 'home') render(); } catch { } }
+let matchViewEpoch = 0, matchRequest = 0, appliedMatchRequest = 0;
 async function loadMatch() {
-  if (!st.mid) return; try { const j = await api('/api/match?id=' + encodeURIComponent(st.mid)); const prev = CUR; CUR = j.match; MINE = j.mine; USED = j.used;
+  const mid = st.mid, epoch = matchViewEpoch;
+  if (st.tab !== 'match' || !mid) return;
+  const request = ++matchRequest;
+  try {
+    const j = await api('/api/match?id=' + encodeURIComponent(mid));
+    if (st.tab !== 'match' || st.mid !== mid || epoch !== matchViewEpoch || j.match?.id !== mid || request < appliedMatchRequest) return;
+    appliedMatchRequest = request;
+    const prev = CUR; CUR = j.match; MINE = j.mine; USED = j.used;
     if (st.tab === 'match') { render(); if (CUR.ev && CUR.ev.at !== lastEv && prev) { lastEv = CUR.ev.at; flash(CUR.ev.t); } else if (CUR.ev) lastEv = CUR.ev.at; }
     if (slip && CUR.susp) { slipClose(); toast('Market suspended, bet not placed'); }
   } catch { }
@@ -187,8 +195,8 @@ function flash(t) { const sb = $('#sb'); if (!sb) return; sb.classList.remove('f
 
 /* ---------- navigation ---------- */
 function go(tab, f) { st.tab = tab; if (f) st.filter = f; if (tab !== 'match') { st.mid = null; CUR = null; } slipClose(); render(); scrollTo(0, 0); if (tab === 'home') loadList(); if (tab === 'bets') bets(); if (tab === 'board') board(); if (tab === 'admin') admin(); if (tab === 'ledger') loadLedger(); }
-function open(id) { st.virtual = false; st.tab = 'match'; st.mid = id; CUR = LIST.find(x => x.id === id) ? null : null; lastEv = 0; render(); scrollTo(0, 0); loadMatch(); }
-function claimTv() { st.tv = !st.tv; ls.set('tv', st.tv ? '1' : '0'); render(); }
+function open(id) { matchViewEpoch++; st.virtual = false; st.tv = true; st.tab = 'match'; st.mid = id; CUR = null; lastEv = 0; render(); scrollTo(0, 0); loadMatch(); }
+function claimTv() { st.tv = !st.tv; render(); }
 function nav() {
   $('#sports').innerHTML = [['inplay', '🔴 In-Play'], ['upcoming', '📅 Upcoming'], ['all', '🏏 Cricket'], ['done', '✅ Results']].map(([k, n]) => `<button class="${st.filter === k && st.tab === 'home' ? 'on' : ''}" onclick="S.go('home','${k}')">${n}</button>`).join('');
   const I = { ledger:'<path d="M4 3h16v18H4z M7 7v2h10V7zm0 5v2h10v-2z"/>', home: '<path d="M3 11l9-8 9 8v10h-6v-6H9v6H3z"/>', bets: '<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/>', board: '<path d="M4 21V10h4v11zm6 0V4h4v17zm6 0v-7h4v7z"/>', rules: '<path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/>', admin: '<path d="M12 12a4 4 0 100-8 4 4 0 000 8zm-8 9c0-4 4-6 8-6s8 2 8 6z"/>' };
@@ -229,9 +237,9 @@ function match() {
   const m = CUR; if (!m) return `<button class="back" onclick="S.go('home')">‹ Back</button><div class="card empty">Loading match…</div>`;
   let h = `<button class="back" onclick="S.go('home')">‹ ${esc(m.league)}</button><div class="mtitle">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</div>` + sbar(m) + `<div class="status">${esc(m.status)}</div>`;
   if(ME.role==='user') h += `<div class="lim">Available demo balance: <b>${fmt(ME.pts)}</b> points</div>`;
-  h += `<div class="tvbar"><span>📺 Live TV</span><button class="sw ${st.tv ? 'on' : ''}" onclick="S.claimTv()"><i></i></button></div>`;
+  h += `<div class="tvbar"><span>📺 Live TV</span><button class="sw ${st.tv ? 'on' : ''}" type="button" aria-label="Live TV" role="switch" aria-checked="${st.tv}" onclick="S.claimTv()"><i></i></button></div>`;
   if (st.tv) {
-    const vid = /^[\w-]{11}$/.test(m.tvVideoId || '') ? m.tvVideoId : null;
+    const vid = !m.demo && /^[\w-]{11}$/.test(m.tvVideoId || '') ? m.tvVideoId : null;
     if (vid) h += `<div class="tvbox"><iframe title="Official match broadcast" src="https://www.youtube-nocookie.com/embed/${vid}" allow="encrypted-media; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe></div><p class="sub">Official video · <a href="https://www.youtube.com/watch?v=${vid}" target="_blank" rel="noopener noreferrer">Watch on YouTube</a></p>`;
     else if (m.live && m.started && !m.ended && st.virtual) h += `<div class="tvbox"><iframe title="Scoring Heroes Virtual Live" src="https://scoring-heroes-api.onrender.com/virtual-live.html?id=${encodeURIComponent(m.id)}&lang=en" allow="autoplay; fullscreen" allowfullscreen></iframe></div><p class="sub">Virtual Live · simulation, not match footage.</p>`;
     else h += `<div class="tvbox"><div class="empty">No authorized TV stream is attached to this match.${m.live && m.started && !m.ended ? '<br><button class="btn ghost" onclick="S.showVirtual()">Open Virtual Live</button>' : ''}</div></div>`;

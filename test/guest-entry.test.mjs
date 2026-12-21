@@ -22,7 +22,7 @@ function openApp(search, storedToken, fetch) {
     setInterval() {}, scrollTo() {},
   });
   vm.runInNewContext(app, context);
-  return {get,storage};
+  return {get,storage,context};
 }
 const response = (body, ok=true) => ({ok,status:ok?200:503,json:async()=>body});
 test('direct demo opens at 1,000 and preserves an existing sign-in without network', () => {
@@ -41,4 +41,35 @@ test('guest entry still works after the login session check fails', async () => 
   assert.match(get('#view').innerHTML, /Slot Demo/);
   assert.equal(get('#pts').textContent,'1,000');
   assert.equal(storage.has('sb_tok'),false);
+});
+
+test('opening a match selects its TV panel even after hiding TV on the previous match', () => {
+  const {context} = openApp('?demo=1', null, p=>new Promise(()=>{}));
+  assert.equal(vm.runInNewContext("render = () => {}; st.tv = false; open('match-b'); st.tv",context),true);
+});
+
+test('a late response for the previous match cannot replace the new match broadcast', async () => {
+  const pending = new Map();
+  const {context} = openApp('?demo=1', null, p=>new Promise(resolve=>pending.set(p,resolve)));
+  vm.runInNewContext("render = () => {}; open('old'); open('new');",context);
+  pending.get('/api/match?id=new')(response({match:{id:'new',tvVideoId:'abcdefghijk'},mine:[],used:0}));
+  await new Promise(resolve=>setImmediate(resolve));
+  pending.get('/api/match?id=old')(response({match:{id:'old',tvVideoId:'zyxwvutsrqp'},mine:[],used:0}));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(vm.runInNewContext("CUR.id + ':' + CUR.tvVideoId",context), 'new:abcdefghijk');
+});
+
+test('the match panel renders only its assigned authorized video and never a demo video', () => {
+  const {context} = openApp('?demo=1', null, ()=>new Promise(()=>{}));
+  const assigned = vm.runInNewContext(`
+    ME = {role:'user'};
+    CUR = {id:'match-a', league:'Test', teams:[{n:'A'},{n:'B'}], inn:0, sc:[{b:0}], batFirst:0, markets:[], tvVideoId:'abcdefghijk'};
+    match();
+  `,context);
+  assert.match(assigned,/https:\/\/www\.youtube-nocookie\.com\/embed\/abcdefghijk/);
+  const missing = vm.runInNewContext("CUR.tvVideoId=null; match()",context);
+  assert.match(missing,/No authorized TV stream/);
+  assert.doesNotMatch(missing,/<iframe/);
+  const demo = vm.runInNewContext("CUR.demo=true; CUR.tvVideoId='abcdefghijk'; match()",context);
+  assert.doesNotMatch(demo,/<iframe/);
 });
