@@ -288,3 +288,17 @@ test('the match card itself opens its fixture and keeps a native keyboard button
   assert.ok(requests.includes('/api/match?id=fixture-a'));
   assert.ok(requests.includes('/api/admin/bets?mid=fixture-a&limit=50'));
 });
+
+test('the verified FanCode link is limited to the exact real Nepal–Kuwait fixture', () => {
+  const {context}=openApp('?demo=1',null,()=>new Promise(()=>{}));
+  const available=vm.runInNewContext(`
+    CUR={id:'ykm529f2c07cb',league:'Qualifier',teams:[{n:'Nepal'},{n:'Kuwait'}],inn:0,sc:[{b:0}],batFirst:0,markets:[]};
+    match();
+  `,context);
+  assert.match(available,/href="https:\/\/www\.fancode\.com\/[^"]*4251201\/live-match-info"/);
+  assert.match(available,/Open on FanCode/);
+  assert.doesNotMatch(available,/<iframe/);
+  assert.match(vm.runInNewContext('reviewLivePanel(CUR)',context),/Open on FanCode/);
+  assert.doesNotMatch(vm.runInNewContext("CUR.id='different-match'; match()",context),/Open on FanCode/);
+  assert.doesNotMatch(vm.runInNewContext("CUR.id='ykm529f2c07cb'; CUR.demo=true; match()",context),/Open on FanCode/);
+});
