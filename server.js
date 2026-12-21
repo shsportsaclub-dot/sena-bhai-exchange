@@ -144,7 +144,7 @@ function view(m, full, quote=null, actor=null) {
   if(actor?.role==='admin'||actor?.role==='super'){o.rateControl=control;o.visibilityControl=visibilityFor(db,actor,m.id);}
   if(verified){o.oddsExpiresAt=quote.expiresAt;o.marketOdds=quote;}
   o.mo = mk[0] ?? null;
-  if (full) Object.assign(o, { markets: mk, batters: m.batters || [], bowler: m.bowler, strip: m.strip || [], ballTimeline:m.ballTimeline||[], scoreEvent: !closed && m.scoreEvent && Date.now()-m.scoreEvent.at<9_000 ? m.scoreEvent : null, scorePhase: !closed && m.scorePhase && Date.now()-m.scorePhase.at<18_000 ? m.scorePhase : null, target: m.target, venue: m.venue, ev: m.evAt && Date.now() - m.evAt < 9000 ? { t: m.ev, at: m.evAt } : null, live: !!m.live, tvVideoId: !m.demo && Object.hasOwn(db.tvStreams ?? {}, m.id) ? db.tvStreams[m.id].videoId : null });
+  if (full) Object.assign(o, { markets: mk, batters: m.batters || [], bowler: m.bowler, strip: m.strip || [], ballTimeline:m.ballTimeline||[], scoreEvent: !closed && m.scoreEvent && Date.now()-m.scoreEvent.at<9_000 ? m.scoreEvent : null, scorePhase: !closed && m.scorePhase && Date.now()-m.scorePhase.at<18_000 ? m.scorePhase : null, target: m.target, chase:m.chase??null, comparison:m.comparison??null, shortenedInnings:!!m.shortenedInnings, venue: m.venue, ev: m.evAt && Date.now() - m.evAt < 9000 ? { t: m.ev, at: m.evAt } : null, live: !!m.live, tvVideoId: !m.demo && Object.hasOwn(db.tvStreams ?? {}, m.id) ? db.tvStreams[m.id].videoId : null });
   if (full) o.iptvAvailable = !!iptvForMatch(m);
   return o;
 }
