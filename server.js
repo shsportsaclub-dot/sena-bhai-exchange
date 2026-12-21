@@ -10,6 +10,7 @@ import * as feed from './feed.mjs';
 import { accountLedger } from './ledger.mjs';
 import { createProgrammeSync } from './iptv-sync.mjs';
 import { createWatchGuide } from './watch-guide.mjs';
+import { createSportsFeed, SPORT_FEEDS, NO_FREE_FEED } from './sports-feed.mjs';
 import {controlFor,setSuspension,freshMatchMarket,verifiedSelection,isMatchVisible,visibilityFor,setMatchVisibility} from './verified-points.mjs';
 import { marketClosed, resultKnown } from './market-close.mjs';
 import { createOddsTab } from './odds-tab.mjs';
@@ -259,8 +260,33 @@ R['GET /api/iptv-match'] = (req, b) => {
 // Live TV, filled in automatically: approved channel / admin video for this match, official YouTube lives of the sport's own
 // channels, free-TV playlist channels run by their own broadcaster (health-checked), official broadcaster links, demo feed last.
 const watchGuide = createWatchGuide({ env: process.env });
+const sportsFeed = createSportsFeed(process.env.SENA_SPORTS_BASE ? { base: process.env.SENA_SPORTS_BASE } : {});
+// Side menu: every sport with its competitions and matches (live first). Other sports are score view and Live TV only.
+R['GET /api/sports'] = async (req) => {
+  const u=who(req), cricket=new Map();
+  for(const m of matches.values()){
+    if(m.demo||!isMatchVisible(db,u,m.id)||(marketClosed(m)&&!(m.started&&!m.ended)))continue;
+    const lg=String(m.league||'Other matches').trim()||'Other matches';
+    (cricket.get(lg)||cricket.set(lg,[]).get(lg)).push({id:m.id,t:(m.teams||[]).map(t=>t.s||t.n).join(' v '),f:(m.teams||[]).map(t=>t.n).join(' v '),live:!!(m.started&&!m.ended),time:m.time||''});
+  }
+  const others=await sportsFeed.all();
+  const pack=L=>{const g=new Map();for(const m of L)(g.get(m.league)||g.set(m.league,[]).get(m.league)).push({id:m.id,t:m.teams.map(t=>t.s||t.n).join(' v '),f:m.teams.map(t=>t.n).join(' v '),live:m.live,ended:m.ended,time:m.time});return [...g.entries()].map(([league,ms])=>({league,matches:ms}));};
+  const sports=[{id:'cricket',name:'Cricket',leagues:[...cricket.entries()].map(([league,ms])=>({league,matches:ms.sort((a,b)=>(b.live-a.live)||String(a.time).localeCompare(String(b.time)))}))},
+    ...Object.entries(SPORT_FEEDS).map(([id,f])=>({id,name:f.name,leagues:pack(others[id]||[])}))];
+  for(const s of sports)s.leagues.sort((a,b)=>b.matches.filter(x=>x.live).length-a.matches.filter(x=>x.live).length);
+  return [200,{sports,noFeed:NO_FREE_FEED,updated:new Date().toISOString()}];
+};
+R['GET /api/sport-match'] = async (req,b) => {
+  const m=await sportsFeed.find(String(b.id||''));
+  return m?[200,{match:m}]:[404,{error:'Match not found'}];
+};
 R['GET /api/watch-options'] = async (req, b) => {
   const id=String(b.id||'');
+  if(id.startsWith('x:')){   // other sports: official broadcasters and checked free-TV channels; Sena never shows a demo video
+    const x=await sportsFeed.find(id);if(!x)return [404,{error:'Match not found'}];
+    const country=/^[A-Z]{2}$/.test(String(b.country||''))?b.country:'IN';
+    return [200, await watchGuide.options({key:id,sport:x.sport,series:x.league,name:'',teams:x.teams.map(t=>({name:t.n,short:t.s}))},{country,own:[]})];
+  }
   if(!isMatchVisible(db,who(req),id))return [404,{error:'Match not found'}];
   const m=matches.get(id);
   if(!m||m.demo)return [404,{error:'Match not found'}];

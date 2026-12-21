@@ -47,7 +47,7 @@ async function api(p, body, autoLogout = true) {
   } finally { if(body) pendingWrites--; }
 }
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('on'), 2600); }
-window.S = { go, open, toggleMatchTheme, pageFixtures, closeProfile, profileGo, openHomeQuote, claimTv, tvFullView, showVirtual: () => { st.virtual = true; render(); }, wtHow: open => { st.wtHow = !!open; }, slipOpen, slipClose, place, setStake, addStake, logout, exitGuest, arcadeAction, sport, filterSports, reviewMatch, reviewBack, loadReview, filterReview, jumpReview, loadOdds, setMatchSuspension, setVisibility, adm: {} };
+window.S = { go, open, openSport, sideOpenMatch, sideToggle, toggleMatchTheme, pageFixtures, closeProfile, profileGo, openHomeQuote, claimTv, tvFullView, showVirtual: () => { st.virtual = true; render(); }, wtHow: open => { st.wtHow = !!open; }, slipOpen, slipClose, place, setStake, addStake, logout, exitGuest, arcadeAction, sport, filterSports, reviewMatch, reviewBack, loadReview, filterReview, jumpReview, loadOdds, setMatchSuspension, setVisibility, adm: {} };
 
 /* ---------- idle session ---------- */
 const SESSION_PACE_MS = 5000;
@@ -354,6 +354,7 @@ function sportMark(id){
 }
 const comingSoonSport=id=>id==='casino'||id==='aviator';
 function filterSports(value) {
+  if (Array.isArray(SPORTS?.sports)) { $('#sport-directory').innerHTML = sideTree(value); $('#sport-no-results').hidden = !!$('#sport-directory').textContent.trim(); return; }
   const query = String(value).trim().toLowerCase();
   const matches = SPORT_DIRECTORY.filter(([, name]) => name.toLowerCase().includes(query));
   $('#sport-directory').innerHTML = matches.map(([id,name]) => comingSoonSport(id)
@@ -540,7 +541,9 @@ function home() {
   const unavailableSport = SPORT_DIRECTORY.find(([id]) => id !== 'all' && F === id)?.[1];
   let h = GUEST ? '<div class="banner"><p>Guest preview · <b>1,000 demo points</b> · <button type="button" class="mini-btn" onclick="S.exitGuest()">Sign in</button></p></div>' : '';
   h += `<div class="mc-shortcuts"><button type="button" onclick="S.go('home','tests')">Test Matches</button><button type="button" onclick="S.go('home','done')">Results</button></div>`;
-  if (unavailableSport) return h + '<h2>' + unavailableSport + '</h2><div class="card empty">No feed connected for this sport.</div>';
+  const SP = typeof SPORTS === 'undefined' ? null : SPORTS, fed = Array.isArray(SP?.sports) && SP.sports.find(x => x.id === F && x.id !== 'cricket');
+  if (fed) return h + sportListV(fed);
+  if (unavailableSport) return h + '<h2>' + unavailableSport + '</h2><div class="card empty">' + ((SP?.noFeed || []).includes(F) ? 'No free live feed for this sport yet.' : 'No feed connected for this sport.') + '</div>';
   if ((SOURCE === 'demo' || SOURCE === 'unavailable') && F !== 'done') return h + '<div role="status" class="card empty">Match feed unavailable. Try again shortly.</div>';
   if (F === 'done') h += '<h2>Finished Matches</h2>';
   else h += fixtureStrip();
@@ -625,7 +628,7 @@ function loadWatch(id) {
   WATCH.set(id, { ...(c || {}), busy: true, at: Date.now() });
   fetch('/api/watch-options?id=' + encodeURIComponent(id), { method: 'GET', cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null).then(data => {
     const before = JSON.stringify(c?.data ?? null); WATCH.set(id, { data, at: Date.now() });
-    if (st.tab === 'match' && CUR?.id === id && JSON.stringify(data) !== before) render();
+    if (((st.tab === 'match' && CUR?.id === id)||(st.tab==='smatch'&&st.mid===id)) && JSON.stringify(data) !== before) render();
   });
 }
 function watchPanel(m) {
@@ -646,8 +649,8 @@ function liveTvScore(m) {   // batting side left, bowling side right
   return { left: { n: bt.s || bt.n, s: m.started ? `${s.r}-${s.w} (${ov(s.b)})` : '' }, right: { n: bw.s || bw.n, s: other ? `${other.r}-${other.w}` : '' }, live: !!(m.live && m.started && !m.ended), status: '' };
 }
 function sendLiveTvScore() {
-  const f = st.tab === 'match' && CUR && document.querySelector?.('#view .tvauto iframe');
-  if (f?.contentWindow) f.contentWindow.postMessage({ type: 'sena-score', bar: liveTvScore(CUR) }, location.origin);
+  const sp = st.tab === 'smatch' && SMATCH?.teams, f = (st.tab === 'match' && CUR || sp) && document.querySelector?.('#view .tvauto iframe');
+  if (f?.contentWindow) f.contentWindow.postMessage({ type: 'sena-score', bar: sp ? sportBar(SMATCH) : liveTvScore(CUR) }, location.origin);
 }
 globalThis.addEventListener?.('message', e => { if (e.origin === location.origin && e.data?.type === 'sena-livetv-ready') sendLiveTvScore(); });
 function officialBroadcast(m) {
@@ -1322,14 +1325,82 @@ function paintQuoteChoice() {
 function slipClose() { $('#slip').className = 'slip'; slip = null; paintQuoteChoice(); paintDraftOutcomes(); }
 
 /* ---------- render loop ---------- */
+/* ---------- all sports: side menu (sports > competitions > matches, live first) and the score page for sports other than cricket ---------- */
+let SPORTS=null, SPORTS_AT=0, SMATCH=null;
+const sideOpen=new Map([['cricket',true]]);
+async function loadSports(force=false){
+  if(!ME||GUEST)return;   // guest and demo previews make no extra requests
+  if(!force&&SPORTS_AT&&Date.now()-SPORTS_AT<60e3)return;SPORTS_AT=Date.now();
+  try{const j=await api('/api/sports',undefined,false);if(!Array.isArray(j?.sports))return;const before=JSON.stringify(SPORTS);SPORTS=j;if(JSON.stringify(j)!==before){paintSide();if(!$('#sport-search')?.value)filterSports('');}}catch{}
+}
+const SIDE_KEY={cricket:'all'};
+function sideTree(query=''){
+  const q=String(query).trim().toLowerCase();
+  if(!Array.isArray(SPORTS?.sports))return '<p class="sn-empty">Loading sports…</p>';
+  const live=SPORTS.sports.reduce((n,s)=>n+s.leagues.reduce((k,l)=>k+l.matches.filter(m=>m.live).length,0),0);
+  const row=(sp,m)=>`<button type="button" class="sn-m${(st.tab==='match'&&st.mid===m.id)||(st.tab==='smatch'&&st.mid===m.id)?' on':''}" data-id="${esc(m.id)}" onclick="S.sideOpenMatch(this.dataset.id)"><i class="sn-dot${m.live?' live':''}" aria-label="${m.live?'Live':m.ended?'Finished':'Coming up'}"></i><span title="${esc(m.f||m.t)}">${esc(m.t)}</span></button>`;
+  const sport=s=>{
+    const L=s.leagues.map(l=>({...l,matches:q?l.matches.filter(m=>(s.name+' '+l.league+' '+m.t+' '+(m.f||'')).toLowerCase().includes(q)):l.matches})).filter(l=>l.matches.length);
+    if(q&&!L.length&&!s.name.toLowerCase().includes(q))return '';
+    const n=L.reduce((k,l)=>k+l.matches.length,0),lv=L.reduce((k,l)=>k+l.matches.filter(m=>m.live).length,0),open=q?true:!!sideOpen.get(s.id);
+    return `<details class="sn-s" data-sport="${esc(s.id)}"${open?' open':''} ontoggle="S.sideToggle('${esc(s.id)}',this.open)"><summary>${sportMark(SIDE_KEY[s.id]||s.id)}<span>${esc(s.name)}</span>${lv?`<b class="sn-n live">${lv} live</b>`:n?`<b class="sn-n">${n}</b>`:''}</summary>
+      ${L.length?L.map(l=>{const k=s.id+'|'+l.league,o=q?true:!!sideOpen.get(k),lv2=l.matches.filter(m=>m.live).length;return `<details class="sn-l"${o?' open':''} ontoggle="S.sideToggle(this.dataset.k,this.open)" data-k="${esc(k)}"><summary><span>${esc(l.league)}</span><b class="sn-n${lv2?' live':''}">${l.matches.length}</b></summary>${l.matches.slice(0,40).map(m=>row(s.id,m)).join('')}</details>`}).join(''):'<p class="sn-empty">No matches right now.</p>'}</details>`;
+  };
+  const none=(SPORTS.noFeed||[]).filter(id=>!q||id.includes(q)).map(id=>{const nm=(SPORT_DIRECTORY.find(([k])=>k===id)||[id,id])[1];return `<div class="sn-off">${sportMark(id)}<span>${esc(nm)}</span><small>No free live feed</small></div>`}).join('');
+  return `<button type="button" class="sn-inplay${st.tab==='home'&&homeFilter()==='inplay'?' on':''}" onclick="S.go('home','inplay')"><span>🔴 In-Play</span>${live?`<b class="sn-n live">${live}</b>`:''}</button>${SPORTS.sports.map(sport).join('')}${none?`<div class="sn-head">Not connected yet</div>${none}`:''}`;
+}
+function paintSide(){const el=$('#sidenav');if(!el)return;const html=`<div class="sn-title">Sports</div>`+sideTree();if(el._h!==html){el._h=html;el.innerHTML=html;}}
+function sideToggle(k,open){sideOpen.set(k,!!open);}
+function sideOpenMatch(id){
+  const d=$('#sport-drawer');if(d)d.open=false;
+  if(String(id).startsWith('x:'))return openSport(id);
+  return open(id);
+}
+async function openSport(id){
+  slipClose();st.virtual=false;st.tv=true;st.tab='smatch';st.mid=id;SMATCH=null;render();scrollTo(0,0);
+  return loadSportMatch();
+}
+async function loadSportMatch(){
+  if(st.tab!=='smatch'||!st.mid)return;const id=st.mid;
+  try{const j=await api('/api/sport-match?id='+encodeURIComponent(id),undefined,false);if(st.mid===id){const before=JSON.stringify(SMATCH);SMATCH=j.match;if(JSON.stringify(SMATCH)!==before)render();}}
+  catch{if(st.mid===id&&!SMATCH){SMATCH={missing:true};render();}}
+}
+const scoreText=(m,t)=>Array.isArray(t.score)?(t.score.length?t.score.join(' '):'-'):t.score==null?'-':String(t.score);
+function sportBar(m){
+  if(!m?.teams)return null;const [a,b]=m.teams;
+  return {left:{n:a.s||a.n,s:scoreText(m,a)},right:{n:b.s||b.n,s:scoreText(m,b)},live:!!m.live,status:m.live?'':m.status||''};
+}
+function sportListV(sp){
+  if(!sp.leagues.length)return '<h2>'+esc(sp.name)+'</h2><div class="card empty">No matches right now.</div>';
+  return '<h2>'+esc(sp.name)+'</h2><div class="mc-layout">'+sp.leagues.map(l=>`<section class="mc-league"><h4>${sportMark(sp.id)}<span>${esc(l.league)}</span></h4>${l.matches.map(m=>{const [a,b]=String(m.f||m.t).split(' v ');return `<button type="button" class="mc-match sl-row" data-id="${esc(m.id)}" onclick="S.openSport(this.dataset.id)"><p class="mc-meta">${m.live?'<span class="sm-live">LIVE</span>':m.ended?'Finished':esc(mcDate(Date.parse(m.time),{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})+' IST')}</p><span class="mc-duel"><span class="mc-team">${esc(a||'')}</span><span class="mc-vs">VS</span><span class="mc-team">${esc(b||'')}</span></span></button>`}).join('')}</section>`).join('')+'</div>';
+}
+function smatchV(){
+  const m=SMATCH;
+  if(!m)return `<button class="back" onclick="S.go('home')">‹ Back</button><div class="card empty">Loading match…</div>`;
+  if(m.missing)return `<button class="back" onclick="S.go('home')">‹ Back</button><div class="card empty">This match is no longer in the live list.</div>`;
+  const nm=(SPORTS?.sports?.find(s=>s.id===m.sport)?.name)||m.sport;
+  let h=`<button class="back" onclick="S.go('home')">‹ ${esc(m.league||nm)}</button><div class="mtitle">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</div>`;
+  const side=(t,i)=>`<div class="sm-team${t.winner?' win':''}">${t.img&&/^https:\/\//.test(t.img)?`<img src="${esc(t.img)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">`:`<span class="sm-ini">${esc((t.s||t.n).slice(0,3).toUpperCase())}</span>`}<b>${esc(t.n)}</b><strong>${esc(scoreText(m,t))}</strong></div>`;
+  h+=`<div class="card sm-board"><div class="sm-top"><span class="sm-sport">${sportMark(m.sport)}${esc(nm)}</span>${m.live?'<span class="sm-live">LIVE</span>':`<span class="sm-st">${esc(m.status||'')}</span>`}</div>${side(m.teams[0],0)}${side(m.teams[1],1)}${m.live&&m.status?`<div class="sm-st">${esc(m.status)}</div>`:''}${m.venue?`<div class="sm-st">${esc(m.venue)}</div>`:''}</div>`;
+  h+='<p class="sub">Score view · points are open on cricket only.</p>';
+  let frame='',placeholder='';
+  if(st.tv){
+    loadWatch(m.id);
+    if(WATCH.get(m.id)?.data?.play?.length)frame=`<div class="tvbox tvauto"><iframe title="Live TV" src="/live-tv.html?id=${encodeURIComponent(m.id)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>`;
+    else placeholder='<div class="card empty">No authorized TV stream is attached to this match.</div>';
+    h+=watchPanel(m);
+  }
+  return matchTvDock(m,frame,placeholder)+'<div class="match-tv-details">'+h+'</div>';
+}
+setInterval(()=>{if(document.hidden||(!ME&&!GUEST))return;if(st.tab==='smatch')loadSportMatch();loadSports();},20000);
 function render() {
   if (!ME && !GUEST) return; nav(); wallet();
   const reminder = ME?.needsPasswordChange && !PW_LATER ? '<div class="form" role="status"><b>You signed in with a temporary password.</b><p class="sub">Choose your own password, or continue and change it later.</p><button class="btn" onclick="S.adm.pwNow()">Change password</button> <button class="btn ghost" onclick="S.adm.pwLater()">Later</button></div>' : '';
   const guestAccount = GUEST && (st.tab === 'bets' || st.tab === 'ledger');
-  const html = guestAccount ? '<div class="card empty">Sign in to view your account.<br><button type="button" class="btn ghost" onclick="S.exitGuest()">Sign in</button></div>' : reminder + { home, match, bets: betsV, ledger: ledgerV, board: boardV, rules: rulesV, admin: adminV, review: reviewV, odds: oddsV }[st.tab]();
+  const html = guestAccount ? '<div class="card empty">Sign in to view your account.<br><button type="button" class="btn ghost" onclick="S.exitGuest()">Sign in</button></div>' : reminder + { home, match, smatch: smatchV, bets: betsV, ledger: ledgerV, board: boardV, rules: rulesV, admin: adminV, review: reviewV, odds: oddsV }[st.tab]();
   const openPoints=[...document.querySelectorAll?.('.mc-points[open]')??[]].map(x=>x.dataset.pointsId);
   const keepCashOutOpen = $('#view .cashout-preview')?.open;
-  const fr=st.tab==='match'&&st.tv&&$('#view .match-tv-dock iframe');
+  const fr=(st.tab==='match'||st.tab==='smatch')&&st.tv&&$('#view .match-tv-dock iframe');
   if(fr){
     const view=$('#view'), t=document.createElement('div');t.innerHTML=html;
     const keep=fr.closest('.match-tv-dock'), next=t.querySelector('.match-tv-dock');
@@ -1343,6 +1414,7 @@ function render() {
   for(const d of document.querySelectorAll?.('.mc-points')??[])if(openPoints.includes(d.dataset.pointsId))d.open=true;
   if (keepCashOutOpen && $('#view .cashout-preview')) $('#view .cashout-preview').open=true;
   $('#side').innerHTML = '';
+  paintSide();loadSports();
   sendLiveTvScore();
 }
 setInterval(() => {
