@@ -496,3 +496,9 @@ html:has(.match-tv-dock .tvbox.is-theater){overflow:hidden}
 .account-search-panel span{position:absolute;left:10px;top:10px;color:var(--tx);font-size:20px;line-height:1;pointer-events:none}
 .account-search-panel input{width:100%;min-height:42px;padding:8px 10px 8px 33px;border:1px solid var(--ln);border-radius:7px;background:var(--pn2);color:var(--tx);font:inherit}
 .account-search-panel input:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+
+#profile-point-notices{margin:10px 0;border:1px solid var(--ln);border-radius:8px;background:var(--pn2)}
+#profile-point-notices>summary{padding:10px;list-style:revert}
+#point-notices-list{max-height:270px;overflow:auto;scrollbar-width:none;text-align:left}
+#point-notices-list p{padding:8px 10px;border-top:1px solid var(--ln)}
+#point-notices-list small{color:var(--mu)}

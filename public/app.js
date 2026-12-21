@@ -205,7 +205,7 @@ function exitGuest() {
   if (new URLSearchParams(location.search).get('demo') === '1') { location.assign(location.pathname); return; }
   boot();
 }
-function logout(notice = '') { $('#wal').open = false; resetArcade(); sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; PW_LATER = false; pendingGrants.clear(); ledger={entries:[],accounts:[]};ledgerSeq++; NEWCRED = null; BETS = []; BETS_PAGE={}; betsRequest++; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; accountsError = ''; review = { match: null, bets: [] }; reviewFeed = null; reviewSeq++; TOKEN = null; ME = null; ls.set('tok', null); $('#sport-drawer').open = false; $('#sport-drawer').hidden = $('#mc-theme').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
+function logout(notice = '') { stopPointNotices(); $('#wal').open = false; resetArcade(); sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; PW_LATER = false; pendingGrants.clear(); ledger={entries:[],accounts:[]};ledgerSeq++; NEWCRED = null; BETS = []; BETS_PAGE={}; betsRequest++; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; accountsError = ''; review = { match: null, bets: [] }; reviewFeed = null; reviewSeq++; TOKEN = null; ME = null; ls.set('tok', null); $('#sport-drawer').open = false; $('#sport-drawer').hidden = $('#mc-theme').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
 function start() {
   if($('#profile-photo-status'))$('#profile-photo-status').textContent='';
   $('#account-signout').textContent = 'Logout';
@@ -221,7 +221,7 @@ function start() {
   if (management()) {
     go('admin');
     if (ME.role === 'super') void loadList(); // Used by the existing Live TV match selector.
-  } else go('home');
+  } else {go('home');startPointNotices();}
 }
 
 /* ---------- data ---------- */
@@ -341,6 +341,9 @@ function wallet() {
   $('#profile-player-links').hidden=adminMode;
   $('#profile-name').textContent=ME.name||ME.id;
   $('#profile-id').textContent=ME.id||'';
+  $('#profile-mobile').hidden=!ME.mobile;
+  $('#profile-mobile').textContent=ME.mobile||'';
+  $('#profile-point-notices').hidden=adminMode;
   $('#profile-balance').hidden=false;
   $('#profile-balance-label').textContent=owner?'Super Admin balance':adminMode?'Admin balance':'Available points';
   $('#profile-points').textContent=owner?'Unlimited':adminMode?(Number.isFinite(ADM?.budget)?fmt(ADM.budget):'—'):fmt(ME.pts);
@@ -351,6 +354,49 @@ function wallet() {
   managed.hidden=!adminMode||!ADM;
   managed.textContent=adminMode&&ADM?fmt(ADM.users.filter(x=>x.role==='user').length)+(ME.role==='super'?' users across all accounts':' users you manage'):'';
   $('#manage-accounts').hidden = !adminMode;
+}
+let noticeController=null, noticeItems=[];
+function stopPointNotices(){
+  noticeController?.abort();noticeController=null;noticeItems=[];
+  const list=$('#point-notices-list');if(list)list.innerHTML='';
+  const details=$('#profile-point-notices');if(details)details.open=false;
+}
+function paintPointNotices(){
+  const list=$('#point-notices-list');if(!list)return;
+  list.innerHTML=noticeItems.length?noticeItems.slice(0,12).map(n=>`<p><b class="${n.kind==='added'?'pos':'neg'}">${n.kind==='added'?'↑ +':'↓ −'}${fmt(n.amount)} pts</b> · ${n.kind==='added'?'Added':'Returned'}<small>${esc(ledgerTime(n.at))}${Number.isFinite(n.balanceAfter)?' · Balance after: '+fmt(n.balanceAfter)+' pts':''}</small></p>`).join(''):'<p class="sub">No points notifications yet.</p>';
+}
+function startPointNotices(){
+  if(ME?.role!=='user'||!TOKEN||typeof AbortController!=='function')return;
+  stopPointNotices();
+  const ctrl=new AbortController(),uid=ME.id,key='notice-seen:'+uid;
+  noticeController=ctrl;
+  paintPointNotices();
+  const same=()=>noticeController===ctrl&&!ctrl.signal.aborted&&ME?.id===uid&&!!TOKEN;
+  let first=true;
+  void (async()=>{
+    while(same()){
+      try{
+        const after=ls.get(key),params=new URLSearchParams({after:after||'',wait:first?'0':'1'});
+        const res=await fetch('/api/point-notices?'+params,{signal:ctrl.signal,cache:'no-store',headers:{Authorization:'Bearer '+TOKEN}});
+        if(res.status===401||res.status===403)break;
+        if(!res.ok)throw Error('Notifications unavailable');
+        const j=await res.json();if(!same())break;
+        noticeItems=Array.isArray(j.notices)?j.notices:[];paintPointNotices();
+        const latest=noticeItems[0];
+        if(latest&&latest.id!==after&&after!==null){
+          const prior=noticeItems.findIndex(n=>n.id===after);
+          if(prior>1)toast(prior+' new points notifications');
+          else toast((latest.kind==='added'?'+':'−')+fmt(latest.amount)+' points · '+ledgerTime(latest.at));
+          void loadMe();
+        }
+        ls.set(key,latest?.id||'');
+        first=false;
+      }catch{
+        if(!same())break;
+        await new Promise(r=>setTimeout(r,2200));
+      }
+    }
+  })();
 }
 function closeProfile(){
   const tray=$('#wal');
@@ -1297,38 +1343,48 @@ function adminV() {
   const stats = (summary={}) => `${fmt(summary.points)} points placed · ${fmt(summary.count)} recorded placements`;
   const summary = owner ? `<section class="card" aria-label="Exchange totals" style="padding:12px"><b>Exchange totals</b><p>${stats(ADM.placementTotals)}</p><small class="sub">All recorded placements across users</small></section>` : '';
   const actions = u => `${(u.role==='admin'?u.budget:u.pts)>0 ? `<button class="mini-btn" onclick="S.adm.returnPoints(this,'${u.id}',${u.role==='admin'?u.budget:u.pts})" title="Return points"><span aria-hidden="true">−</span> Return Points</button> ` : ''}<button class="mini-btn" onclick="S.adm.reset('${u.id}')">Reset Password</button> <button class="mini-btn ${u.blocked ? '' : 'red'}" onclick="S.adm.block('${u.id}',${!u.blocked})" aria-label="${u.blocked?'Unblock account':'Block account'}" title="${u.blocked?'Unblock account':'Block account'}"><span aria-hidden="true">${u.blocked?'✓':'⊘'}</span></button> <button type="button" class="mini-btn red" data-delete-account="${esc(u.id)}" onclick="S.adm.deleteAccount(this,this.dataset.deleteAccount)" aria-label="Delete Account" title="Delete Account"><span aria-hidden="true">🗑</span></button>`;
-  const rows = (list, kind) => list.length ? list.map(u => `<div class="form" data-account-search="${esc(u.name+' '+u.id)}" style="margin:8px 0"><b>${esc(u.name)}</b> <span class="sub">${esc(u.id)}${u.blocked ? ' · BLOCKED' : ''}</span><p>${kind === 'admin' ? 'Remaining allocation: ' + fmt(u.budget) + ' · Users: ' + fmt(u.userCount||0) : owner ? stats(u.placementTotals) : 'Balance: ' + fmt(u.pts) + ' · ' + stats(u.placementTotals)}</p>
-    ${u.blocked ? '' : kind === 'admin' ? `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}',true)"><span aria-hidden="true">+</span> Allocate Points</button> ` : `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}')"><span aria-hidden="true">+</span> Add Points</button> `}${kind==='user'&&!owner?`<button type="button" class="mini-btn" data-history-player="${esc(u.id)}" onclick="S.adm.openPlayerHistory(this.dataset.historyPlayer)">View Bet History</button> `:''}${actions(u)}</div>`).join('') : '<p class="sub">No accounts yet.</p>';
+  const rows = (list, kind) => list.length ? list.map(u => `<div class="form" data-account-search="${esc(u.name+' '+u.id+' '+(u.mobile||''))}" data-account-mobile="${esc(u.mobile||'')}" style="margin:8px 0"><b>${esc(u.name)}</b> <span class="sub">${esc(u.id)}${u.blocked ? ' · BLOCKED' : ''}</span>${u.mobile?`<p class="sub">Mobile: ${esc(u.mobile)}</p>`:''}<p>${kind === 'admin' ? 'Remaining allocation: ' + fmt(u.budget) + ' · Users: ' + fmt(u.userCount||0) : owner ? stats(u.placementTotals) : 'Balance: ' + fmt(u.pts) + ' · ' + stats(u.placementTotals)}</p>
+    ${u.blocked ? '' : kind === 'admin' ? `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}',true)"><span aria-hidden="true">+</span> Allocate Points</button> ` : `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}')"><span aria-hidden="true">+</span> Add Points</button> `}${kind==='user'&&!owner?`<button type="button" class="mini-btn" data-history-player="${esc(u.id)}" onclick="S.adm.openPlayerHistory(this.dataset.historyPlayer)">View Bet History</button> `:''}<button class="mini-btn" type="button" data-mobile-account="${esc(u.id)}" onclick="S.adm.mobile(this,this.dataset.mobileAccount)">${u.mobile?'Edit mobile':'Add mobile'}</button> ${actions(u)}</div>`).join('') : '<p class="sub">No accounts yet.</p>';
   const group=(label,list,adminAccount)=>`<section class="account-group" data-account-group><h3>${esc(label)} · ${fmt(list.length)} users</h3><p class="sub">${stats(totals(list))}</p>${adminAccount?rows([adminAccount],'admin'):''}${rows(list,'user')}</section>`;
   const grouped=owner?[
     ...admins.map(a=>group(a.name+' ('+a.id+')',users.filter(u=>u.managerId===a.id),a)),
     ...(users.some(u=>u.managerId===ME.id)?[group('Created by Super Admin',users.filter(u=>u.managerId===ME.id))]:[]),
     ...(users.some(u=>!u.managerId)?[group('Manager not recorded',users.filter(u=>!u.managerId))]:[])
   ].join(''):rows(users,'user');
-  const listing = `<section class="account-search-panel" aria-label="Find User"><label for="account-search">Find User</label><div><span aria-hidden="true">⌕</span><input type="search" id="account-search" placeholder="Search by name or Login ID" oninput="S.adm.filter(this.value)"></div></section>
+  const listing = `<section class="account-search-panel" aria-label="Find User"><label for="account-search">Find User</label><div><span aria-hidden="true">⌕</span><input type="search" id="account-search" placeholder="Search by name, Login ID or mobile" oninput="S.adm.filter(this.value)"></div></section>
     <p id="account-no-match" class="sub" hidden>No matching accounts.</p>
     <h2>${owner ? 'Admins and their users' : 'My Users'} (${users.length})</h2>${grouped||'<p class="sub">No accounts yet.</p>'}`;
   return `${heading}${accountsError ? retry : ''}${summary}${owner?listing:''}
     <h2 id="user-accounts">Create Account</h2><div class="form">${NEWCRED ? `<div class="cred">ID: ${esc(NEWCRED.id)}<br>Temporary password: ${esc(NEWCRED.pw)}<br><span class="sub">Share privately with this account holder. They will be prompted to change it.</span> <button class="mini-btn" onclick="S.adm.hideCredential()">Hide</button></div>` : ''}
     <div class="two"><div><label for="cn">Name</label><input id="cn" placeholder="Account name"></div><div><label for="ci">Login ID</label><input id="ci" placeholder="e.g. ravi01" autocapitalize="none"></div></div>
-    <label for="cp">Temporary password (optional)</label>${passwordInput('cp','autocomplete="new-password" placeholder="Leave blank for a unique password"')}<div class="sub">User: 6+ characters. Admin: 10+. Both need a capital letter and a number.</div>
+    <label for="mobile-number">Mobile number (optional)</label><input id="mobile-number" type="tel" placeholder="10 digits or + country code" autocomplete="tel"><label for="cp">Temporary password (optional)</label>${passwordInput('cp','autocomplete="new-password" placeholder="Leave blank for a unique password"')}<div class="sub">User: 6+ characters. Admin: 10+. Both need a capital letter and a number.</div>
     <div class="err" id="cerr" role="status"></div><button class="btn" onclick="S.adm.create('user')">Create User</button> ${owner ? `<button class="btn ghost" onclick="S.adm.create('admin')">Create Admin</button>` : ''}</div>
     ${owner?'':listing}
     ${historyV()}${owner ? liveTvAdminV() : ''}`;
 }
 S.adm.filter = value => {
   const needle=value.trim().toLocaleLowerCase(),rows=[...document.querySelectorAll('[data-account-search]')];
-  for(const row of rows)row.hidden=!row.dataset.accountSearch.toLocaleLowerCase().includes(needle);
+  const phone=/^[+\d(). -]+$/.test(needle)?needle.replace(/\D/g,''):'';
+  for(const row of rows)row.hidden=!row.dataset.accountSearch.toLocaleLowerCase().includes(needle)&&!(phone&&row.dataset.accountMobile?.replace(/\D/g,'').includes(phone));
   for(const group of document.querySelectorAll('[data-account-group]'))group.hidden=!!needle&&![...group.querySelectorAll('[data-account-search]')].some(row=>!row.hidden);
   $('#account-no-match').hidden=!needle||rows.some(x=>!x.hidden);
 };
-S.adm.create = async role => { try { const j = await api('/api/admin/create', { name: $('#cn').value, id: $('#ci').value, password: $('#cp').value, role }); NEWCRED = { id: j.user.id, pw: j.password }; await admin(); } catch (e) { $('#cerr').textContent = e.message; } };
+S.adm.create = async role => { try { const j = await api('/api/admin/create', { name: $('#cn').value, id: $('#ci').value, password: $('#cp').value, mobile: $('#mobile-number').value, role }); NEWCRED = { id: j.user.id, pw: j.password }; await admin(); } catch (e) { $('#cerr').textContent = e.message; } };
 S.adm.deleteAccount=async(button,id)=>{
   const confirmation=prompt('Delete '+id+'? The ID cannot sign in or be reused. Existing records follow the retention policy. Type the exact account ID to confirm.');
   if(confirmation===null)return;
   if(confirmation!==id)return toast('Account ID does not match. Nothing was deleted.');
   button.disabled=true;
   try{await api('/api/admin/delete-account',{id,confirmation});await admin();toast('Account deleted');}
+  catch(e){toast(e.message);}
+  finally{button.disabled=false;}
+};
+S.adm.mobile=async(button,id)=>{
+  const user=ADM?.users.find(u=>u.id===id);if(!user)return;
+  const value=prompt('Mobile number for '+user.name+' (10 Indian digits or + country code). Leave blank to remove.',user.mobile||'');
+  if(value===null)return;
+  button.disabled=true;
+  try{await api('/api/admin/account-mobile',{id,mobile:value});await admin();toast(value.trim()?'Mobile number saved':'Mobile number removed');}
   catch(e){toast(e.message);}
   finally{button.disabled=false;}
 };

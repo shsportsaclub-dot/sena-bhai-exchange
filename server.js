@@ -18,6 +18,8 @@ import { rememberResult, recentResults } from './result-archive.mjs';
 import { officialTests, missingOfficialTests } from './official-test-results.mjs';
 import { createWebRelease } from './web-release.mjs';
 import { retainedPlacements,historyDates } from './history-retention.mjs';
+import { createPointNotices,normalizeMobile } from './point-notices.mjs';
+const pointNotices=createPointNotices();
 const iptvSync = createProgrammeSync({
   config:process.env.SENA_IPTV_PROGRAMMES_JSON,
   guideUrl:process.env.SENA_IPTV_GUIDE_URL
@@ -102,7 +104,7 @@ function newUser(id, pw, role, name) {
   const salt = crypto.randomBytes(12).toString('hex');
   return db.users[id] = { id, name: name || id, role, salt, hash: hashPw(pw, salt), pts: 0, day: today(), won: 0, lost: 0, n: 0, blocked: false, created: Date.now() };
 }
-const pub = u => ({ id: u.id, name: u.name, role: u.role, pts: Math.round(u.pts), exposure: Math.round(exposure(u.id)), won: Math.round(u.won), lost: Math.round(u.lost), n: u.n, blocked: u.blocked, created: u.created, needsPasswordChange: !!u.needsPasswordChange });
+const pub = u => ({ id: u.id, name: u.name, role: u.role, pts: Math.round(u.pts), exposure: Math.round(exposure(u.id)), won: Math.round(u.won), lost: Math.round(u.lost), n: u.n, blocked: u.blocked, created: u.created, needsPasswordChange: !!u.needsPasswordChange,...(u.mobile?{mobile:u.mobile}:{}) });
 const exposure = id => db.bets.filter(b => b.uid === id && !b.st).reduce((a, b) => a + b.risk, 0);
 const isAdmin = u => u && (u.role === 'admin' || u.role === 'super');
 const randPw = () => String.fromCharCode(65 + crypto.randomInt(26)) + crypto.randomBytes(6).toString('base64url') + '@' + crypto.randomInt(10);
@@ -201,7 +203,7 @@ R['POST /api/owner-setup'] = async (req, b) => {
     const replacement = JSON.stringify(next);
     const changed = await pg`update sb_kv set v=${replacement} where k='db' and coalesce(v::jsonb->>'ownerGeneration','') = ${previous} returning k`;
     if (changed.length !== 1) return [409, { error: 'Setup data changed. Refresh and try again.' }];
-    clearTimeout(saveT); db = next; storedSnapshot=replacement; storageFailed=false;
+    clearTimeout(saveT); db = next; storedSnapshot=replacement; storageFailed=false;pointNotices.rebuild([]);
     return [200, { ok: true, id: 'superadmin' }];
   } finally { ownerResetInFlight = false; }
 };
@@ -341,6 +343,20 @@ R['POST /api/bet'] = async (req, b) => {
   return [200, { bet, me: pub(u), used:matchAmountUsed(db.bets,u.id,m.id) }];
 };
 R['GET /api/ledger'] = (req,b) => accountLedger(db,who(req),b);
+R['GET /api/point-notices'] = async (req,b,res) => {
+  const u=who(req);
+  if(!u)return [401,{error:'Please log in'}];
+  if(u.role!=='user')return [403,{error:'Player notifications only'}];
+  const after=String(b.after||'');
+  if(after.length>40)return [400,{error:'Invalid notification cursor'}];
+  let notices=pointNotices.read(u.id);
+  if(b.wait==='1'&&(notices[0]?.id||'')===after){
+    if(!await pointNotices.wait(u.id,res))return [429,{error:'Too many notification waits'}];
+    if(who(req)?.id!==u.id)return [401,{error:'Please log in'}];
+    notices=pointNotices.read(u.id);
+  }
+  return [200,{notices}];
+};
 R['GET /api/mybets'] = (req,b) => {
   const u=who(req); if(!u)return [401,{error:'Login'}];
   const filter=b.filter||'all';
@@ -446,8 +462,24 @@ R['POST /api/admin/create'] = admin(async (me, b) => {
   if (DB_URL && !pg) return [503,{error:'Primary storage unavailable'}];
   const role = b.role === 'admin' ? 'admin' : 'user', pw = String(b.password || '') || randPw();
   if (!validPassword(pw, role)) return [400, { error: passwordRule(role) }];
-  const u = newUser(id, pw, role, String(b.name || '').trim().slice(0, 30) || id); u.by = me.id; u.needsPasswordChange = true;
+  const mobile=normalizeMobile(b.mobile);
+  if(mobile===null)return [400,{error:'Enter a 10-digit Indian mobile or an international number starting with +'}];
+  if(mobile&&Object.values(db.users).some(u=>!u.deletedAt&&u.mobile===mobile))return [409,{error:'This mobile number cannot be assigned'}];
+  const u = newUser(id, pw, role, String(b.name || '').trim().slice(0, 30) || id); u.by = me.id; u.needsPasswordChange = true;if(mobile)u.mobile=mobile;
   return await flush() ? [200,{user:pub(u),password:pw}] : [503,{error:'Storage unavailable; account not confirmed'}];
+});
+R['POST /api/admin/account-mobile'] = admin(async(me,b)=>{
+  const u=account(b.id);
+  if(!u||u.deletedAt||(!ownPlayer(me,u)&&!(me.role==='super'&&u.role==='admin')))return [404,{error:'No such account you manage'}];
+  if(typeof b.mobile!=='string')return [400,{error:'Enter a mobile number or leave it blank to remove it'}];
+  const mobile=normalizeMobile(b.mobile);
+  if(mobile===null)return [400,{error:'Enter a 10-digit Indian mobile or an international number starting with +'}];
+  if(mobile&&Object.values(db.users).some(v=>v.id!==u.id&&!v.deletedAt&&v.mobile===mobile))return [409,{error:'This mobile number cannot be assigned'}];
+  const before=u.mobile;
+  if(mobile)u.mobile=mobile;else delete u.mobile;
+  if(await flush())return [200,{user:pub(u)}];
+  if((u.mobile||'')===mobile){if(before)u.mobile=before;else delete u.mobile;}
+  return [503,{error:'Storage unavailable; mobile update not confirmed'}];
 });
 async function distribute(me, target, amount, isAllocation, requestId) {
   if (DB_URL && !pg) return [503,{error:'Primary storage unavailable'}];
@@ -467,8 +499,12 @@ async function distribute(me, target, amount, isAllocation, requestId) {
   if (!Number.isSafeInteger(Math.ceil(credited))) return [400,{error:'Balance is too high'}];
   if (!superFunding) me.pointBudget = budget(me) - amount;
   if (isAllocation) target.pointBudget = credited; else target.pts = credited;
-  db.pointGrants.push({playerId:target.id,grantedBy:me.id,kind,amount,requestId,at:Date.now(),...(superFunding?{funding:'super-unlimited'}:{})});
-  return await flush() ? result() : [503,{error:'Storage unavailable. Refresh before retrying.'}];
+  const event={playerId:target.id,grantedBy:me.id,kind,amount,requestId,at:Date.now(),...(superFunding?{funding:'super-unlimited'}:{}),
+    ...(!isAllocation?{noticeId:crypto.randomUUID(),noticeFor:target.id,balanceAfter:credited}:{})};
+  db.pointGrants.push(event);
+  if(!await flush())return [503,{error:'Storage unavailable. Refresh before retrying.'}];
+  pointNotices.add(event);
+  return result();
 }
 R['POST /api/admin/allocate'] = admin((me,b) => {
   if (me.role !== 'super') return [403,{error:'Super Admin only'}];
@@ -505,8 +541,12 @@ R['POST /api/admin/reset-points'] = admin(async (me,b) => {
   if(u.role==='admin')u.pointBudget=balance-amount;else u.pts=balance-amount;
   // A return to the issuer remains in the ledger; only finite Admin allocations get a balance credit.
   if(recipient.role==='admin')recipient.pointBudget=budget(recipient)+amount;
-  db.pointGrants.push({kind:'return',grantedBy:u.id,playerId:recipient.id,resetBy:me.id,expected:balance,full:amount===balance,amount,requestId:b.requestId,at:Date.now()});
-  return await flush()?reply(amount):[503,{error:'Storage unavailable; return not confirmed'}];
+  const event={kind:'return',grantedBy:u.id,playerId:recipient.id,resetBy:me.id,expected:balance,full:amount===balance,amount,requestId:b.requestId,at:Date.now(),
+    ...(u.role==='user'?{noticeId:crypto.randomUUID(),noticeFor:u.id,balanceAfter:u.pts}:{})};
+  db.pointGrants.push(event);
+  if(!await flush())return [503,{error:'Storage unavailable; return not confirmed'}];
+  pointNotices.add(event);
+  return reply(amount);
 });
 R['POST /api/admin/delete-account'] = admin(async (me,b) => {
   const u=account(b.id);
@@ -570,6 +610,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '
 const hits = new Map();
 const limited = (k, n, ms) => { const now = Date.now(), a = (hits.get(k) || []).filter(t => now - t < ms); a.push(now); hits.set(k, a); return a.length > n; };
 await load();
+pointNotices.rebuild(db.pointGrants??[]);
 async function pruneHistory(){
   if(storageFailed||ownerResetInFlight)return;
   const retained=retainedPlacements(db.bets);
@@ -590,7 +631,7 @@ http.createServer(async (req, res) => {
     if (/login|setup/.test(key) && req.method === 'POST' && limited('l' + ip, 20, 6e5)) return send(429, { error: 'Too many tries, wait 10 minutes' });
     let body = Object.fromEntries(u.searchParams);
     if (req.method === 'POST') { let s = ''; for await (const c of req) { s += c; if (s.length > 1e5) return send(413, { error: 'Too big' }); } try { body = { ...body, ...JSON.parse(s || '{}') }; } catch { return send(400, { error: 'Bad JSON' }); } }
-    try { const [c, o] = await R[key](req, body); return send(c, o); } catch (e) { console.error(e); return send(500, { error: 'Server error' }); }
+    try { const [c, o] = await R[key](req, body, res); if(!res.destroyed)return send(c, o); } catch (e) { console.error(e); return send(500, { error: 'Server error' }); }
   }
   if (u.pathname.startsWith('/api/')) return send(404, { error: 'Not found' });
   if (u.pathname === '/health') return send(200, { ok: true, source: feed.source, matches: matches.size, marketOddsEnabled: marketOddsTab.configured });
