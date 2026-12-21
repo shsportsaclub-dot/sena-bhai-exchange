@@ -41,7 +41,7 @@ export function accountLedger(db,viewer,input={},now=Date.now()) {
   }
   for (const [i,g] of (db.pointGrants??[]).entries()) {
     if (!inRange(g.at) || !Number.isFinite(g.amount) || (!eligible(g.playerId) && !eligible(g.grantedBy))) continue;
-    entries.push({key:key('grant',i),at:g.at,kind:g.kind==='allocation'?'allocation':'points',
+    entries.push({key:key('grant',i),at:g.at,kind:g.kind==='allocation'?'allocation':g.kind==='return'?'return':'points',
       fromAccount:visible.has(g.grantedBy)?g.grantedBy:null,toAccount:visible.has(g.playerId)?g.playerId:null,amount:g.amount});
   }
   const filtered=entries.sort(order).filter(e=>!cursor||order(e,cursor)>0);

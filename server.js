@@ -299,6 +299,32 @@ R['POST /api/admin/grant-points'] = admin((me,b) => {
   if (!ownPlayer(me,u) || u.blocked) return [404,{error:'Choose an active Player ID you manage'}];
   return distribute(me,u,b.amount,false,b.requestId);
 });
+R['POST /api/admin/reset-points'] = admin(async (me,b) => {
+  const u=account(b.id);
+  if (!ownPlayer(me,u) && !(me.role==='super' && u?.role==='admin')) return [404,{error:'No such account you manage'}];
+  if (typeof b.requestId!=='string' || !/^[a-zA-Z0-9-]{8,64}$/.test(b.requestId)) return [400,{error:'Invalid return request ID'}];
+  db.pointGrants ??= [];
+  const prev=db.pointGrants.find(x=>x.resetBy===me.id && x.requestId===b.requestId);
+  const reply=(amount)=>[200,{amount,user:pub(u),balance:u.role==='admin'?budget(u):u.pts}];
+  if(prev) {
+    if(prev.grantedBy!==u.id || prev.expected!==b.expected || prev.amount!==(b.amount??b.expected)) return [409,{error:'This request ID was used for a different return'}];
+    return await flush()?reply(prev.amount):[503,{error:'Storage unavailable; return not confirmed'}];
+  }
+  const balance=u.role==='admin'?budget(u):u.pts, amount=b.amount??b.expected;
+  if (b.expected!==balance) return [409,{error:'The balance changed. Refresh before returning points'}];
+  if (!Number.isSafeInteger(amount)||amount<=0||amount>balance) return [400,{error:'Enter whole points within the available balance'}];
+  if (u.role==='user' && db.bets.some(x=>x.uid===u.id&&!x.st)) return [409,{error:'Pending bets must settle before returning points'}];
+  const zeroedAt=u.role==='admin'?-1:db.pointGrants.findLastIndex(x=>x.kind==='return'&&x.grantedBy===u.id&&x.full);
+  const recipientIds=new Set(db.pointGrants.slice(zeroedAt+1).filter(g=>g.playerId===u.id &&
+     (u.role==='admin'?g.kind==='allocation':(!g.kind||g.kind==='grant'))).map(g=>g.grantedBy));
+  if (recipientIds.size!==1) return [409,{error:'A single original funding account could not be verified. No points were moved.'}];
+  const recipient=account([...recipientIds][0]);
+  if(!isAdmin(recipient)||recipient.id===u.id||!Number.isSafeInteger(budget(recipient)+amount)) return [409,{error:'Original funding reserve could not be verified'}];
+  if(u.role==='admin')u.pointBudget=balance-amount;else u.pts=balance-amount;
+  if(recipient.role==='super')db.pointReserve+=amount;else recipient.pointBudget=budget(recipient)+amount;
+  db.pointGrants.push({kind:'return',grantedBy:u.id,playerId:recipient.id,resetBy:me.id,expected:balance,full:amount===balance,amount,requestId:b.requestId,at:Date.now()});
+  return await flush()?reply(amount):[503,{error:'Storage unavailable; return not confirmed'}];
+});
 R['POST /api/admin/reset'] = admin((me,b) => {
   const u=account(b.id);
   if (!ownPlayer(me,u) && !(me.role === 'super' && u?.role === 'admin')) return [404,{error:'No such ID'}];

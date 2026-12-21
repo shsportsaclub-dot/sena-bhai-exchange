@@ -58,6 +58,21 @@ test('noncash point budgets and account privacy are enforced by the server', asy
     assert.equal((await call('/api/admin/users',a)).budget,1_000_000);
     assert.equal((await call('/api/me',u)).me.pts,1_000_000);
     assert.equal((await call('/api/me',u)).settings,undefined);
+    const reset={id:'player1',expected:1_000_000,requestId:randomUUID()};
+    await call('/api/admin/reset-points',b,reset,404);
+    await call('/api/admin/reset-points',a,{...reset,expected:1},409);
+    const partial={...reset,amount:100_000,requestId:randomUUID()};
+    await call('/api/admin/reset-points',a,partial);
+    assert.equal((await call('/api/me',u)).me.pts,900_000);
+    assert.equal((await call('/api/admin/users',a)).budget,1_100_000);
+    await call('/api/admin/reset-points',a,{...reset,expected:900_000});
+    await call('/api/admin/reset-points',a,{...reset,expected:900_000});
+    assert.equal((await call('/api/me',u)).me.pts,0);
+    assert.equal((await call('/api/admin/users',a)).budget,2_000_000);
+    assert.equal((await call('/api/ledger',u)).entries[0].kind,'return');
+    await call('/api/admin/reset-points',s,{id:'admin1',expected:2_000_000,requestId:randomUUID()});
+    assert.equal((await call('/api/admin/users',a)).budget,0);
+    assert.equal((await call('/api/admin/users',s)).budget,10_000_000_000_000);
   } finally {
     await stop();await rm(d,{recursive:true,force:true});
   }

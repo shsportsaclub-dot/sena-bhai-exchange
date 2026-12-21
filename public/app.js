@@ -265,9 +265,9 @@ const ledgerTime = at => new Date(at).toLocaleString('en-IN',{timeZone:'Asia/Kol
 const showPoint = value => Number.isFinite(value) ? fmt(value) : '—';
 function ledgerRow(row) {
   const ts=esc(ledgerTime(row.at));
-  if (row.kind==='points' || row.kind==='allocation') {
-    const from=esc(row.fromAccount ?? 'Admin'), to=esc(row.toAccount ?? 'Player');
-    return `<article class="form ledger-row"><b>${row.kind==='allocation'?'Admin allocation':'Points grant'}</b><div>${from} → ${to} · ${showPoint(row.amount)} demo points</div><small class="sub">${ts}</small></article>`;
+  if (['points','allocation','return'].includes(row.kind)) {
+    const from=esc(row.fromAccount ?? 'Admin'), to=esc(row.toAccount ?? (row.kind==='return'?'Funding Admin reserve':'Player'));
+    return `<article class="form ledger-row"><b>${row.kind==='allocation'?'Admin allocation':row.kind==='return'?'Points returned':'Points grant'}</b><div>${from} → ${to} · ${showPoint(row.amount)} demo points</div><small class="sub">${ts}</small></article>`;
   }
   const price=row.marketType==='fancy' ? (row.line==null ? '—' : 'Line '+row.line) :
     (row.rate==null ? '—' : row.marketType==='bm' ? 'Rate '+row.rate+' / 100' : 'Odds '+row.rate);
@@ -362,7 +362,7 @@ function adminV() {
   const owner = ME.role === 'super';
   const admins = ADM.users.filter(u => u.role === 'admin');
   const users = ADM.users.filter(u => u.role === 'user');
-  const actions = u => `<button class="mini-btn" onclick="S.adm.reset('${u.id}')">New password</button> <button class="mini-btn ${u.blocked ? '' : 'red'}" onclick="S.adm.block('${u.id}',${!u.blocked})">${u.blocked ? 'Unblock' : 'Block'}</button>`;
+  const actions = u => `${(u.role==='admin'?u.budget:u.pts)>0 ? `<button class="mini-btn" onclick="S.adm.returnPoints(this,'${u.id}',${u.role==='admin'?u.budget:u.pts})">Return Points</button> ` : ''}<button class="mini-btn" onclick="S.adm.reset('${u.id}')">New password</button> <button class="mini-btn ${u.blocked ? '' : 'red'}" onclick="S.adm.block('${u.id}',${!u.blocked})">${u.blocked ? 'Unblock' : 'Block'}</button>`;
   const rows = (list, kind) => list.length ? list.map(u => `<div class="form" data-account-search="${esc(u.name+' '+u.id)}" style="margin:8px 0"><b>${esc(u.name)}</b> <span class="sub">${esc(u.id)}${u.blocked ? ' · BLOCKED' : ''}</span><p>${kind === 'admin' ? 'Remaining allocation: ' + fmt(u.budget) : 'Points: ' + fmt(u.pts)}</p>
     ${u.blocked ? '' : kind === 'admin' ? `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}',true)">Allocate Points</button> ` : `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}')">Add Points</button> `}${actions(u)}</div>`).join('') : '<p class="sub">No accounts yet.</p>';
   return `<h2>${owner ? 'Super Admin Panel' : 'Admin Panel'}</h2>
@@ -409,6 +409,18 @@ S.adm.grant = async (button, id, allocate=false) => {
   try { await api(allocate ? '/api/admin/allocate' : '/api/admin/grant-points',{id,amount,requestId}); pendingGrants.delete(pendingKey);await admin();toast(fmt(amount)+' demo points added to '+id); }
   catch(e) { toast(e.message); }
   finally { button.disabled=false; }
+};
+S.adm.returnPoints = async (button,id,balance) => {
+  const raw=prompt('Points to return from '+id+' to the original funding reserve. Leave the full amount to reset this balance to zero.',String(balance));
+  if(raw===null)return;
+  const amount=Number(raw);
+  if(!/^\d+$/.test(raw.trim())||!Number.isSafeInteger(amount)||amount<1||amount>balance)return toast('Enter whole points within the displayed balance');
+  if(!confirm('Return '+fmt(amount)+' demo points from '+id+' to the original funding reserve?'))return;
+  const key=JSON.stringify([ME.id,'return',id,amount,balance]),requestId=pendingGrants.get(key)??crypto.randomUUID();
+  pendingGrants.set(key,requestId);button.disabled=true;
+  try {await api('/api/admin/reset-points',{id,expected:balance,amount,requestId});pendingGrants.delete(key);await admin();toast(fmt(amount)+' demo points returned');}
+  catch(e){toast(e.message);}
+  finally{button.disabled=false;}
 };
 S.adm.reset = async id => { if (!confirm('Make a new password for ' + id + '?')) return; try { const j = await api('/api/admin/reset', { id }); NEWCRED = { id, pw: j.password }; admin(); scrollTo(0, 0); } catch (e) { toast(e.message); } };
 S.adm.block = async (id, b) => { try { await api('/api/admin/block', { id, blocked: b }); admin(); } catch (e) { toast(e.message); } };
