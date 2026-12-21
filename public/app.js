@@ -319,7 +319,7 @@ const SPORT_DIRECTORY = [
   ['casino','Casino'], ['aviator','Aviator']
 ];
 function sportMark(id){
-  return '<svg class="sport-mark" data-sport-icon="'+esc(id)+'" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">'+(SPORT_MARKS[id]??SPORT_MARKS.all)+'</svg>';
+  return '<svg class="sport-mark" data-sport-icon="'+esc(id)+'" aria-hidden="true" focusable="false" viewBox="0 0 36 36"><path class="sena-icon-frame" d="M11 2H28L34 8V24L24 34H8L2 28V11Z"/><path class="sena-icon-track" d="M4.5 24V12l7-7H24M15 31h8l8-8V13"/><path class="sena-icon-accent" d="M4 18v-6l8-8h6m9 26 3-3"/><g class="sena-icon-glyph" transform="translate(7 7) scale(.91)" stroke-linecap="round" stroke-linejoin="round">'+(SPORT_MARKS[id]??SPORT_MARKS.all)+'</g></svg>';
 }
 const comingSoonSport=id=>id==='casino'||id==='aviator';
 function filterSports(value) {
