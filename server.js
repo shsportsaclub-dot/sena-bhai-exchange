@@ -340,7 +340,20 @@ R['POST /api/bet'] = async (req, b) => {
   return [200, { bet, me: pub(u), used:matchAmountUsed(db.bets,u.id,m.id) }];
 };
 R['GET /api/ledger'] = (req,b) => accountLedger(db,who(req),b);
-R['GET /api/mybets'] = (req) => { const u = who(req); if (!u) return [401, { error: 'Login' }]; return [200, { bets: db.bets.filter(b => b.uid === u.id).slice(-300).reverse(), me: pub(u) }]; };
+R['GET /api/mybets'] = (req,b) => {
+  const u=who(req); if(!u)return [401,{error:'Login'}];
+  const filter=b.filter||'all';
+  if(!['all','open','settled'].includes(filter))return [400,{error:'Invalid history filter'}];
+  const visible=x=>x.uid===u.id&&(filter==='all'||(filter==='open'?!x.st:!!x.st));
+  const limit=Math.min(300,Math.max(1,Math.trunc(Number(b.limit))||300));
+  const index=b.before?db.bets.findIndex(x=>visible(x)&&x.id===b.before):db.bets.length;
+  if(index<0)return [400,{error:'History changed; refresh to start again'}];
+  const bets=[];
+  for(let i=index-1;i>=0&&bets.length<=limit;i--)if(visible(db.bets[i]))bets.push(db.bets[i]);
+  const more=bets.length>limit;
+  if(more)bets.pop();
+  return [200,{bets,nextBefore:more?bets.at(-1).id:null,me:pub(u)}];
+};
 R['GET /api/leaderboard'] = () => [200, { top: [] }];
 /* admin */
 const admin = (fn) => (req, b) => { const u = who(req); if (!isAdmin(u)) return [403, { error: 'Admin only' }]; return fn(u, b, req); };
@@ -371,10 +384,19 @@ R['GET /api/admin/users'] = admin(me => {
   const visible=all.filter(u=>superUser?u.role!=='super':ownPlayer(me,u));
   const counts=new Map();
   if(superUser)for(const u of visible)if(u.role==='user'&&u.by)counts.set(u.by,(counts.get(u.by)||0)+1);
+  const totalsByPlayer=new Map(visible.filter(u=>u.role==='user').map(u=>[u.id,{count:0,points:0}]));
+  const placementTotals={count:0,points:0};
+  for(const row of db.bets){
+    const own=totalsByPlayer.get(row.uid);
+    if(!own||!Number.isSafeInteger(row.stake)||row.stake<=0)continue;
+    own.count++;own.points+=row.stake;
+    placementTotals.count++;placementTotals.points+=row.stake;
+  }
   return [200,{users:visible.map(u=>({...pub(u),
     ...(u.role==='admin'?{budget:budget(u),userCount:counts.get(u.id)||0}:{}),
+    ...(u.role==='user'?{placementTotals:totalsByPlayer.get(u.id)}:{}),
     ...(superUser&&u.role==='user'?{managerId:u.by===me.id||account(u.by)?.role==='admin'?u.by:null}:{})
-  })).sort((a,b)=>b.created-a.created),...fundingStatus(me)}];
+  })).sort((a,b)=>b.created-a.created),placementTotals,...fundingStatus(me)}];
 });
 function youtubeVideoId(input) {
   if (typeof input !== 'string' || input.length > 2048) return null;
@@ -486,9 +508,9 @@ R['POST /api/admin/block'] = admin((me,b) => {
 R['GET /api/admin/bets'] = admin((me, b) => {
   const mid = typeof b.mid === 'string' ? b.mid.trim() : '';
   if (mid.length > 180) return [400, { error: 'Invalid Match ID' }];
-  if (me.role !== 'super' && !mid) return [403, { error: 'Select a match first' }];
   const uid = String(b.uid || '').trim().toLowerCase();
   if (uid && !okId(uid)) return [400, { error: 'Invalid Player ID' }];
+  if (me.role !== 'super' && !mid && !uid) return [403, { error: 'Select a match or a player you manage first' }];
   if (uid && me.role !== 'super' && !ownPlayer(me, db.users[uid])) return [404, { error: 'Player not found' }];
   const visible = x => (!mid || x.mid === mid) && (!uid || x.uid === uid)
     && (me.role === 'super' || ownPlayer(me, db.users[x.uid]));

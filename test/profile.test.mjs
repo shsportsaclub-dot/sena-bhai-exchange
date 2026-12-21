@@ -17,10 +17,16 @@ test('wallet renders net from settled wins less losses, not from balance or expo
  const ctx=vm.createContext(env);vm.runInContext(body+'wallet()',ctx);
  assert.equal(nodes.get('#pts').hidden,true);
  assert.equal(nodes.get('#pts').textContent,'');
- assert.equal(nodes.get('#profile-balance').hidden,true);
+ assert.equal(nodes.get('#profile-balance').hidden,false);
+ assert.equal(nodes.get('#profile-balance-label').textContent,'Super Admin balance');
+ assert.equal(nodes.get('#profile-points').textContent,'Unlimited');
  assert.equal(nodes.get('#profile-net').textContent,'+20 pts');
  assert.equal(nodes.get('#profile-net').className,'pos');
  assert.equal(nodes.get('#manage-accounts').hidden,false);
+ env.ME.role='admin';env.ADM={budget:600,users:[]};vm.runInContext('wallet()',ctx);
+ assert.equal(nodes.get('#pts').hidden,true);
+ assert.equal(nodes.get('#profile-balance-label').textContent,'Admin balance');
+ assert.equal(nodes.get('#profile-points').textContent,'600');
  env.ME.role='user';env.ME.won=10; vm.runInContext('wallet()',ctx);
  assert.equal(nodes.get('#pts').hidden,false);
  assert.equal(nodes.get('#pts').textContent,'900');
@@ -44,5 +50,19 @@ test('the Super Admin own account and distribution screen do not render a numeri
  const ctx=vm.createContext({ME:{role:'super',id:'owner',name:'Owner',pts:54321,won:0,lost:0},BOARD:[],fmt:String,esc:String});
  vm.runInContext(app.slice(start,end),ctx);
  assert.doesNotMatch(vm.runInContext('boardV()',ctx),/54321|My points/);
- assert.match(app,/owner \? '' : .*My remaining allocation/);
+ assert.doesNotMatch(app,/My remaining allocation/);
+});
+
+test('Admin sees exact selected team and points from an owned-player history',()=>{
+ const ctx=vm.createContext({ME:{role:'admin'},management:()=>true,ADM:{users:[{id:'player1',name:'Ramu',role:'user'}]},HISTORY:{uid:'player1',bets:[{uid:'player1',match:'India vs Sri Lanka',runner:'India',kind:'back',stake:120,rate:1.8}],loaded:true},esc:String,fmt:String});
+ vm.runInContext(app.slice(app.indexOf('function historyV()'),app.indexOf('async function admin()')),ctx);
+ const markup=vm.runInContext('historyV()',ctx);
+ assert.match(markup,/Player Bet History/);
+ assert.match(markup,/player1.*Ramu/);
+ assert.match(markup,/BACK India/);
+ assert.match(markup,/120/);
+ assert.doesNotMatch(markup,/All player IDs/);
+ assert.match(app,/data-history-player=/);
+ vm.runInContext("ME.role='super'",ctx);
+ assert.equal(vm.runInContext('historyV()',ctx),'');
 });

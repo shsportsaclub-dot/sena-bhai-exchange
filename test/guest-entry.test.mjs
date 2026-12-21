@@ -603,12 +603,13 @@ test('profile panel shows only the signed-in user’s own balance and profit/los
  assert.match(html,/Unsettled bets/);
 });
 
-test('Super Admin sees grouped direct users and other admins with separate counts and balances',()=>{
+test('Super Admin sees exchange totals first and grouped accounts without individual bet details',()=>{
  const {context}=openApp('?demo=1',null,async()=>response({source:'live',matches:[]}));
- const html=vm.runInNewContext(`GUEST=false; ME={role:'super',id:'owner'}; ADM={budget:500,users:[{id:'a',name:'Admin A',role:'admin',budget:77,userCount:1},{id:'b',name:'Admin B',role:'admin',budget:25,userCount:0},{id:'p',name:'Player P',role:'user',managerId:'a',pts:0},{id:'direct',name:'Direct User',role:'user',managerId:'owner',pts:13}]}; adminV()`,context);
- assert.match(html,/Admin A \(a\) · 1 users[\s\S]*Player P[\s\S]*Points: 0/);
+ const html=vm.runInNewContext(`GUEST=false; ME={role:'super',id:'owner'}; ADM={placementTotals:{count:5,points:85},users:[{id:'a',name:'Admin A',role:'admin',budget:77,userCount:1},{id:'b',name:'Admin B',role:'admin',budget:25,userCount:0},{id:'p',name:'Player P',role:'user',managerId:'a',pts:0,placementTotals:{count:2,points:40}},{id:'direct',name:'Direct User',role:'user',managerId:'owner',pts:13,placementTotals:{count:3,points:45}}]}; adminV()`,context);
+ assert.match(html,/Exchange totals[\s\S]*85 points placed · 5 recorded placements[\s\S]*Admin A \(a\) · 1 users[\s\S]*40 points placed · 2 recorded placements[\s\S]*Player P/);
  assert.match(html,/Admin B \(b\) · 0 users/);
- assert.match(html,/Created by Super Admin · 1 users[\s\S]*Direct User[\s\S]*Points: 13/);
+ assert.match(html,/Created by Super Admin · 1 users[\s\S]*Direct User[\s\S]*45 points placed · 3 recorded placements/);
+ assert.doesNotMatch(html,/Player Bet History|View Bet History|Balance: 13/);
 });
 
 test('match-level Suspend and Resume labels respect Super Admin override',()=>{

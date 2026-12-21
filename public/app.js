@@ -172,7 +172,7 @@ function exitGuest() {
   if (new URLSearchParams(location.search).get('demo') === '1') { location.assign(location.pathname); return; }
   boot();
 }
-function logout(notice = '') { $('#wal').open = false; resetArcade(); sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; PW_LATER = false; pendingGrants.clear(); ledger={entries:[],accounts:[]};ledgerSeq++; NEWCRED = null; BETS = []; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; accountsError = ''; review = { match: null, bets: [] }; reviewFeed = null; reviewSeq++; TOKEN = null; ME = null; ls.set('tok', null); $('#sport-drawer').open = false; $('#sport-drawer').hidden = $('#mc-theme').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
+function logout(notice = '') { $('#wal').open = false; resetArcade(); sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; PW_LATER = false; pendingGrants.clear(); ledger={entries:[],accounts:[]};ledgerSeq++; NEWCRED = null; BETS = []; BETS_PAGE={}; betsRequest++; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; accountsError = ''; review = { match: null, bets: [] }; reviewFeed = null; reviewSeq++; TOKEN = null; ME = null; ls.set('tok', null); $('#sport-drawer').open = false; $('#sport-drawer').hidden = $('#mc-theme').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
 function start() {
   if($('#profile-photo-status'))$('#profile-photo-status').textContent='';
   $('#account-signout').textContent = 'Logout';
@@ -287,18 +287,18 @@ function wallet() {
   }
   if (!ME) return;
   const adminMode=management(),owner=ME.role==='super';
-  $('#pts').hidden=owner;
-  $('#wal > summary')?.setAttribute?.('aria-label',owner?'Profile':'Profile and points');
-  $('#pts').textContent = owner?'':adminMode&&Number.isFinite(ADM?.budget)?fmt(ADM.budget):fmt(ME.pts);
+  $('#pts').hidden=adminMode;
+  $('#wal > summary')?.setAttribute?.('aria-label',adminMode?'Profile':'Profile and points');
+  $('#pts').textContent = adminMode?'':fmt(ME.pts);
   paintProfileAvatar(ME.name||ME.id,ME.id);
   const net = Math.round((Number(ME.won) || 0) - (Number(ME.lost) || 0));
   $('#profile-details').hidden=false;
   $('#profile-player-links').hidden=adminMode;
   $('#profile-name').textContent=ME.name||ME.id;
   $('#profile-id').textContent=ME.id||'';
-  $('#profile-balance').hidden=owner;
-  $('#profile-balance-label').textContent=adminMode?'Available allocation':'Available points';
-  $('#profile-points').textContent=owner?'':adminMode?(Number.isFinite(ADM?.budget)?fmt(ADM.budget):'—'):fmt(ME.pts);
+  $('#profile-balance').hidden=false;
+  $('#profile-balance-label').textContent=owner?'Super Admin balance':adminMode?'Admin balance':'Available points';
+  $('#profile-points').textContent=owner?'Unlimited':adminMode?(Number.isFinite(ADM?.budget)?fmt(ADM.budget):'—'):fmt(ME.pts);
   $('#profile-risk').textContent=fmt(ME.exposure||0);
   $('#profile-net').textContent=pointSign(net);
   $('#profile-net').className=pointTone(net);
@@ -792,12 +792,12 @@ const pointSign = n => !Number.isFinite(n) ? '—' : (n>0?'+':n<0?'−':'')+fmt(
 const pointTone = n => n>0?'pos':n<0?'neg':'neutral';
 function receiptCard(b, matchName=false, ended=false) {
   const p=pointReceipt(b);
-  if(!p)return '';
+  if(!p)return !matchName?'':`<article class="placed-point-card"><div class="placed-title"><strong>${esc(b.runner||b.mkName||'Selection not recorded')}</strong><span class="placed-status">${esc(b.st||'Open')}</span></div><p class="sub">${esc(b.match||'Match not recorded')}${Number.isFinite(b.at)?' · '+esc(ledgerTime(b.at)):''}</p><p>${Number.isFinite(b.stake)?fmt(b.stake)+' points placed':'Points not recorded'}</p></article>`;
   const status=b.st?p.status:ended?'Awaiting settlement':'Open';
   const locked=p.stake===p.risk?-p.stake:p.stake;
   return `<article class="placed-point-card" data-point-id="${esc(b.id)}">
     <div class="placed-title"><span class="tag ${b.kind==='back'||b.kind==='yes'?'b':'l'}">${esc(b.kind.toUpperCase())}</span><strong>${esc(b.type==='fancy'?(b.mkName||b.runner):b.runner)}</strong><span class="placed-status">${status}</span></div>
-    <p class="sub">${matchName?esc(b.match)+' · ':''}${b.type==='fancy'?'':esc(b.mkName??'Match Odds')+' · '}${esc(b.type==='fancy'?p.rate:'Rate '+p.rate)}</p>
+    <p class="sub">${matchName?esc(b.match)+' · ':''}${b.type==='fancy'?'':esc(b.mkName??'Match Odds')+' · '}${esc(b.type==='fancy'?p.rate:'Rate '+p.rate)}${matchName&&Number.isFinite(b.at)?' · '+esc(ledgerTime(b.at)):''}</p>
     <dl class="placed-figures">
       <div><dt>Points placed</dt><dd><b class="neg">${locked<0?pointSign(locked):fmt(locked)+' pts'}</b></dd></div>
       ${p.risk!==null&&p.risk!==p.stake?`<div><dt>At risk</dt><dd><b class="neg">${pointSign(-p.risk)}</b></dd></div>`:''}
@@ -807,7 +807,7 @@ function receiptCard(b, matchName=false, ended=false) {
 }
 function receiptGroups(records, opts={}) {
   const titled=(title,subset)=>subset.length?`<section class="placed-group"><h3>${title}</h3>${subset.map(b=>receiptCard(b,opts.includeMatch,opts.ended)).join('')}</section>`:'';
-  const valid=records.filter(pointReceipt).slice().sort((a,b)=>(b.at||0)-(a.at||0));
+  const valid=(opts.includeMatch?records:records.filter(pointReceipt)).slice().sort((a,b)=>(b.at||0)-(a.at||0));
   return titled('Match points',valid.filter(b=>b.type!=='fancy'))+titled('Fancy / Session',valid.filter(b=>b.type==='fancy'));
 }
 function matchReceipts(m){
@@ -821,20 +821,43 @@ function matchReceipts(m){
   return `<section class="match-placed" aria-labelledby="match-placed-title"><h2 id="match-placed-title" tabindex="-1">Your points on this match</h2>${receiptGroups(records,{ended:m.ended||m.marketClosed})}${preview}</section>`;
 }
 let BETS = [], BOARD = [], ADM = null, NEWCRED = null, PW_LATER = false;
-async function bets() {
-  const epoch=sessionEpoch;
-  try { const j=await api('/api/mybets'); if(epoch!==sessionEpoch||!ME)return; BETS=j.bets; ME=j.me; if(st.tab==='bets')render(); } catch { }
+let BETS_PAGE={}, betsRequest=0;
+async function bets(older=false) {
+  if(ME?.role!=='user')return;
+  const filter=st.betFilter||'all', before=older?BETS_PAGE.next:null;
+  if(older&&(!before||BETS_PAGE.busy||BETS_PAGE.filter!==filter))return;
+  const epoch=sessionEpoch,seq=++betsRequest;
+  if(!older)BETS=[];
+  BETS_PAGE={filter,next:before,busy:true,error:''};
+  if(st.tab==='bets')render();
+  try {
+    const params=new URLSearchParams({filter,limit:'50'});
+    if(before)params.set('before',before);
+    const j=await api('/api/mybets?'+params);
+    if(epoch!==sessionEpoch||seq!==betsRequest||!ME)return;
+    BETS=older?[...BETS,...j.bets.filter(b=>!BETS.some(p=>p.id===b.id))]:j.bets;
+    ME=j.me;
+    BETS_PAGE={filter,next:j.nextBefore,busy:false,error:''};
+  }catch(e){
+    if(epoch!==sessionEpoch||seq!==betsRequest||!ME)return;
+    BETS_PAGE={filter,next:before,busy:false,error:e.message};
+  }
+  if(st.tab==='bets')render();
 }
+S.moreBets=()=>void bets(true);
+S.refreshBets=()=>void bets();
 async function board() { try { BOARD = (await api('/api/leaderboard')).top; render(); } catch { } }
 function betsV(){
   const o=BETS.filter(b=>!b.st),d=BETS.filter(b=>b.st);
   const mode=st.betFilter||'all';
   const filters=`<div class="mc-shortcuts" aria-label="Bet history filters">${[['all','All'],['open','Unsettled'],['settled','Settled']].map(([id,name])=>`<button type="button" aria-pressed="${mode===id}" onclick="S.go('bets','${id}')">${name}</button>`).join('')}</div>`;
+  const paging=BETS_PAGE.busy?'<p role="status" class="sub">Loading history…</p>':BETS_PAGE.error?`<p role="alert" class="err">${esc(BETS_PAGE.error)} <button class="mini-btn" onclick="S.refreshBets()">Refresh history</button></p>`:BETS_PAGE.next?'<button type="button" class="btn ghost" onclick="S.moreBets()">Load older bets</button>':'';
+  if(!BETS.length&&(BETS_PAGE.busy||BETS_PAGE.error))return filters+paging;
   return filters+(mode!=='settled'? `<h2>Open bets (${o.length})</h2>${receiptGroups(o,{includeMatch:true})||'<div class="card empty">No open bets</div>'}`:'')
-   +(mode!=='open'?`<h2>Settled (${d.length})</h2>${receiptGroups(d,{includeMatch:true})||'<div class="card empty">Nothing settled yet</div>'}`:'');
+   +(mode!=='open'?`<h2>Settled (${d.length})</h2>${receiptGroups(d,{includeMatch:true})||'<div class="card empty">Nothing settled yet</div>'}`:'')+paging;
 }
 function boardV() { const net = ME.won - ME.lost;
-  return `${ME.role==='super'?'':`<h2>My points</h2><div class="card"><table><tr><td>${esc(ME.name)} (${esc(ME.id)})</td><td><b style="color:var(--gold)">${fmt(ME.pts)}</b></td></tr><tr><td>In open bets</td><td>${fmt(ME.exposure)}</td></tr><tr><td>Won / Lost</td><td><span class="pos">+${fmt(ME.won)}</span> / <span class="neg">-${fmt(ME.lost)}</span></td></tr><tr><td>Net</td><td class="${net >= 0 ? 'pos' : 'neg'}">${net >= 0 ? '+' : ''}${fmt(net)}</td></tr></table></div>`}
+  return `${ME.role!=='user'?'':`<h2>My points</h2><div class="card"><table><tr><td>${esc(ME.name)} (${esc(ME.id)})</td><td><b style="color:var(--gold)">${fmt(ME.pts)}</b></td></tr><tr><td>In open bets</td><td>${fmt(ME.exposure)}</td></tr><tr><td>Won / Lost</td><td><span class="pos">+${fmt(ME.won)}</span> / <span class="neg">-${fmt(ME.lost)}</span></td></tr><tr><td>Net</td><td class="${net >= 0 ? 'pos' : 'neg'}">${net >= 0 ? '+' : ''}${fmt(net)}</td></tr></table></div>`}
   <h2>Leaderboard</h2><div class="card">${BOARD.length ? `<table><tr><th>#</th><th>Player</th><th>Points</th><th>Net</th></tr>${BOARD.map((u, i) => `<tr${u.id === ME.id ? ' style="background:#2b1250"' : ''}><td>${i + 1}</td><td>${esc(u.name)}</td><td>${fmt(u.pts)}</td><td class="${u.net >= 0 ? 'pos' : 'neg'}">${u.net >= 0 ? '+' : ''}${fmt(u.net)}</td></tr>`).join('')}</table>` : '<div class="empty">Loading…</div>'}</div>
   <div class="form"><b>Change my password</b><div class="two" style="margin-top:8px"><input id="op" type="password" placeholder="Old password" autocomplete="current-password"><input id="np" type="password" placeholder="New password" autocomplete="new-password"></div><p class="sub">At least ${ME.role === 'user' ? 6 : 10} characters, including a capital letter and a number.</p><div class="err" id="perr"></div><button class="btn" onclick="S.adm.pw()">Save</button> <button class="btn ghost" onclick="S.logout()">Logout</button></div>`; }
 function rulesV() { return `${androidDownloads()}<div class="lock"><div>🔒</div><div><b>Free points only.</b> Your Admin adds demo points to your ID. No one can buy, sell, withdraw or transfer points. Points have no cash value.</div></div>
@@ -901,7 +924,13 @@ S.ledger={
 /* ---------- admin ---------- */
 let HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }, historyRequest = 0;
 async function loadHistory(uid = '', older = false) {
-  if (ME?.role !== 'super') return;
+  if (ME?.role!=='admin') return;
+  if (!uid) {
+    historyRequest++;
+    HISTORY={uid:'',bets:[],next:null,loaded:false,busy:false,error:''};
+    render();
+    return;
+  }
   const seq = ++historyRequest, current = older && uid === HISTORY.uid ? HISTORY : { uid, bets: [], next: null, loaded: false };
   HISTORY = { ...current, busy: true, error: '' }; render();
   try {
@@ -909,10 +938,10 @@ async function loadHistory(uid = '', older = false) {
     if (uid) params.set('uid', uid);
     if (older && current.next) params.set('before', current.next);
     const j = await api('/api/admin/bets?' + params);
-    if (seq !== historyRequest || ME?.role !== 'super') return;
+    if (seq !== historyRequest || !management()) return;
     HISTORY = { uid, bets: [...current.bets, ...j.bets], next: j.nextBefore, busy: false, loaded: true, error: '' };
   } catch (e) {
-    if (seq !== historyRequest || ME?.role !== 'super') return;
+    if (seq !== historyRequest || !management()) return;
     HISTORY = { ...current, busy: false, error: e.message };
   }
   render();
@@ -1140,13 +1169,13 @@ function reviewV() {
     ${review.nextBefore ? `<button class="mini-btn" type="button" onclick="S.loadReview(true)" ${review.busy?'disabled':''}>Load older records</button>` : ''}</section>`;
 }
 function historyV() {
-  if (ME?.role !== 'super') return '';
+  if (ME?.role!=='admin') return '';
   const {uid, bets, next, busy, loaded, error} = HISTORY;
-  return `<h2>Player Bet History</h2><div class="form"><div class="two">
-  <div><label for="history-id">Player ID</label><select id="history-id" onchange="S.adm.history(this.value)"><option value="">All player IDs</option>${ADM.users.filter(u => u.role === 'user').map(u => `<option value="${esc(u.id)}"${u.id === uid ? ' selected' : ''}>${esc(u.id)} · ${esc(u.name)}</option>`).join('')}</select></div>
+  return `<h2 id="player-history" tabindex="-1">Player Bet History</h2><div class="form"><div class="two">
+  <div><label for="history-id">Player ID</label><select id="history-id" onchange="S.adm.history(this.value)"><option value="">Select a player you manage</option>${ADM.users.filter(u => u.role === 'user').map(u => `<option value="${esc(u.id)}"${u.id === uid ? ' selected' : ''}>${esc(u.id)} · ${esc(u.name)}</option>`).join('')}</select></div>
   <div><button class="btn ghost" onclick="S.adm.history(document.getElementById('history-id').value)" ${busy ? 'disabled' : ''}>${busy ? 'Loading…' : 'Refresh history'}</button></div></div>
   ${error ? `<div class="err" role="alert">${esc(error)}</div>` : ''}
-  ${bets.length ? `<div style="overflow-x:auto"><table><thead><tr><th>Player / Selection</th><th>Placed odds / rate</th><th>Points staked</th><th>Status</th></tr></thead><tbody>${bets.map(b => {
+  ${bets.length ? `<div style="overflow-x:auto"><table><thead><tr><th>Player / Team or selection</th><th>Placed odds / rate</th><th>Points staked</th><th>Status</th></tr></thead><tbody>${bets.map(b => {
     const price = b.type === 'fancy' ? (b.line == null ? '—' : 'Line ' + b.line + (b.rate === 100 ? ' · 1:1' : '')) : (b.rate == null ? '—' : b.type === 'bm' ? b.rate + ' / 100' : String(b.rate));
     const time = Number.isFinite(b.at) ? new Date(b.at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}) + ' IST' : '';
     return `<tr><td><b>${esc(b.uid)}</b> · ${esc(String(b.kind || '').toUpperCase())} ${esc(b.runner)}<div class="sub">${esc(b.match)} · ${esc(b.mkName)}${time ? ' · ' + esc(time) : ''}</div></td><td>${esc(price)}</td><td>${b.stake == null ? '—' : fmt(b.stake)}${b.risk != null && b.risk !== b.stake ? `<div class="sub">Risk ${fmt(b.risk)}</div>` : ''}</td><td>${esc(b.st || 'Open')}</td></tr>`;
@@ -1162,8 +1191,7 @@ async function admin() {
     if (epoch !== sessionEpoch || !management()) return;
     ADM = data;
     if (st.tab !== 'admin') return;
-    if (ME.role === 'super' && !HISTORY.loaded && !HISTORY.busy) await loadHistory();
-    else render();
+    render();
   } catch (e) {
     if (epoch !== sessionEpoch || !management()) return;
     accountsError = e.message;
@@ -1189,26 +1217,28 @@ function adminV() {
   if (!ADM) return heading + (accountsError ? retry : '<div class="card empty" role="status">Loading accounts…</div>');
   const admins = ADM.users.filter(u => u.role === 'admin');
   const users = ADM.users.filter(u => u.role === 'user');
+  const totals = rows => rows.reduce((a,u)=>({count:a.count+(u.placementTotals?.count||0),points:a.points+(u.placementTotals?.points||0)}),{count:0,points:0});
+  const stats = (summary={}) => `${fmt(summary.points)} points placed · ${fmt(summary.count)} recorded placements`;
+  const summary = owner ? `<section class="card" aria-label="Exchange totals" style="padding:12px"><b>Exchange totals</b><p>${stats(ADM.placementTotals)}</p><small class="sub">All recorded placements across users</small></section>` : '';
   const actions = u => `${(u.role==='admin'?u.budget:u.pts)>0 ? `<button class="mini-btn" onclick="S.adm.returnPoints(this,'${u.id}',${u.role==='admin'?u.budget:u.pts})">Return Points</button> ` : ''}<button class="mini-btn" onclick="S.adm.reset('${u.id}')">New password</button> <button class="mini-btn ${u.blocked ? '' : 'red'}" onclick="S.adm.block('${u.id}',${!u.blocked})">${u.blocked ? 'Unblock' : 'Block'}</button>`;
-  const rows = (list, kind) => list.length ? list.map(u => `<div class="form" data-account-search="${esc(u.name+' '+u.id)}" style="margin:8px 0"><b>${esc(u.name)}</b> <span class="sub">${esc(u.id)}${u.blocked ? ' · BLOCKED' : ''}</span><p>${kind === 'admin' ? 'Remaining allocation: ' + fmt(u.budget) + ' · Users: ' + fmt(u.userCount||0) : 'Points: ' + fmt(u.pts)}</p>
-    ${u.blocked ? '' : kind === 'admin' ? `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}',true)">Allocate Points</button> ` : `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}')">Add Points</button> `}${actions(u)}</div>`).join('') : '<p class="sub">No accounts yet.</p>';
-  const group=(label,list)=>`<section class="account-group"><h3>${esc(label)} · ${fmt(list.length)} users</h3>${rows(list,'user')}</section>`;
+  const rows = (list, kind) => list.length ? list.map(u => `<div class="form" data-account-search="${esc(u.name+' '+u.id)}" style="margin:8px 0"><b>${esc(u.name)}</b> <span class="sub">${esc(u.id)}${u.blocked ? ' · BLOCKED' : ''}</span><p>${kind === 'admin' ? 'Remaining allocation: ' + fmt(u.budget) + ' · Users: ' + fmt(u.userCount||0) : owner ? stats(u.placementTotals) : 'Balance: ' + fmt(u.pts) + ' · ' + stats(u.placementTotals)}</p>
+    ${u.blocked ? '' : kind === 'admin' ? `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}',true)">Allocate Points</button> ` : `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}')">Add Points</button> `}${kind==='user'&&!owner?`<button type="button" class="mini-btn" data-history-player="${esc(u.id)}" onclick="S.adm.openPlayerHistory(this.dataset.historyPlayer)">View Bet History</button> `:''}${actions(u)}</div>`).join('') : '<p class="sub">No accounts yet.</p>';
+  const group=(label,list,adminAccount)=>`<section class="account-group"><h3>${esc(label)} · ${fmt(list.length)} users</h3><p class="sub">${stats(totals(list))}</p>${adminAccount?rows([adminAccount],'admin'):''}${rows(list,'user')}</section>`;
   const grouped=owner?[
-    ...admins.map(a=>group(a.name+' ('+a.id+')',users.filter(u=>u.managerId===a.id))),
+    ...admins.map(a=>group(a.name+' ('+a.id+')',users.filter(u=>u.managerId===a.id),a)),
     ...(users.some(u=>u.managerId===ME.id)?[group('Created by Super Admin',users.filter(u=>u.managerId===ME.id))]:[]),
     ...(users.some(u=>!u.managerId)?[group('Manager not recorded',users.filter(u=>!u.managerId))]:[])
   ].join(''):rows(users,'user');
-  return `${heading}${accountsError ? retry : ''}
-    ${owner ? '' : `<div class="card" style="padding:12px"><b>My remaining allocation: ${fmt(ADM.budget)}</b><p class="sub">Demo points only. No cash value.</p></div>`}
+  const listing = `<label for="account-search">Find an account</label><input type="search" id="account-search" placeholder="Name or login ID" oninput="S.adm.filter(this.value)">
+    <p id="account-no-match" class="sub" hidden>No matching accounts.</p>
+    <h2>${owner ? 'Admins and their users' : 'My Users'} (${users.length})</h2>${grouped||'<p class="sub">No accounts yet.</p>'}`;
+  return `${heading}${accountsError ? retry : ''}${summary}${owner?listing:''}
     <h2 id="user-accounts">Create Account</h2><div class="form">${NEWCRED ? `<div class="cred">ID: ${esc(NEWCRED.id)}<br>Temporary password: ${esc(NEWCRED.pw)}<br><span class="sub">Share privately with this account holder. They will be prompted to change it.</span> <button class="mini-btn" onclick="S.adm.hideCredential()">Hide</button></div>` : ''}
     <div class="two"><div><label for="cn">Name</label><input id="cn" placeholder="Account name"></div><div><label for="ci">Login ID</label><input id="ci" placeholder="e.g. ravi01" autocapitalize="none"></div></div>
     <label for="cp">Temporary password (optional)</label><input id="cp" type="password" autocomplete="new-password" placeholder="Leave blank for a unique password"><div class="sub">User: 6+ characters. Admin: 10+. Both need a capital letter and a number.</div>
     <div class="err" id="cerr" role="status"></div><button class="btn" onclick="S.adm.create('user')">Create User</button> ${owner ? `<button class="btn ghost" onclick="S.adm.create('admin')">Create Admin</button>` : ''}</div>
-    <label for="account-search">Find an account</label><input type="search" id="account-search" placeholder="Name or login ID" oninput="S.adm.filter(this.value)">
-    <p id="account-no-match" class="sub" hidden>No matching accounts.</p>
-    ${owner ? `<h2>Admins (${admins.length})</h2>${rows(admins,'admin')}` : ''}
-    <h2>${owner ? 'Users' : 'My Users'} (${users.length})</h2>${grouped||'<p class="sub">No accounts yet.</p>'}
-    ${owner ? liveTvAdminV()+historyV() : ''}`;
+    ${owner?'':listing}
+    ${historyV()}${owner ? liveTvAdminV() : ''}`;
 }
 S.adm.filter = value => {
   const needle=value.trim().toLocaleLowerCase(),rows=[...document.querySelectorAll('[data-account-search]')];
@@ -1217,6 +1247,15 @@ S.adm.filter = value => {
 };
 S.adm.create = async role => { try { const j = await api('/api/admin/create', { name: $('#cn').value, id: $('#ci').value, password: $('#cp').value, role }); NEWCRED = { id: j.user.id, pw: j.password }; await admin(); } catch (e) { $('#cerr').textContent = e.message; } };
 S.adm.history = loadHistory;
+S.adm.openPlayerHistory = uid => {
+  if(ME?.role!=='admin'||!ADM?.users.some(u=>u.role==='user'&&u.id===uid))return;
+  void loadHistory(uid).then(()=>{
+    if(st.tab!=='admin'||HISTORY.uid!==uid)return;
+    const heading=$('#player-history');
+    heading?.focus?.({preventScroll:true});
+    heading?.scrollIntoView?.({block:'start'});
+  });
+};
 S.adm.setTv = async (button, remove = false) => {
   const msg = $('#tv-message'), mid = $('#tv-match').value, url = $('#tv-url').value.trim();
   if (!mid) { msg.textContent = 'Select a real match'; return; }
@@ -1232,7 +1271,7 @@ S.adm.setTv = async (button, remove = false) => {
 };
 S.adm.grant = async (button, id, allocate=false) => {
   const owner=ME.role==='super';
-  const input = prompt((allocate ? 'Allocate points to ' : 'Add points to ') + id + (owner ? ':':' (available: '+fmt(ADM.budget)+'):'));
+  const input = prompt((allocate ? 'Allocate points to ' : 'Add points to ') + id + ':');
   if (input == null) return;
   const amount=Number(input);
   if (!/^\d+$/.test(input.trim()) || !Number.isSafeInteger(amount) || amount < 1) return toast('Enter a positive whole number of points');

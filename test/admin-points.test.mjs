@@ -78,8 +78,8 @@ test('noncash point budgets and account privacy are enforced by the server', asy
     assert.equal(data.pointGrants.filter(x=>x.requestId===ownerAllocation.requestId).length,1);
     data.pointReserve=0; // A depleted historical reserve must not limit new Super Admin payouts.
     data.bets=[
-      {id:'one-a',uid:'player1',mid:'match-a',stake:12,rate:1.9,st:'win',at:2000},
-      {id:'two-a',uid:'player2',mid:'match-a',stake:23,rate:2.1,st:'loss',at:1000},
+      {id:'one-a',uid:'player1',mid:'match-a',match:'India vs Sri Lanka',runner:'India',kind:'back',stake:12,rate:1.9,st:'win',at:2000},
+      {id:'two-a',uid:'player2',mid:'match-a',match:'India vs Sri Lanka',runner:'Sri Lanka',kind:'lay',stake:23,rate:2.1,st:'loss',at:1000},
       {id:'one-b',uid:'player1',mid:'match-b',stake:34,st:'void'}
     ];
     await writeFile(file,JSON.stringify(data));
@@ -98,6 +98,21 @@ test('noncash point budgets and account privacy are enforced by the server', asy
     await call('/api/admin/bets?mid=match-a',u,null,403);
     await call('/api/admin/bets?mid=match-a',null,null,403);
     await call('/api/admin/bets',a,null,403);
+    const ownerTotals=await call('/api/admin/users',s), adminTotals=await call('/api/admin/users',a);
+    assert.deepEqual(ownerTotals.placementTotals,{count:3,points:69});
+    assert.deepEqual(adminTotals.placementTotals,{count:2,points:46});
+    assert.deepEqual(ownerTotals.users.find(x=>x.id==='player2').placementTotals,{count:1,points:23});
+    assert.deepEqual(adminTotals.users.find(x=>x.id==='player1').placementTotals,{count:2,points:46});
+    const ownHistory=await call('/api/admin/bets?uid=player1&limit=1',a);
+    assert.equal(ownHistory.bets[0].uid,'player1');
+    const ownerHistory=await call('/api/admin/bets?uid=player1&limit=1',s);
+    assert.deepEqual(ownerHistory,ownHistory);
+    const olderOwn=await call('/api/admin/bets?uid=player1&before='+ownHistory.nextBefore,a);
+    assert.deepEqual(olderOwn.bets.map(({uid,match,runner,kind,stake})=>[uid,match,runner,kind,stake]),[['player1','India vs Sri Lanka','India','back',12]]);
+    await call('/api/admin/bets?uid=player2',a,null,404);
+    await call('/api/admin/bets?uid=direct-player',a,null,404);
+    await call('/api/admin/bets?uid=player1&before=two-a',a,null,400);
+    await call('/api/admin/bets?uid=player1',u,null,403);
     assert.equal(Object.hasOwn(await call('/api/admin/users',s),'budget'),false);
     assert.equal((await call('/api/admin/users',a)).budget,1_000_000);
     assert.equal((await call('/api/me',u)).me.pts,1_000_000);
@@ -117,6 +132,28 @@ test('noncash point budgets and account privacy are enforced by the server', asy
     await call('/api/admin/reset-points',s,{id:'admin1',expected:2_000_000,requestId:randomUUID()});
     assert.equal((await call('/api/admin/users',a)).budget,0);
     assert.equal(Object.hasOwn(await call('/api/admin/users',s),'budget'),false);
+    await stop();
+    const archive=JSON.parse(await readFile(file,'utf8'));
+    const now=Date.now()-1000;
+    for(let i=0;i<305;i++) archive.bets.push({id:'history-'+i,uid:'player1',mid:'old-match',match:'India vs Sri Lanka',runner:'India',kind:'back',type:'match',rate:1.8,stake:20,risk:20,at:now-i,st:i%2?'win':null});
+    await writeFile(file,JSON.stringify(archive));
+    app=start();await ready();
+    assert.equal((await call('/api/mybets',u)).bets.length,300);
+    const ids=[]; let next;
+    do {
+      const page=await call('/api/mybets?limit=50&filter=all'+(next?'&before='+next:''),u);
+      ids.push(...page.bets.map(b=>b.id));next=page.nextBefore;
+    } while(next);
+    assert.equal(ids.length,307);
+    assert.equal(new Set(ids).size,307);
+    assert.ok(ids.includes('history-0')&&ids.includes('history-304')&&!ids.includes('two-a'));
+    const open=await call('/api/mybets?limit=50&filter=open',u);
+    assert.ok(open.bets.length===50&&open.bets.every(b=>!b.st));
+    const settled=await call('/api/mybets?limit=50&filter=settled',u);
+    assert.ok(settled.bets.length===50&&settled.bets.every(b=>b.st));
+    await call('/api/mybets?limit=50&before=two-a',u,null,400);
+    await call('/api/mybets?limit=50&filter=settled&before=history-0',u,null,400);
+
   } finally {
     await stop();await rm(d,{recursive:true,force:true});
   }
