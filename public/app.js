@@ -99,7 +99,7 @@ window.addEventListener?.('appinstalled',()=>{
 if(globalThis.navigator?.serviceWorker)navigator.serviceWorker.register('/sena-web-sw.js',{scope:'/'}).catch(()=>{});
 function webAppInstall(){
   return standaloneApp()?'':`<section class="web-app-install form" aria-label="Install web app">
-    <button type="button" class="btn ghost" onclick="S.installWebApp(this)"><img src="/sena-icon-192.png" alt="" width="28" height="28"> Install Sena Bhai</button>
+    <button type="button" class="btn ghost" onclick="S.installWebApp(this)"><img src="/sena-icon-192.png?art=seena-exchange" alt="" width="28" height="28"> Install Sena Bhai</button>
     <p class="sub web-platforms"><span><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 16a8 8 0 0116 0v2H4zM7 9l-2-3m12 3 2-3M9 13h.01m5.99 0h.01" stroke-linecap="round"/></svg> Android</span><span><svg width="13" height="15" viewBox="0 0 20 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="2" width="12" height="20" rx="3"/><path d="M8 18h4" stroke-linecap="round"/></svg> iPhone</span><span>Home Screen · No APK needed</span></p>
     <div class="web-install-help" hidden>
       <p><b>Android:</b> Open this link in Chrome. Tap ⋮ → Install and create shortcut → Install. Some versions show Add to Home screen.</p>
@@ -140,7 +140,7 @@ function loginScreenCode(previous=''){
 }
 function ownerSetup(ticket) {
   $('#sport-drawer').open = false; $('#sport-drawer').hidden = $('#mc-theme').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true;
-  $('#view').innerHTML = `<form class="login" id="owner-setup"><img src="logo.png" alt=""><h2>Set up Super Admin</h2>
+  $('#view').innerHTML = `<form class="login" id="owner-setup"><img src="logo.png?art=seena-exchange" alt=""><h2>Set up Super Admin</h2>
     <p>New login ID: <b>superadmin</b></p>
     <p>This resets Sena Bhai Exchange’s old accounts, points, history and saved settings. It does not reset Scoring Heroes.</p>
     <label for="new-owner-password">New password</label>${passwordInput('new-owner-password','autocomplete="new-password" minlength="10" maxlength="128" required placeholder="10+ characters, capital letter, number"')}
@@ -178,7 +178,7 @@ async function boot(notice = '') {
     }
   }
   let need = false; try { need = (await api('/api/setup')).needAdmin; } catch { }
-  $('#view').innerHTML = `<div class="login"><img src="logo.png" alt=""><h2 style="justify-content:center">${need ? 'Create the main admin' : 'Login'}</h2>
+  $('#view').innerHTML = `<div class="login"><img src="logo.png?art=seena-exchange" alt=""><h2 style="justify-content:center">${need ? 'Create the main admin' : 'Login'}</h2>
   ${need ? '<input id="nm" placeholder="Your name" autocomplete="name">' : ''}<input id="uid" placeholder="User ID (name or email, no spaces)" autocapitalize="none" autocomplete="username">${passwordInput('pw','placeholder="Password" autocomplete="'+(need?'new-password':'current-password')+'"')}
   ${need?'':`<label for="sign-in-code-entry">Enter the code shown below</label><div class="screen-code-row"><output id="sign-in-code-display" aria-live="polite" hidden></output><button type="button" class="mini-btn" id="sign-in-code-refresh">Generate PIN</button></div>
   <input id="sign-in-code-entry" inputmode="numeric" maxlength="6" autocomplete="off" disabled aria-describedby="screen-code-note"><p id="screen-code-note" class="sub">Generate the on-screen PIN first. Not an SMS code.</p>`}

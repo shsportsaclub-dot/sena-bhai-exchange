@@ -9,8 +9,8 @@
   "background_color": "#100820",
   "theme_color": "#1a0d38",
   "icons": [
-    { "src": "/sena-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "/sena-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "/sena-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    { "src": "/sena-icon-192.png?art=seena-exchange", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/sena-icon-512.png?art=seena-exchange", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/sena-maskable-512.png?art=seena-exchange", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }
