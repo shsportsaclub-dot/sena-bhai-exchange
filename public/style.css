@@ -404,3 +404,7 @@ html[data-match-theme=night]{color-scheme:dark}
 .ball-event-banner.ev-running span{background:#17384c;color:#c5fbff}
 @keyframes sena-ball-in{from{opacity:0;transform:translateY(5px) scale(.97)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){.ball-event-banner span{animation:none}}
+
+/* Locked Sena layout rule: scrolling stays functional; native scrollbars stay invisible. */
+html,body,body *{scrollbar-width:none}
+html::-webkit-scrollbar,body::-webkit-scrollbar,body *::-webkit-scrollbar{display:none;width:0;height:0}
