@@ -5,7 +5,7 @@ import { ov, pointPlacementCheck, pointsQuote } from './rates.mjs';
 import { createGuestSlots, GUEST_SYMBOLS, SPIN_POINTS, MATCH_POINTS } from './guest-slots.mjs';
 import { createBlackjack, DEAL_POINTS } from './blackjack-demo.mjs';
 import { nextWebUrl, validWebRevision } from './web-update.mjs';
-import {pointReceipt, matchPointScenarios} from './points-receipt.mjs';
+import {pointReceipt, matchPointScenarios, matchOutcomePreview} from './points-receipt.mjs';
 const $ = s => document.querySelector(s), fmt = n => Math.round(n || 0).toLocaleString('en-IN');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pendingGrants = new Map();
@@ -105,7 +105,7 @@ function installInstructions(current,requested){
   const chosen=requested==='apple'?(current==='mac'?'mac':'iphone'):(requested||current);
   if(chosen==='iphone')return 'Share → Add to Home Screen.';
   if(chosen==='mac')return 'File → Add to Dock (if available).';
-  if(chosen==='android')return 'Browser ⋮ → Install or Add to Home screen.';
+  if(chosen==='android')return 'Browser → Install app (not Create shortcut).';
   if(chosen==='windows')return 'Browser menu → Install this site as an app (if available).';
   return 'From your browser menu, choose Install or Add to Home Screen.';
 }
@@ -184,12 +184,6 @@ S.togglePassword=(id,button)=>{
   button.setAttribute('aria-label',show?'Hide password':'Show password');
   button.setAttribute('aria-pressed',String(show));
 };
-function loginScreenCode(previous=''){
-  const value=globalThis.crypto?.getRandomValues(new Uint32Array(1))[0]??Math.floor(Math.random()*900000);
-  let code=String(100000+value%900000);
-  if(code===previous)code=String(100000+(Number(code)-99999)%900000);
-  return code;
-}
 function ownerSetup(ticket) {
   $('#sport-drawer').open = false; $('#sport-drawer').hidden = $('#mc-theme').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true;
   $('#view').innerHTML = `<form class="login" id="owner-setup"><img src="logo.png?art=seena-exchange" alt=""><h2>Set up Super Admin</h2>
@@ -232,57 +226,67 @@ async function boot(notice = '') {
   let need = false; try { need = (await api('/api/setup')).needAdmin; } catch { }
   $('#view').innerHTML = `<div class="login"><img src="logo.png?art=seena-exchange" alt=""><h2 style="justify-content:center">${need ? 'Create the main admin' : 'Login'}</h2>
   ${need ? '<input id="nm" placeholder="Your name" autocomplete="name">' : ''}<input id="uid" placeholder="User ID (name or email, no spaces)" autocapitalize="none" autocomplete="username">${passwordInput('pw','placeholder="Password" autocomplete="'+(need?'new-password':'current-password')+'"')}
-  ${need?'':`<label class="staff-sign-in"><input id="staff-sign-in" type="checkbox"> Admin / Super Admin login</label><div id="player-sign-in-pin"><label for="sign-in-code-entry">Enter the code shown below</label><div class="screen-code-row"><output id="sign-in-code-display" aria-live="polite" hidden></output><button type="button" class="mini-btn" id="sign-in-code-refresh">Generate PIN</button></div>
-  <input id="sign-in-code-entry" inputmode="numeric" maxlength="6" autocomplete="off" disabled aria-describedby="screen-code-note"><p id="screen-code-note" class="sub">Generate the on-screen PIN first. Not an SMS code.</p></div>`}
+  ${need?'':`<div id="player-sign-in-pin" hidden><label for="sign-in-code-entry">Enter the code shown below</label><div class="screen-code-row"><output id="sign-in-code-display" aria-live="polite" hidden></output><button type="button" class="mini-btn" id="sign-in-code-refresh">Generate PIN</button></div>
+  <input id="sign-in-code-entry" inputmode="numeric" maxlength="6" autocomplete="off" disabled aria-describedby="screen-code-note"><p id="screen-code-note" class="sub">Generate the on-screen PIN. Not an SMS code.</p></div>`}
   <div class="err" id="err" role="status">${esc(notice)}</div><button class="btn" id="go">${need ? 'Create admin' : 'Login'}</button>
   <button type="button" class="btn ghost" id="guest" style="margin-top:8px">Continue as Guest</button>
   <p class="sub" style="margin-top:12px">Free points game for friends. No money.<br>${need ? 'This first account becomes the main admin.' : 'Ask your admin for an ID and password.'}</p>${webAppInstall()}</div>`;
-  let screenCode='',expiresAt=0,previousCode='';
-  const clearScreenCode=()=>{
-    screenCode='';expiresAt=0;
+  let needsPin=false,pinTicket='',busy=false,edited=0;
+  const clearPin=(hide=false)=>{
+    pinTicket='';
     $('#sign-in-code-display').hidden=true;$('#sign-in-code-display').textContent='';
     $('#sign-in-code-entry').disabled=true;$('#sign-in-code-entry').value='';
+    if(hide){needsPin=false;$('#player-sign-in-pin').hidden=true;}
   };
-  const refreshScreenCode=()=>{
-    screenCode=loginScreenCode(previousCode);previousCode=screenCode;expiresAt=Date.now()+180000;
-    $('#sign-in-code-display').hidden=false;$('#sign-in-code-display').textContent=screenCode;
-    $('#sign-in-code-entry').disabled=false;$('#sign-in-code-entry').value='';$('#sign-in-code-entry').focus();
+  const credentials=()=>({id:$('#uid').value,password:$('#pw').value});
+  const submit=async (generate=false)=>{
+    if(busy||(!need&&generate&&!needsPin))return;
+    if(!need&&needsPin&&!generate&&(!pinTicket||!/^\d{6}$/.test($('#sign-in-code-entry').value.trim()))){
+      $('#err').textContent=pinTicket?'Enter the PIN shown on this screen.':'Tap Generate PIN to get your code.';
+      $(pinTicket?'#sign-in-code-entry':'#sign-in-code-refresh').focus();return;
+    }
+    const epoch=edited;
+    busy=true;$('#go').disabled=$('#guest').disabled=true;
+    if(!need)$('#sign-in-code-refresh').disabled=true;
+    $('#err').textContent='';
+    try{
+      const body=credentials();
+      const j=need?await api('/api/setup',{...body,name:$('#nm').value}):
+        await api('/api/login',{...body,flow:'browser',...(generate?{generatePin:true}:pinTicket?{pinTicket,pin:$('#sign-in-code-entry').value.trim()}:{})});
+      if(epoch!==edited)return;
+      if(j.needsPin&&!j.token&&!need){
+        needsPin=true;$('#player-sign-in-pin').hidden=false;
+        if(generate&&j.pinTicket&&/^\d{6}$/.test(j.pin)){
+          pinTicket=j.pinTicket;
+          $('#sign-in-code-display').textContent=j.pin;$('#sign-in-code-display').hidden=false;
+          $('#sign-in-code-entry').disabled=false;$('#sign-in-code-entry').value='';$('#sign-in-code-entry').focus();
+        }else $('#sign-in-code-refresh').focus();
+        return;
+      }
+      if(!j.token)throw new Error('Sign in could not be completed.');
+      TOKEN=j.token;
+      const m=await api('/api/me',undefined,false);
+      if(epoch!==edited){TOKEN=null;return;}
+      ls.set('tok',TOKEN);ME=m.me;SET=m.settings;HELPLINE=safeHelpline(m.helplineUrl);setIdleClock(m);start();
+    }catch(e){
+      TOKEN=null;ME=null;ls.set('tok',null);
+      if(epoch!==edited)return;
+      $('#err').textContent=e.message;
+      if(!need&&e.code!=='PIN_WRONG')clearPin(e.code!=='PIN_REGENERATE');
+    }finally{
+      busy=false;
+      $('#go')?.removeAttribute?.('disabled');$('#guest')?.removeAttribute?.('disabled');$('#sign-in-code-refresh')?.removeAttribute?.('disabled');
+    }
   };
-  const staffMode=()=>!need&&$('#staff-sign-in').checked===true;
+  $('#go').onclick=()=>submit();
+  $('#guest').onclick=()=>showGuest();
+  $('#pw').onkeydown=e=>{if(e.key==='Enter')$('#go').click();};
   if(!need){
-    $('#sign-in-code-refresh').onclick=refreshScreenCode;
-    $('#staff-sign-in').onchange=()=>{
-      clearScreenCode();
-      $('#player-sign-in-pin').hidden=staffMode();
-      $('#err').textContent='';
-    };
+    $('#sign-in-code-refresh').onclick=()=>submit(true);
+    $('#sign-in-code-entry').onkeydown=e=>{if(e.key==='Enter')$('#go').click();};
+    $('#uid').oninput=$('#pw').oninput=()=>{edited++;clearPin(true);$('#err').textContent='';};
   }
-  $('#go').onclick = async () => {
-    const staff=staffMode();
-    if(!need&&!staff&&(!screenCode||Date.now()>=expiresAt)){
-      clearScreenCode();
-      $('#err').textContent='Tap Generate PIN to get a code for this login.';
-      $('#sign-in-code-refresh').focus();return;
-    }
-    if(!need&&!staff&&$('#sign-in-code-entry').value.trim()!==screenCode){
-      $('#err').textContent='Enter the PIN currently shown on this screen.';
-      $('#sign-in-code-entry').focus();return;
-    }
-    $('#go').disabled = $('#guest').disabled = true;
-    try { const j = need ? await api('/api/setup', { id: $('#uid').value, password: $('#pw').value, name: $('#nm').value }) : await api('/api/login', { id: $('#uid').value, password: $('#pw').value, loginAs:staff?'staff':'player' });
-      TOKEN = j.token;
-      const m = await api('/api/me', undefined, false);
-      ls.set('tok', TOKEN); ME = m.me; SET = m.settings; HELPLINE=safeHelpline(m.helplineUrl); setIdleClock(m); start();
-    } catch (e) {
-      TOKEN = null; ME = null; ls.set('tok', null);
-      if ($('#err')) $('#err').textContent = e.message;
-      if(!need)clearScreenCode();
-      $('#go').disabled = $('#guest').disabled = false;
-    }
-  };
-  $('#guest').onclick = () => showGuest();
-  $('#pw').onkeydown = e => { if(e.key==='Enter'){if(need||staffMode())$('#go').click();else if(screenCode)$('#sign-in-code-entry').focus();else $('#sign-in-code-refresh').focus();} };
-  if(!need)$('#sign-in-code-entry').onkeydown=e=>{if(e.key==='Enter')$('#go').click();};
+
 }
 function showGuest() {
   if (TOKEN || ME) return;
@@ -951,6 +955,10 @@ function matchTvDock(m, frame, placeholder){
 function match() {
   const m = CUR; if (!m) return `<button class="back" onclick="S.go('home')">‹ Back</button><div class="card empty">Loading match…</div>`;
   let h = `<button class="back" onclick="S.go('home')">‹ ${esc(m.league)}</button><div class="mtitle">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</div>` + (/\btest\b/i.test(m.fmt)?'<div class="card score-test-board">'+esc(line(m)||'Innings scores unavailable')+scoreBannerHTML(m)+'</div>':sbar(m)) + `<div class="status">${esc(m.status)}</div>`;
+  if(ME?.role==='user'&&!isClosed(m)){
+    const rows=matchOutcomePreview(MINE.filter(b=>b.mid===m.id),m.teams.map(t=>t.n));
+    h+=teamOutcomePanel(rows.map(({team,placed,userNet})=>({team,placed,net:userNet})),false);
+  }
   if(oddsChangeNoticeId===m.id)h+='<p id="odds-change-notice" class="odds-change-notice" role="status">'+ODDS_CHANGED_NOTICE+'</p>';
   if(m.resultSource && /^https:\/\/(?:www\.)?(?:cricket\.com\.au|icc-cricket\.com|bcci\.tv)\//i.test(m.resultSource)) h += `<p><a href="${esc(m.resultSource)}" target="_blank" rel="noopener noreferrer">Official result</a></p>`;
   if(isClosed(m)) return h + '<div class="card empty">' + (isResult(m) ? 'Match finished. Odds closed.' : 'Odds closed. Awaiting the official result.') + '</div>' + (ME?.role==='user' ? matchReceipts(m) : '');
@@ -1279,6 +1287,7 @@ async function loadReviewScore() {
     if (j.match?.id !== item.id || j.match.demo) throw new Error('Match not available');
     item.detail = j.match;
     item.placementSummary = j.placementSummary;
+    item.teamOutcomes = j.teamOutcomes;
     item.error = false;
   } catch {
     item.error = true;
@@ -1382,7 +1391,7 @@ function reviewOdds(detail, source = detail?.oddsSource) {
   if (isClosed(detail)) return '<div class="card empty">Odds closed.</div>';
   if (!detail || detail.susp&&!detail.rateSuspended || (exchange && !freshExchange(detail))) return box('<div class="card empty">' +
     (!detail || exchange ? 'Odds unavailable.' : 'Market suspended.') + '</div>');
-  const markets = Array.isArray(detail.markets) ? detail.markets.filter(m => Array.isArray(m.run) && m.run.length) : [];
+  const markets = (Array.isArray(detail.markets)?detail.markets:detail.mo?[detail.mo]:[]).filter(m=>Array.isArray(m.run)&&m.run.length);
   if (!markets.length) return box('<div class="card empty">Odds unavailable.</div>');
   return box(markets.map(m => {
     const session = m.type === 'fancy', unit = m.type === 'bm' ? ' · rate per 100' : session ? ' · session line' : '';
@@ -1391,6 +1400,14 @@ function reviewOdds(detail, source = detail?.oddsSource) {
       <tbody>${m.run.map(r => `<tr><th scope="row">${esc(r.n)}</th><td class="bk">${reviewPrice(session ? r.no : r.b?.[0])}</td>
         <td class="ly">${reviewPrice(session ? r.yes : r.l?.[0])}</td></tr>`).join('')}</tbody></table></div>`;
   }).join(''));
+}
+function teamOutcomePanel(rows,managementView){
+  if(!Array.isArray(rows)||rows.length!==2)return '';
+  return `<section class="team-outcomes" aria-label="${managementView?'Admin net if a team wins':'Your net if a team wins'}"><h3>${managementView?'Admin net if a team wins':'Your net if a team wins'}</h3><div class="team-outcome-grid">${rows.map(row=>`
+    <div class="team-outcome"><strong>${esc(row.team)}</strong>
+    <small>${managementView?'User points placed':'Your points placed'}: <b class="pos">${fmt(row.placed)}</b></small>
+    <b class="${pointTone(row.net)}">${pointSign(row.net)}</b><small>If this team wins</small></div>`).join('')}</div>
+    <p class="sub">Open match placements at saved rates · Fancy / Session not included.</p></section>`;
 }
 function reviewPlacementTotals(summary){
   const show=(title,rows)=>rows.length?`<h3>${title}</h3><ul>${rows.map(row=>`<li><strong>${esc(row.runner)}</strong> ${row.kind?`<span class="tag ${['back','yes'].includes(row.kind)?'b':'l'}">${esc(row.kind.toUpperCase())}</span>`:''}
@@ -1405,10 +1422,10 @@ function reviewLivePanel(m) {
   const detail = current?.detail ?? m;
   const board = detail.sc?.[detail.inn] && detail.teams?.[0] && detail.teams?.[1] ? sbar(detail) : '<div class="card empty">Score unavailable.</div>';
   return `<section id="review-summary" tabindex="-1" aria-label="Match score"><h2>Match score</h2>${board}
-    <p class="sub">${esc(detail.status || '')}${current?.error ? ' · Updates unavailable' : ''}</p></section>
+    <p class="sub">${esc(detail.status || '')}${current?.error ? ' · Updates unavailable' : ''}</p>${!isClosed(detail)&&!current?.error?teamOutcomePanel(current?.teamOutcomes,true):''}</section>
     ${reviewPlacementTotals(current?.placementSummary??review.summary)}
     ${isClosed(detail) ? '' : approvedIptvFrame(current?.error ? null : current?.detail) || officialBroadcast(m)}
-    <div id="review-rates" tabindex="-1">${matchVisibilityControl(detail)}${matchSuspensionControl(detail)}${reviewOdds(current?.error ? null : current?.detail, detail.oddsSource)}</div>`;
+    <div id="review-rates" tabindex="-1">${matchVisibilityControl(detail)}${matchSuspensionControl(detail)}${reviewOdds(current?.error ? null : detail, detail.oddsSource)}</div>`;
 }
 const reviewClock = new Intl.DateTimeFormat('en-IN', { timeZone:'Asia/Kolkata', day:'2-digit', month:'short', year:'numeric', hour:'numeric', minute:'2-digit', second:'2-digit', hour12:true });
 const reviewTime = at => Number.isFinite(at) && Math.abs(at) <= 8.64e15 ? reviewClock.format(at) + ' IST' : 'Time not recorded';

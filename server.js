@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import {matchOutcomePreview} from './public/points-receipt.mjs';
 import { matchAmountUsed, pointPlacementCheck, settleOutcome, ov } from './public/rates.mjs';
 import { matches, refreshList, refreshDetail, demoStep } from './feed.mjs';
 import * as feed from './feed.mjs';
@@ -210,12 +211,36 @@ R['POST /api/owner-setup'] = async (req, b) => {
     return [200, { ok: true, id: 'superadmin' }];
   } finally { ownerResetInFlight = false; }
 };
+const browserPins=new Map(), PIN_TTL=180000;
+function browserPin(user,b){
+  const now=Date.now();
+  for(const [ticket,challenge] of browserPins)if(challenge.expiresAt<=now)browserPins.delete(ticket);
+  if(b.generatePin===true){
+    if(browserPins.size>=2000)return [429,{error:'Try again shortly'}];
+    const pin=String(crypto.randomInt(100000,1000000)),pinTicket=crypto.randomBytes(24).toString('base64url');
+    browserPins.set(pinTicket,{id:user.id,hash:user.hash,owner:db.secret,pin,expiresAt:now+PIN_TTL,tries:0});
+    return [200,{needsPin:true,pin,pinTicket}];
+  }
+  if(!b.pinTicket&&!b.pin)return [200,{needsPin:true}];
+  const c=browserPins.get(b.pinTicket);
+  if(!c||c.id!==user.id||c.hash!==user.hash||c.owner!==db.secret)
+    return [401,{code:'PIN_REGENERATE',error:'Generate a new on-screen PIN.'}];
+  if(typeof b.pin!=='string'||b.pin!==c.pin){
+    if(++c.tries>=3){browserPins.delete(b.pinTicket);return [401,{code:'PIN_REGENERATE',error:'Generate a new on-screen PIN.'}];}
+    return [401,{code:'PIN_WRONG',error:'Enter the PIN shown on this screen.'}];
+  }
+  browserPins.delete(b.pinTicket);
+  return null;
+}
 R['POST /api/login'] = (req, b) => {
   const u = db.users[String(b.id || '').trim().toLowerCase()];
   if (!u || u.deletedAt || hashPw(b.password, u.salt) !== u.hash) return [401, { error: 'Wrong ID or password' }];
   // Web form scope is checked against the stored role, not inferred from the account ID.
   if(b.loginAs!==undefined&&(b.loginAs==='staff'?u.role!=='super'&&u.role!=='admin':b.loginAs!=='player'||u.role!=='user'))return [401,{error:'Wrong ID or password'}];
   if (u.blocked) return [403, { error: 'This ID is blocked. Contact the admin.' }];
+  if(b.flow==='browser'&&u.role==='user'){
+    const check=browserPin(u,b);if(check)return check;
+  }
   daily(u); return [200, { token: sign(u.id), me: pub(u) }];
 };
 function playerHelpline(user){
@@ -256,7 +281,7 @@ async function cachedQuotes(actor,refresh=false){
 R['GET /api/matches'] = async req => {
   const first=who(req);
   // Score requests must not wait on the odds vendor. Polling will pick up a fresh cache later.
-  if(first?.role==='user')void cachedQuotes(first,'auto').catch(()=>{});
+  if(first&&!helplineLocked(first))void cachedQuotes(first,'auto').catch(()=>{});
   const quotes=await cachedQuotes(first), actor=who(req);
   const current=[...matches.values()].filter(m=>isMatchVisible(db,actor,m.id)).map(m=>view(m,false,actor?quotes.get(m.id):null,actor));
   const history=recentResults(db.results);
@@ -328,8 +353,13 @@ function summarizeMatchPlacements(mid, visible) {
   }
   return {points,count,markets:[...groups.values()]};
 }
-function matchPlacementView(user,mid) {
-  return isAdmin(user)&&!helplineLocked(user)?{placementSummary:summarizeMatchPlacements(mid,x=>user.role==='super'||ownPlayer(user,db.users[x.uid]))}:{};
+function matchPlacementView(user,mid,match) {
+  if(!isAdmin(user)||helplineLocked(user))return {};
+  const visible=x=>user.role==='super'||ownPlayer(user,db.users[x.uid]);
+  const summary=summarizeMatchPlacements(mid,visible);
+  const teams=match?.teams?.map(t=>t.n)||[];
+  const rows=marketClosed(match)?[]:matchOutcomePreview(db.bets.filter(x=>x.mid===mid&&visible(x)),teams);
+  return {placementSummary:summary,teamOutcomes:rows.map(({team,placed,managementNet})=>({team,placed,net:managementNet}))};
 }
 R['GET /api/match'] = async (req, b) => {
   const id=String(b.id||''), m=matches.get(id);
@@ -339,16 +369,18 @@ R['GET /api/match'] = async (req, b) => {
     if(!archived)return [404,{error:'Match not found'}];
     const user=who(req);
     const match=isAdmin(user)?{...archived,visibilityControl:visibilityFor(db,user,id)}:archived;
-    return [200,{match,mine:user?db.bets.filter(x=>x.uid===user.id&&x.mid===id):[],...matchPlacementView(user,id)}];
+    return [200,{match,mine:user?db.bets.filter(x=>x.uid===user.id&&x.mid===id):[],...matchPlacementView(user,id,archived)}];
   }
   const first = !watching.has(m.id); watching.set(m.id, Date.now());
   if (m.live && (first || Date.now() - (m.detailAt || 0) > 12e3)) await refreshDetail(m);
   archiveResult(matches.get(m.id)||m);
   settleAll();
-  const cached=await cachedQuotes(who(req));
+  const actor=who(req);
+  if(actor&&!helplineLocked(actor))void cachedQuotes(actor,'auto').catch(()=>{});
+  const cached=await cachedQuotes(actor);
   const u=who(req);if(!isMatchVisible(db,u,id))return [404,{error:'Match not found'}];
   const mine=u?db.bets.filter(x=>x.uid===u.id&&x.mid===m.id):[];
-  return [200,{match:view(matches.get(m.id)||m,true,u?cached.get(m.id):null,u),mine,used:u?matchAmountUsed(mine,u.id,m.id):0,...matchPlacementView(u,id)}];
+  return [200,{match:view(matches.get(m.id)||m,true,u?cached.get(m.id):null,u),mine,used:u?matchAmountUsed(mine,u.id,m.id):0,...matchPlacementView(u,id,matches.get(id)||m)}];
 };
 R['POST /api/bet'] = async (req, b) => {
   const first=who(req);if(!first)return [401,{error:'Login'}];

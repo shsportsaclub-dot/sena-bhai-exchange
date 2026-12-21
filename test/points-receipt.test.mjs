@@ -20,3 +20,10 @@ test('read-only Cash Out scenarios use accepted rates and exclude settled and Fa
  assert.deepEqual(matchPointScenarios([fancy],['Blue','Red']),[]);
  assert.deepEqual(matchPointScenarios([back],['Blue','Blue']),[]);
 });
+
+test('team outcome preview sums open placements at their saved rates and reverses only the management net',async()=>{
+ const {matchOutcomePreview}=await import('../public/points-receipt.mjs');
+ const bets=[{type:'odds',kind:'back',runner:'A',rate:1.65,stake:5000},{type:'odds',kind:'lay',runner:'A',rate:2,stake:100},{type:'odds',kind:'back',runner:'B',rate:2.5,stake:1000},{type:'fancy',kind:'yes',stake:800},{type:'odds',kind:'back',runner:'B',rate:2,stake:100,st:'won'}];
+ assert.deepEqual(matchOutcomePreview(bets,['A','B']),[{team:'A',placed:5100,userNet:2150,managementNet:-2150},{team:'B',placed:1000,userNet:-3400,managementNet:3400}]);
+ assert.deepEqual(matchOutcomePreview([{...bets[0],rate:null}],['A','B']),[]);
+});

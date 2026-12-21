@@ -40,8 +40,6 @@ test('direct demo opens at 1,000 and preserves an existing sign-in without authe
 test('guest entry still works after the login session check fails', async () => {
   const {get,storage} = openApp('',null,async p=>p==='/api/setup'?response({needAdmin:false}):p==='/api/login'?response({token:'partial',me:{id:'player'}}):response({error:'Try again'},false));
   await new Promise(resolve=>setImmediate(resolve));
-  get('#sign-in-code-refresh').onclick();
-  get('#sign-in-code-entry').value=get('#sign-in-code-display').textContent;
   await get('#go').onclick();
   get('#guest').onclick();
   assert.match(get('#view').innerHTML, /Guest preview/);
@@ -152,9 +150,7 @@ for (const role of ['super','admin','user']) {
       return response({matches:[],source:'live'});
     });
     await new Promise(resolve=>setImmediate(resolve));
-    get('#sign-in-code-refresh').onclick();
-  get('#sign-in-code-entry').value=get('#sign-in-code-display').textContent;
-  await get('#go').onclick();
+    await get('#go').onclick();
     await new Promise(resolve=>setImmediate(resolve));
     if(role==='user'){
       assert.equal(get('#sports').hidden,false);
@@ -775,45 +771,37 @@ test('Full view keeps the same player if native fullscreen is blocked and restor
  assert.equal(JSON.stringify(open),'[true,"true",true]');
  assert.equal(JSON.stringify(closed),'[false,"false",true]');
 });
-test('login waits for Generate PIN before displaying and accepting the screen code',async()=>{
-  const seen=[];
-  const {get}=openApp('',null,async p=>{
-    seen.push(p);
-    if(p==='/api/setup')return response({needAdmin:false});
-    return response({error:'Test login not completed'},false);
-  });
-  await new Promise(resolve=>setImmediate(resolve));
-  assert.equal(get('#sign-in-code-display').textContent??'','');
-  assert.match(get('#view').innerHTML,/Generate PIN/);
-  await get('#go').onclick();
-  assert.ok(!seen.includes('/api/login'));
-  get('#sign-in-code-refresh').onclick();
-  const pin=get('#sign-in-code-display').textContent;
-  assert.match(pin,/^[0-9]{6}$/);
-  get('#sign-in-code-entry').value=pin;
-  await get('#go').onclick();
-  assert.ok(seen.includes('/api/login'));
-  assert.equal(get('#sign-in-code-display').textContent,'');
+test('one sign-in reveals the PIN only after valid player credentials and only generates it on tap',async()=>{
+ const requests=[];
+ const {get}=openApp('',null,async(path,options)=>{
+  if(path==='/api/setup')return response({needAdmin:false});
+  if(path==='/api/login'){
+   const body=JSON.parse(options.body);requests.push(body);
+   if(body.generatePin)return response({needsPin:true,pin:'135790',pinTicket:'ticket'});
+   if(body.pin)return response({error:'Test complete'},false);
+   return response({needsPin:true});
+  }
+  return response({});
+ });
+ await new Promise(r=>setImmediate(r));
+ assert.doesNotMatch(get('#view').innerHTML,/Admin \/ Super Admin login/);
+ assert.match(get('#view').innerHTML,/id="player-sign-in-pin" hidden/);
+ await get('#go').onclick();
+ assert.equal(get('#player-sign-in-pin').hidden,false);
+ assert.equal(get('#sign-in-code-display').textContent??'','');
+ await get('#sign-in-code-refresh').onclick();
+ assert.equal(get('#sign-in-code-display').textContent,'135790');
+ get('#sign-in-code-entry').value='135790';
+ await get('#go').onclick();
+ assert.equal(requests[2].pinTicket,'ticket');
 });
-test('staff mode hides and clears the player PIN and submits credentials with the staff scope',async()=>{
-  const requests=[];
-  const {get}=openApp('',null,async (path,options)=>{
-    if(path==='/api/setup')return response({needAdmin:false});
-    if(path==='/api/login')requests.push(JSON.parse(options.body));
-    return response({error:'Test login not completed'},false);
-  });
-  await new Promise(resolve=>setImmediate(resolve));
-  assert.match(get('#view').innerHTML,/Admin \/ Super Admin login/);
-  get('#sign-in-code-refresh').onclick();
-  const staff=get('#staff-sign-in');
-  staff.checked=true;staff.onchange();
-  assert.equal(get('#player-sign-in-pin').hidden,true);
-  assert.equal(get('#sign-in-code-display').textContent,'');
-  get('#uid').value='admin';get('#pw').value='password';
-  await get('#go').onclick();
-  assert.deepEqual(requests,[{id:'admin',password:'password',loginAs:'staff'}]);
-  staff.checked=false;staff.onchange();
-  assert.equal(get('#player-sign-in-pin').hidden,false);
-  await get('#go').onclick();
-  assert.equal(requests.length,1);
+
+test('management sees fresh read-only Back and Lay, plus both sides of the net without exposing player IDs',()=>{
+ const {context}=openApp('?demo=1',null,async()=>response({matches:[]}));
+ const html=vm.runInNewContext(`GUEST=false;ME={role:'super'}; const testMatch={id:'game',teams:[{n:'A'},{n:'B'}],oddsSource:'exchange',oddsAvailable:true,oddsExpiresAt:Date.now()+50000,mo:{name:'Match Odds',type:'odds',run:[{n:'A',b:[1.65],l:[1.66]},{n:'B',b:[2.50],l:[2.54]}]}};
+ reviewFeed={id:'game',teamOutcomes:[{team:'A',placed:5000,net:-3250},{team:'B',placed:0,net:5000}]};reviewLivePanel(testMatch)`,context);
+ assert.match(html,/A<\/strong>[\s\S]*User points placed: <b class="pos">5,000[\s\S]*class="neg">−3,250 pts/);
+ assert.match(html,/B<\/strong>[\s\S]*class="pos">\+5,000 pts/);
+ assert.match(html,/Read only[\s\S]*1\.65[\s\S]*1\.66[\s\S]*2\.50?[\s\S]*2\.54/);
+ assert.doesNotMatch(html,/slipOpen|Place bet/);
 });

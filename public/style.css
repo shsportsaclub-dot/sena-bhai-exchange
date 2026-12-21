@@ -486,8 +486,6 @@ html:has(.match-tv-dock .tvbox.is-theater){overflow:hidden}
 .password-field input{padding-right:48px}
 .password-eye{position:absolute;right:2px;top:0;width:44px;height:44px;display:grid;place-items:center;color:var(--mu)}
 .password-eye[aria-pressed=false] .eye-slash{display:none}
-.login .staff-sign-in{display:flex;align-items:center;justify-content:center;gap:8px;margin:4px 0 12px;font-size:13px}
-.login .staff-sign-in input{width:16px;height:16px;padding:0;margin:0;accent-color:var(--gold)}
 .screen-code-row{display:flex;justify-content:center;align-items:center;gap:10px;margin:6px 0}
 .screen-code-row output{font-weight:800;letter-spacing:.18em;font-variant-numeric:tabular-nums}
 #screen-code-note{margin-bottom:8px}
@@ -551,3 +549,5 @@ html:has(.match-tv-dock .tvbox.is-theater){overflow:hidden}
 .web-platforms button:not(:disabled){border-color:var(--gold)}
 
 .review-placement-totals{padding:10px 12px;margin:8px 0;scroll-margin-top:85px}.review-placement-totals h2{margin:0 0 6px}.review-placement-totals h3{margin:8px 0 4px}.review-placement-totals ul{list-style:none;padding:0}.review-placement-totals li{padding:4px 0;overflow-wrap:anywhere}.review-placement-totals:focus{outline:1px solid var(--gold);outline-offset:3px}
+
+.team-outcomes{margin:8px 0}.team-outcomes h3{margin:0 0 6px}.team-outcome-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.team-outcome{min-width:0;border:1px solid var(--ln);background:var(--pn2);border-radius:9px;padding:8px;overflow-wrap:anywhere}.team-outcome>small,.team-outcome>strong,.team-outcome>b{display:block}.team-outcome>small{color:var(--mu)}.team-outcomes>p{margin:4px 0}

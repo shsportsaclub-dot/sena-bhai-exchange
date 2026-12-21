@@ -47,6 +47,17 @@ test('noncash point budgets and account privacy are enforced by the server', asy
     assert.equal(Object.hasOwn((await call('/api/me',u)).me,'managerId'),false);
     assert.equal(Object.hasOwn((await call('/api/admin/users',a)).users[0],'managerId'),false);
 
+    const webLogin=(id,password,extra={},status=200)=>call('/api/login',null,{id,password,flow:'browser',...extra},status);
+    assert.ok((await webLogin('owner1','OwnerPass123')).token);
+    assert.ok((await webLogin('admin1','SecurePass123')).token);
+    assert.deepEqual(await webLogin('player1','SecurePass123'),{needsPin:true});
+    const pin=await webLogin('player1','SecurePass123',{generatePin:true});
+    assert.match(pin.pin,/^[0-9]{6}$/);
+    assert.ok(!pin.token);
+    await webLogin('player2','SecurePass123',{pin:pin.pin,pinTicket:pin.pinTicket},401);
+    assert.ok((await webLogin('player1','SecurePass123',{pin:pin.pin,pinTicket:pin.pinTicket})).token);
+    await webLogin('player1','SecurePass123',{pin:pin.pin,pinTicket:pin.pinTicket},401);
+
     const ownerAllocation={id:'admin1',amount:2_000_000,requestId:randomUUID()};
     const ownerResults=await Promise.all([call('/api/admin/allocate',s,ownerAllocation),call('/api/admin/allocate',s,ownerAllocation)]);
     assert.ok(ownerResults.every(x=>!Object.hasOwn(x,'budget')&&x.allocatedBudget===2_000_000));
