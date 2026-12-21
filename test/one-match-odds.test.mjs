@@ -29,3 +29,12 @@ test('skips without a key or after the fixed deadline, and only reports a safe e
  assert.equal((await probeStarsHeat({key:'x',now:()=>Date.parse('2026-12-22T00:00:00Z'),fetchImpl:unused})).status,'skipped');
  assert.deepEqual(await probeStarsHeat({key:'x',now:()=>at,fetchImpl:async()=>new Response('hidden detail',{status:401})}),{status:'request_failed',http:401});
 });
+test('reports a recognized provider auth code without ever logging an arbitrary response',async()=>{
+ const base={key:'  mock-secret  ',now:()=>at};
+ const r=await probeStarsHeat({...base,fetchImpl:async(url,opts)=>{
+  assert.equal(opts.headers['x-api-key'],'mock-secret');
+  return Response.json({error_code:'INVALID_KEY',message:'private message ignored'},{status:401});
+ }});
+ assert.deepEqual(r,{status:'request_failed',http:401,code:'INVALID_KEY'});
+ assert.deepEqual(await probeStarsHeat({...base,fetchImpl:async()=>Response.json({error_code:'noisy-token'},{status:401})}),{status:'request_failed',http:401});
+});
