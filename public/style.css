@@ -148,3 +148,8 @@ header .logo{height:62px;margin:-4px 0 -2px;filter:drop-shadow(0 2px 4px #0008)}
 .guest-note { min-height:2.5em; margin:8px 0; }
 .guest-actions { display:flex; flex-wrap:wrap; gap:8px; justify-content:center; margin-bottom:12px; }
 .guest-actions button { min-height:44px; }
+
+.ledger-dates { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.ledger-dates input { min-width:0; width:100%; }
+.ledger-row { margin:8px 0; overflow-wrap:anywhere; }
+@media(max-width:360px) { .ledger-dates { grid-template-columns:1fr; } }

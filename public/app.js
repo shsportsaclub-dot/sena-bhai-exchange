@@ -5,6 +5,7 @@ const $ = s => document.querySelector(s), fmt = n => Math.round(n || 0).toLocale
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pendingGrants = new Map();
 const ls = { get(k) { try { return localStorage.getItem('sb_' + k) } catch { return null } }, set(k, v) { try { v == null ? localStorage.removeItem('sb_' + k) : localStorage.setItem('sb_' + k, v) } catch { } } };
+let ledger = {entries:[],accounts:[]}, ledgerSeq = 0;
 let TOKEN = ls.get('tok'), ME = null, SET = {}, LIST = [], SOURCE = '', CUR = null, MINE = [], USED = 0, slip = null, lastPx = {}, lastEv = 0;
 const st = { tab: 'home', filter: 'inplay', mid: null, tv: ls.get('tv') === '1' };
 async function api(p, body, autoLogout = true) {
@@ -161,7 +162,7 @@ function showGuest() {
   function select(next) { mode=next;display();scrollTo(0,0);$('#guest-title').tabIndex=-1;$('#guest-title').focus(); }
   select('slots');
 }
-function logout(notice = '') { sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; PW_LATER = false; pendingGrants.clear(); NEWCRED = null; BETS = []; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; TOKEN = null; ME = null; ls.set('tok', null); $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
+function logout(notice = '') { sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; PW_LATER = false; pendingGrants.clear(); ledger={entries:[],accounts:[]};ledgerSeq++; NEWCRED = null; BETS = []; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; TOKEN = null; ME = null; ls.set('tok', null); $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
 function start() { $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = false; loadList(); render(); }
 
 /* ---------- data ---------- */
@@ -177,13 +178,13 @@ function wallet() { if (!ME) return; $('#uname').textContent = ME.name; $('#pts'
 function flash(t) { const sb = $('#sb'); if (!sb) return; sb.classList.remove('flash'); void sb.offsetWidth; sb.dataset.ev = t; sb.classList.add('flash'); }
 
 /* ---------- navigation ---------- */
-function go(tab, f) { st.tab = tab; if (f) st.filter = f; if (tab !== 'match') { st.mid = null; CUR = null; } slipClose(); render(); scrollTo(0, 0); if (tab === 'home') loadList(); if (tab === 'bets') bets(); if (tab === 'board') board(); if (tab === 'admin') admin(); }
+function go(tab, f) { st.tab = tab; if (f) st.filter = f; if (tab !== 'match') { st.mid = null; CUR = null; } slipClose(); render(); scrollTo(0, 0); if (tab === 'home') loadList(); if (tab === 'bets') bets(); if (tab === 'board') board(); if (tab === 'admin') admin(); if (tab === 'ledger') loadLedger(); }
 function open(id) { st.virtual = false; st.tab = 'match'; st.mid = id; CUR = LIST.find(x => x.id === id) ? null : null; lastEv = 0; render(); scrollTo(0, 0); loadMatch(); }
 function claimTv() { st.tv = !st.tv; ls.set('tv', st.tv ? '1' : '0'); render(); }
 function nav() {
   $('#sports').innerHTML = [['inplay', '🔴 In-Play'], ['upcoming', '📅 Upcoming'], ['all', '🏏 Cricket'], ['done', '✅ Results']].map(([k, n]) => `<button class="${st.filter === k && st.tab === 'home' ? 'on' : ''}" onclick="S.go('home','${k}')">${n}</button>`).join('');
-  const I = { home: '<path d="M3 11l9-8 9 8v10h-6v-6H9v6H3z"/>', bets: '<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/>', board: '<path d="M4 21V10h4v11zm6 0V4h4v17zm6 0v-7h4v7z"/>', rules: '<path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/>', admin: '<path d="M12 12a4 4 0 100-8 4 4 0 000 8zm-8 9c0-4 4-6 8-6s8 2 8 6z"/>' };
-  const tabs = [['home', 'Home'], ['bets', 'My Bets'], ['rules', 'Rules']]; if (ME && /admin|super/.test(ME.role)) tabs.push(['admin', ME.role === 'super' ? 'Super Admin' : 'Admin']);
+  const I = { ledger:'<path d="M4 3h16v18H4z M7 7v2h10V7zm0 5v2h10v-2z"/>', home: '<path d="M3 11l9-8 9 8v10h-6v-6H9v6H3z"/>', bets: '<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/>', board: '<path d="M4 21V10h4v11zm6 0V4h4v17zm6 0v-7h4v7z"/>', rules: '<path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/>', admin: '<path d="M12 12a4 4 0 100-8 4 4 0 000 8zm-8 9c0-4 4-6 8-6s8 2 8 6z"/>' };
+  const tabs = [['home', 'Home'], ['bets', 'My Bets'], ['ledger','Ledger'], ['rules', 'Rules']]; if (ME && /admin|super/.test(ME.role)) tabs.push(['admin', ME.role === 'super' ? 'Super Admin' : 'Admin']);
   $('#tabs').innerHTML = tabs.map(([k, n]) => `<button class="${st.tab === k || (k === 'home' && st.tab === 'match') ? 'on' : ''}" onclick="S.go('${k}')"><svg viewBox="0 0 24 24" fill="currentColor">${I[k]}</svg>${n}</button>`).join('');
 }
 
@@ -259,6 +260,58 @@ function rulesV() { return `${androidDownloads()}<div class="lock"><div>🔒</di
   <li>Match bets settle at the official result; sessions settle when that over is done; a tie, no result or abandoned match returns match bets.</li>
   <li>Your limits: ${fmt(SET.minBet)}–${fmt(SET.maxBet)} points per bet and ${fmt(SET.matchLimit)} points per match.</li></ul>
   <p>A free prediction game for friends. Nothing here has cash value.</p></div></div>`; }
+/* ---------- account ledger ---------- */
+const ledgerTime = at => new Date(at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'numeric',minute:'2-digit'})+' IST';
+const showPoint = value => Number.isFinite(value) ? fmt(value) : '—';
+function ledgerRow(row) {
+  const ts=esc(ledgerTime(row.at));
+  if (row.kind==='points' || row.kind==='allocation') {
+    const from=esc(row.fromAccount ?? 'Admin'), to=esc(row.toAccount ?? 'Player');
+    return `<article class="form ledger-row"><b>${row.kind==='allocation'?'Admin allocation':'Points grant'}</b><div>${from} → ${to} · ${showPoint(row.amount)} demo points</div><small class="sub">${ts}</small></article>`;
+  }
+  const price=row.marketType==='fancy' ? (row.line==null ? '—' : 'Line '+row.line) :
+    (row.rate==null ? '—' : row.marketType==='bm' ? 'Rate '+row.rate+' / 100' : 'Odds '+row.rate);
+  return `<article class="form ledger-row"><div class="sub">${esc(row.sport)} · ${esc(row.account)} · ${ts}</div>
+    <b>${esc(row.match || row.matchId || 'Match not recorded')}</b>
+    <div>${row.kind==='settled'?'Bet settled':'Bet placed'} · ${esc(row.market || 'Selection')} · ${esc(row.side||'')} ${esc(row.selection||'')}</div>
+    <div>${esc(price)} · Stake ${showPoint(row.stake)} · Risk ${showPoint(row.risk)} · ${row.kind==='placed'?'Recorded':esc(row.status)}</div>
+    ${row.kind==='settled' ? `<div>Net result: ${row.profit>0?'+':''}${showPoint(row.profit)} demo points</div>` : ''}</article>`;
+}
+function ledgerV() {
+  const adminMode=ME.role==='admin'||ME.role==='super';
+  const options=ledger.accounts.map(x=>`<option value="${esc(x.id)}"${ledger.id===x.id?' selected':''}>${esc(x.name)} (${esc(x.id)})</option>`).join('');
+  return `<h2>Account Ledger</h2><p class="sub">Recorded demo-point activity. Dates use IST. The default range is the last 7 days.</p>
+    <form class="form" onsubmit="S.ledger.apply(event)">
+      <div class="ledger-dates"><div><label for="ledger-from">From</label><input type="date" id="ledger-from" value="${esc(ledger.from||'')}" required></div>
+      <div><label for="ledger-to">To</label><input type="date" id="ledger-to" value="${esc(ledger.to||'')}" required></div></div>
+      ${adminMode?`<label for="ledger-account">Account</label><select id="ledger-account"><option value="">All accessible accounts</option>${options}</select>`:''}
+      <button class="btn" type="submit"${ledger.busy?' disabled':''}>Show records</button>
+      <button class="btn ghost" type="button" onclick="S.ledger.lastWeek()"${ledger.busy?' disabled':''}>Last 7 days</button>
+      <p class="err" role="status">${esc(ledger.error||'')}</p>
+    </form><div aria-live="polite">${ledger.entries.length?ledger.entries.map(ledgerRow).join(''):ledger.busy?'Loading records…':ledger.error?'':'No recorded activity in this date range.'}</div>
+    ${ledger.nextBefore?`<button class="btn ghost" onclick="S.ledger.more()"${ledger.busy?' disabled':''}>Load older records</button>`:''}`;
+}
+async function loadLedger(query=null,more=false) {
+  if (!ME) return;
+  const seq=++ledgerSeq, uid=ME.id, q=query??(ledger.from?{from:ledger.from,to:ledger.to,id:ledger.id}:{}), previous=ledger;
+  ledger={...previous,...q,busy:true,error:'',...(more?{}:{entries:[],nextBefore:null})};
+  if(st.tab==='ledger')render();
+  try{
+    const params=new URLSearchParams();
+    for(const name of ['from','to','id'])if(q[name])params.set(name,q[name]);
+    if(more && previous.nextBefore)params.set('before',previous.nextBefore);
+    const j=await api('/api/ledger?'+params.toString());
+    if(seq!==ledgerSeq || ME?.id!==uid)return;
+    ledger={...j,id:j.selected,entries:more?[...previous.entries,...j.entries]:j.entries,busy:false};
+  }catch(e){if(seq!==ledgerSeq || ME?.id!==uid)return;ledger={...ledger,busy:false,error:e.message};}
+  if(st.tab==='ledger')render();
+}
+S.ledger={
+  apply(event){event.preventDefault();void loadLedger({from:$('#ledger-from').value,to:$('#ledger-to').value,id:$('#ledger-account')?.value||''});},
+  lastWeek(){void loadLedger({from:'',to:'',id:$('#ledger-account')?.value||''});},
+  more(){void loadLedger(null,true);}
+};
+
 /* ---------- admin ---------- */
 let HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }, historyRequest = 0;
 async function loadHistory(uid = '', older = false) {
@@ -390,7 +443,7 @@ function slipClose() { $('#slip').className = 'slip'; slip = null; }
 function render() {
   if (!ME) return; nav(); wallet();
   const reminder = ME.needsPasswordChange && !PW_LATER ? '<div class="form" role="status"><b>You signed in with a temporary password.</b><p class="sub">Choose your own password, or continue and change it later.</p><button class="btn" onclick="S.adm.pwNow()">Change password</button> <button class="btn ghost" onclick="S.adm.pwLater()">Later</button></div>' : '';
-  const html = reminder + { home, match, bets: betsV, board: boardV, rules: rulesV, admin: adminV }[st.tab]();
+  const html = reminder + { home, match, bets: betsV, ledger: ledgerV, board: boardV, rules: rulesV, admin: adminV }[st.tab]();
   const fr = st.tab === 'match' && st.tv && $('#view .tvbox iframe');
   if (fr) { const t = document.createElement('div'); t.innerHTML = html; const nb = t.querySelector('.tvbox'); if (nb && nb.querySelector('iframe')?.getAttribute('src') === fr.getAttribute('src')) nb.replaceWith(fr.parentNode); $('#view').replaceChildren(...t.childNodes); }
   else $('#view').innerHTML = html;

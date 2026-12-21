@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { buildMarkets, riskOf, settleOutcome, ov } from './public/rates.mjs';
 import { matches, refreshList, refreshDetail, demoStep } from './feed.mjs';
 import * as feed from './feed.mjs';
+import { accountLedger } from './ledger.mjs';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const PORT = +process.env.PORT || 8090;
@@ -217,7 +218,7 @@ R['POST /api/bet'] = (req, b) => {
   }
   if (!sel) return [409, { error: 'This market is closed now' }];
   if (sel.type === 'fancy' && b.line != null && +b.line !== sel.line) return [409, { error: 'Line changed, check the new line' }];
-  const bet = { ...sel, stake, id: crypto.randomBytes(5).toString('hex'), uid: u.id, mid: m.id, match: `${m.teams[0].n} v ${m.teams[1].n}`, at: Date.now(), st: null, pl: 0 };
+  const bet = { ...sel, sport:'Cricket', stake, id: crypto.randomBytes(5).toString('hex'), uid: u.id, mid: m.id, match: `${m.teams[0].n} v ${m.teams[1].n}`, at: Date.now(), st: null, pl: 0 };
   bet.risk = Math.round(riskOf(bet));
   const mine = db.bets.filter(x => x.uid === u.id && x.mid === m.id), used = mine.filter(x => !x.st || x.st === 'lost').reduce((a, x) => a + x.risk, 0), lim = limitFor(m.id,u);
   if (used + bet.risk > lim) return [400, { error: `Match limit ${lim} points. You can still use ${Math.max(0, lim - used)}.` }];
@@ -225,6 +226,7 @@ R['POST /api/bet'] = (req, b) => {
   u.pts -= bet.risk; u.n++; db.bets.push(bet); save();
   return [200, { bet, me: pub(u) }];
 };
+R['GET /api/ledger'] = (req,b) => accountLedger(db,who(req),b);
 R['GET /api/mybets'] = (req) => { const u = who(req); if (!u) return [401, { error: 'Login' }]; return [200, { bets: db.bets.filter(b => b.uid === u.id).slice(-300).reverse(), me: pub(u) }]; };
 R['GET /api/leaderboard'] = () => [200, { top: [] }];
 /* admin */

@@ -45,6 +45,13 @@ test('noncash point budgets and account privacy are enforced by the server', asy
     assert.equal((await call('/api/me',u)).settings.maxBet,250);
     assert.equal((await call('/api/me',await login('player2'))).settings.maxBet,500);
     await call('/api/admin/users',u,null,403);
+    await call('/api/ledger',null,null,401);
+    await call('/api/ledger?id=player2',u,null,404);
+    assert.equal((await call('/api/ledger',u)).entries[0].amount,1_000_000);
+    assert.equal((await call('/api/ledger',u)).entries[0].fromAccount,null);
+    assert.ok((await call('/api/ledger',a)).accounts.some(x=>x.id==='player2'));
+    assert.ok(!(await call('/api/ledger',a)).accounts.some(x=>x.id==='admin2'));
+    await call('/api/admin/grant-points',a,{id:'player2',amount:1},404);
     assert.deepEqual((await call('/api/leaderboard',u)).top,[]);
     await call('/api/admin/settings',a,{maxBet:1000},403);
     await delay(450);await stop();app=start();await ready();
