@@ -436,7 +436,7 @@ html:has(.match-tv-dock .tvbox.is-theater){overflow:hidden}
 @media(orientation:portrait) and (pointer:coarse){
   .match-tv-dock .tvbox.is-theater .tv-screen{inset:50% auto auto 50%;width:100dvh;height:100dvw;transform:translate(-50%,-50%) rotate(90deg)}
 }
-.match-tv-dock:has(.tvbox.is-theater){z-index:100}
+#view>.match-tv-dock.is-playing:has(.tvbox.is-theater){z-index:100}
 @media(min-width:1000px){
   #view:has(>.match-tv-dock.is-playing)>.form{grid-row:1}
   #view:has(>.form)>.match-tv-dock.is-playing,
