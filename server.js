@@ -336,16 +336,21 @@ R['POST /api/admin/block'] = admin((me,b) => {
   u.blocked=!!b.blocked; save(); return [200,{user:pub(u)}];
 });
 R['GET /api/admin/bets'] = admin((me, b) => {
-  if (me.role !== 'super') return [403, { error: 'Super Admin only' }];
+  const mid = typeof b.mid === 'string' ? b.mid.trim() : '';
+  if (mid.length > 180) return [400, { error: 'Invalid Match ID' }];
+  if (me.role !== 'super' && !mid) return [403, { error: 'Select a match first' }];
   const uid = String(b.uid || '').trim().toLowerCase();
   if (uid && !okId(uid)) return [400, { error: 'Invalid Player ID' }];
+  if (uid && me.role !== 'super' && !ownPlayer(me, db.users[uid])) return [404, { error: 'Player not found' }];
+  const visible = x => (!mid || x.mid === mid) && (!uid || x.uid === uid)
+    && (me.role === 'super' || ownPlayer(me, db.users[x.uid]));
   const limit = Math.min(100, Math.max(1, Math.trunc(Number(b.limit)) || 50));
-  const index = b.before ? db.bets.findIndex(x => x.id === b.before) : db.bets.length;
+  const index = b.before ? db.bets.findIndex(x => x.id === b.before && visible(x)) : db.bets.length;
   if (index < 0) return [400, { error: 'History changed; refresh to start again' }];
   const found = [];
   for (let i = index - 1; i >= 0 && found.length <= limit; i--) {
     const x = db.bets[i];
-    if ((!uid || x.uid === uid) && (!b.mid || x.mid === b.mid)) found.push(x);
+    if (visible(x)) found.push(x);
   }
   const bets = found.slice(0, limit).map(({id,uid,mid,match,mkName,runner,kind,type,rate,line,stake,risk,at,st}) => ({id,uid,mid,match,mkName,runner,kind,type,rate,line,stake,risk,at,st}));
   return [200, { bets, nextBefore: found.length > limit ? bets.at(-1).id : null }];

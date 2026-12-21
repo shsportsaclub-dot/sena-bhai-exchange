@@ -168,3 +168,30 @@ for (const role of ['super','admin','user']) {
     }
   });
 }
+
+test('admin Match Centre opens only the selected match’s read-only records', async () => {
+  const records = new Map();
+  const fx = id => ({id,league:'League',teams:[{n:id},{n:'Visitors'}],started:true,ended:false});
+  const {context,get} = openApp('','test-session',async path => {
+    if (path === '/api/me') return response({me:{id:'admin-one',role:'admin'}});
+    if (path === '/api/admin/users') return response({users:[],budget:0});
+    if (path === '/api/matches') return response({matches:[fx('Alpha'),fx('Beta'),{...fx('fake'),demo:true}],source:'live'});
+    return new Promise(resolve=>records.set(path,resolve));
+  });
+  const tick = () => new Promise(resolve=>setImmediate(resolve));
+  await tick();
+  context.S.go('review');
+  await tick();
+  assert.match(get('#view').innerHTML,/Alpha v Visitors/);
+  assert.doesNotMatch(get('#view').innerHTML,/fake/);
+  context.S.reviewMatch('Alpha');
+  context.S.reviewMatch('Beta');
+  records.get('/api/admin/bets?mid=Beta&limit=50')(response({bets:[{uid:'player-b',stake:24,rate:2.15,st:'Open'}]}));
+  await tick();
+  records.get('/api/admin/bets?mid=Alpha&limit=50')(response({bets:[{uid:'wrong-player',stake:33}]}));
+  await tick();
+  assert.match(get('#view').innerHTML,/Beta v Visitors/);
+  assert.match(get('#view').innerHTML,/player-b<\/b> · 24 demo points/);
+  assert.match(get('#view').innerHTML,/Odds 2.15/);
+  assert.doesNotMatch(get('#view').innerHTML,/wrong-player|Place bet/);
+});

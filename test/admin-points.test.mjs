@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -53,7 +53,25 @@ test('noncash point budgets and account privacy are enforced by the server', asy
     await call('/api/admin/grant-points',a,{id:'player2',amount:1},404);
     assert.deepEqual((await call('/api/leaderboard',u)).top,[]);
     await call('/api/admin/settings',s,{maxBet:1000},404);
-    await delay(450);await stop();app=start();await ready();
+    await delay(450);await stop();
+    const file=join(d,'state.json'), data=JSON.parse(await readFile(file,'utf8'));
+    data.bets=[
+      {id:'one-a',uid:'player1',mid:'match-a',stake:12,rate:1.9,st:'win'},
+      {id:'two-a',uid:'player2',mid:'match-a',stake:23,rate:2.1,st:'loss'},
+      {id:'one-b',uid:'player1',mid:'match-b',stake:34,st:'void'}
+    ];
+    await writeFile(file,JSON.stringify(data));
+    app=start();await ready();
+    assert.deepEqual((await call('/api/admin/bets?mid=match-a',a)).bets.map(x=>[x.uid,x.stake]),[['player1',12]]);
+    assert.deepEqual((await call('/api/admin/bets?mid=match-a',b)).bets.map(x=>x.uid),['player2']);
+    const page=await call('/api/admin/bets?mid=match-a&limit=1',s);
+    assert.equal(page.bets[0].uid,'player2');
+    assert.deepEqual((await call('/api/admin/bets?mid=match-a&before='+page.nextBefore,s)).bets.map(x=>x.uid),['player1']);
+    await call('/api/admin/bets?mid=match-a&before=two-a',a,null,400);
+    await call('/api/admin/bets?mid=match-a&uid=player2',a,null,404);
+    await call('/api/admin/bets?mid=match-a',u,null,403);
+    await call('/api/admin/bets?mid=match-a',null,null,403);
+    await call('/api/admin/bets',a,null,403);
     assert.equal((await call('/api/admin/users',s)).budget,9_999_998_000_000);
     assert.equal((await call('/api/admin/users',a)).budget,1_000_000);
     assert.equal((await call('/api/me',u)).me.pts,1_000_000);

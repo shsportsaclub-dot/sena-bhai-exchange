@@ -11,6 +11,7 @@ let TOKEN = ls.get('tok'), ME = null, SET = {}, LIST = [], SOURCE = '', CUR = nu
 let GUEST = false;
 const management = () => !GUEST && (ME?.role === 'super' || ME?.role === 'admin');
 let accountsError = '';
+let review = { match: null, bets: [], nextBefore: null, busy: false, error: '' }, reviewSeq = 0;
 const st = { tab: 'home', filter: 'inplay', mid: null, tv: true };
 async function api(p, body, autoLogout = true) {
   const requestToken = TOKEN;
@@ -21,7 +22,7 @@ async function api(p, body, autoLogout = true) {
   if (!r.ok) throw new Error(j.error || 'Error'); return j;
 }
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('on'), 2600); }
-window.S = { go, open, claimTv, showVirtual: () => { st.virtual = true; render(); }, slipOpen, slipClose, place, setStake, logout, exitGuest, arcadeAction, sport, filterSports, adm: {} };
+window.S = { go, open, claimTv, showVirtual: () => { st.virtual = true; render(); }, slipOpen, slipClose, place, setStake, logout, exitGuest, arcadeAction, sport, filterSports, reviewMatch, reviewBack, loadReview, adm: {} };
 
 /* ---------- idle session ---------- */
 const SESSION_PACE_MS = 5000;
@@ -132,7 +133,7 @@ function exitGuest() {
   if (new URLSearchParams(location.search).get('demo') === '1') { location.assign(location.pathname); return; }
   boot();
 }
-function logout(notice = '') { $('#wal').open = false; resetArcade(); sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; PW_LATER = false; pendingGrants.clear(); ledger={entries:[],accounts:[]};ledgerSeq++; NEWCRED = null; BETS = []; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; accountsError = ''; TOKEN = null; ME = null; ls.set('tok', null); $('#sport-drawer').open = false; $('#sport-drawer').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
+function logout(notice = '') { $('#wal').open = false; resetArcade(); sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; PW_LATER = false; pendingGrants.clear(); ledger={entries:[],accounts:[]};ledgerSeq++; NEWCRED = null; BETS = []; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; accountsError = ''; review = { match: null, bets: [] }; reviewSeq++; TOKEN = null; ME = null; ls.set('tok', null); $('#sport-drawer').open = false; $('#sport-drawer').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
 function start() {
   $('#account-signout').textContent = 'Logout';
   $('#account-signout').onclick = () => logout();
@@ -157,7 +158,7 @@ async function loadList() {
     LIST = Array.isArray(j.matches) ? j.matches.filter(m => !m.demo) : [];
     SOURCE = j.source || 'live';
   } catch { if (SOURCE && SOURCE !== 'unavailable') return; SOURCE = 'unavailable'; }
-  if (st.tab === 'home') render();
+  if (st.tab === 'home' || (st.tab === 'review' && !review.match)) render();
   const picker = ME?.role === 'super' && document.getElementById?.('tv-match');
   if (picker) {
     const chosen = picker.value;
@@ -202,7 +203,7 @@ function wallet() {
 function flash(t) { const sb = $('#sb'); if (!sb) return; sb.classList.remove('flash'); void sb.offsetWidth; sb.dataset.ev = t; sb.classList.add('flash'); }
 
 /* ---------- navigation ---------- */
-function go(tab, f) { if (tab === 'arcade' || (tab === 'admin' && !management()) || (management() && !['admin','ledger','board'].includes(tab)) || (GUEST && !['home','bets','ledger','rules'].includes(tab))) return; st.tab = tab; if (f) st.filter = f; if (tab !== 'match') { st.mid = null; CUR = null; } slipClose(); render(); scrollTo(0, 0); if (tab === 'home') loadList(); if (GUEST) return; if (tab === 'bets') bets(); if (tab === 'board') board(); if (tab === 'admin') admin(); if (tab === 'ledger') loadLedger(); }
+function go(tab, f) { if (tab === 'arcade' || (['admin','review'].includes(tab) && !management()) || (management() && !['admin','review','ledger','board'].includes(tab)) || (GUEST && !['home','bets','ledger','rules'].includes(tab))) return; st.tab = tab; if (f) st.filter = f; if (tab !== 'match') { st.mid = null; CUR = null; } slipClose(); render(); scrollTo(0, 0); if (tab === 'home' || tab === 'review') loadList(); if (GUEST) return; if (tab === 'bets') bets(); if (tab === 'board') board(); if (tab === 'admin') admin(); if (tab === 'ledger') loadLedger(); }
 function open(id) { if (management()) return; matchViewEpoch++; st.virtual = false; st.tv = true; st.tab = 'match'; st.mid = id; CUR = null; lastEv = 0; render(); scrollTo(0, 0); loadMatch(); }
 function claimTv() { st.tv = !st.tv; render(); }
 const SPORT_DIRECTORY = [
@@ -234,9 +235,9 @@ function nav() {
   $('#sports').innerHTML = [['inplay', '🔴 In-Play'], ['upcoming', '📅 Upcoming'], ['all', '🏏 Cricket'], ['done', '✅ Results'], ['football', 'Football / Soccer'], ['volleyball', 'Volleyball']].map(([k, n]) => `<button class="${st.filter === k && st.tab === 'home' ? 'on' : ''}" onclick="S.go('home','${k}')">${n}</button>`).join('');
   const I = { ledger:'<path d="M4 3h16v18H4z M7 7v2h10V7zm0 5v2h10v-2z"/>', home: '<path d="M3 11l9-8 9 8v10h-6v-6H9v6H3z"/>', bets: '<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/>', board: '<path d="M4 21V10h4v11zm6 0V4h4v17zm6 0v-7h4v7z"/>', rules: '<path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/>', admin: '<path d="M12 12a4 4 0 100-8 4 4 0 000 8zm-8 9c0-4 4-6 8-6s8 2 8 6z"/>' };
   const tabs = management()
-    ? [['admin', ME.role === 'super' ? 'Super Admin' : 'Admin'], ['ledger', 'Ledger'], ['board', 'Account']]
+    ? [['admin', ME.role === 'super' ? 'Super Admin' : 'Admin'], ['review', 'Match Centre'], ['ledger', 'Ledger'], ['board', 'Account']]
     : [['home', 'Home'], ['bets', 'My Bets'], ['ledger','Ledger'], ['rules', 'Rules']];
-  $('#tabs').innerHTML = tabs.map(([k, n]) => `<button class="${st.tab === k || (k === 'home' && st.tab === 'match') ? 'on' : ''}" onclick="S.go('${k}')"><svg viewBox="0 0 24 24" fill="currentColor">${I[k]}</svg>${n}</button>`).join('');
+  $('#tabs').innerHTML = tabs.map(([k, n]) => `<button class="${st.tab === k || (k === 'home' && st.tab === 'match') ? 'on' : ''}" onclick="S.go('${k}')"><svg viewBox="0 0 24 24" fill="currentColor">${I[k] || I.home}</svg>${n}</button>`).join('');
 }
 
 /* ---------- views ---------- */
@@ -439,6 +440,63 @@ async function loadHistory(uid = '', older = false) {
   }
   render();
 }
+function reviewBack() {
+  if (!management()) return;
+  reviewSeq++;
+  review = { match: null, bets: [] };
+  render();
+  void loadList();
+}
+function reviewMatch(id) {
+  if (!management() || st.tab !== 'review') return;
+  const match = LIST.find(m => m.id === id && !m.demo);
+  if (!match) return;
+  review = { match, bets: [], nextBefore: null, busy: false, error: '' };
+  scrollTo(0, 0);
+  void loadReview();
+}
+async function loadReview(more = false) {
+  if (!management() || st.tab !== 'review' || !review.match || review.busy) return;
+  const seq = ++reviewSeq, epoch = sessionEpoch, current = review;
+  review = { ...review, busy: true, error: '' };
+  render();
+  try {
+    const params = new URLSearchParams({ mid: current.match.id, limit: '50' });
+    if (more && current.nextBefore) params.set('before', current.nextBefore);
+    const j = await api('/api/admin/bets?' + params);
+    if (seq !== reviewSeq || epoch !== sessionEpoch || !management()) return;
+    review = { ...current, bets: more ? [...current.bets, ...j.bets] : j.bets, nextBefore: j.nextBefore, busy: false, error: '' };
+  } catch (e) {
+    if (seq !== reviewSeq || epoch !== sessionEpoch || !management()) return;
+    review = { ...current, busy: false, error: e.message };
+  }
+  if (st.tab === 'review') render();
+}
+function reviewV() {
+  if (!management()) return '';
+  const scope = ME.role === 'super' ? 'All players' : 'Your players only';
+  const m = review.match;
+  if (!m) {
+    const choices = SOURCE !== 'demo' && SOURCE !== 'unavailable' ? LIST.filter(m => !m.demo) : [];
+    return `<h2>Match Centre</h2><p class="sub">Recorded demo-point bets · ${scope}</p>` +
+      (choices.length ? choices.map(m => `<div class="card"><button type="button" class="mini-btn" data-match-id="${esc(m.id)}" onclick="S.reviewMatch(this.dataset.matchId)">${esc(m.teams.map(t => t.n).join(' v '))}</button><p class="sub">${esc(m.league)}</p></div>`).join('') :
+        '<div class="card empty">'+ (!SOURCE ? 'Loading matches…' : SOURCE === 'unavailable' || SOURCE === 'demo' ? 'Match feed unavailable.' : 'No matches available.') +'</div>');
+  }
+  return `<button type="button" class="back" onclick="S.reviewBack()">‹ Match Centre</button>
+    <h2>${esc(m.teams.map(t => t.n).join(' v '))}</h2><p class="sub">${esc(m.league)} · ${scope}</p>
+    <h2>Recorded demo-point bets</h2>
+    <button class="mini-btn" type="button" onclick="S.loadReview()" ${review.busy?'disabled':''}>Refresh records</button>
+    ${review.error ? `<p role="alert" class="err">${esc(review.error)}</p>` : ''}
+    <div aria-live="polite">${review.bets.length ? review.bets.map(b => {
+      const price = b.type === 'fancy' ? (b.line == null ? '—' : 'Line ' + b.line) :
+        b.rate == null ? '—' : b.type === 'bm' ? 'Rate ' + b.rate + ' / 100' : 'Odds ' + b.rate;
+      return `<article class="form ledger-row"><b>${esc(b.uid)}</b> · ${showPoint(b.stake)} demo points
+        <div>${esc(b.mkName)} · ${esc(String(b.kind || '').toUpperCase())} ${esc(b.runner)}</div>
+        <div>${esc(price)} · ${esc(b.st || 'Open')}</div>
+        <small class="sub">${Number.isFinite(b.at) ? esc(ledgerTime(b.at)) : ''}</small></article>`;
+    }).join('') : review.busy ? 'Loading records…' : review.error ? '' : 'No recorded bets for this match.'}</div>
+    ${review.nextBefore ? `<button class="mini-btn" type="button" onclick="S.loadReview(true)" ${review.busy?'disabled':''}>Load older records</button>` : ''}`;
+}
 function historyV() {
   if (ME?.role !== 'super') return '';
   const {uid, bets, next, busy, loaded, error} = HISTORY;
@@ -585,7 +643,7 @@ function render() {
   if (!ME && !GUEST) return; nav(); wallet();
   const reminder = ME?.needsPasswordChange && !PW_LATER ? '<div class="form" role="status"><b>You signed in with a temporary password.</b><p class="sub">Choose your own password, or continue and change it later.</p><button class="btn" onclick="S.adm.pwNow()">Change password</button> <button class="btn ghost" onclick="S.adm.pwLater()">Later</button></div>' : '';
   const guestAccount = GUEST && (st.tab === 'bets' || st.tab === 'ledger');
-  const html = guestAccount ? '<div class="card empty">Sign in to view your account.<br><button type="button" class="btn ghost" onclick="S.exitGuest()">Sign in</button></div>' : reminder + { home, match, bets: betsV, ledger: ledgerV, board: boardV, rules: rulesV, admin: adminV }[st.tab]();
+  const html = guestAccount ? '<div class="card empty">Sign in to view your account.<br><button type="button" class="btn ghost" onclick="S.exitGuest()">Sign in</button></div>' : reminder + { home, match, bets: betsV, ledger: ledgerV, board: boardV, rules: rulesV, admin: adminV, review: reviewV }[st.tab]();
   const fixtureScroll = $('.fixture-strip')?.scrollLeft;
   const fr = st.tab === 'match' && st.tv && $('#view .tvbox iframe');
   if (fr) { const t = document.createElement('div'); t.innerHTML = html; const nb = t.querySelector('.tvbox'); if (nb && nb.querySelector('iframe')?.getAttribute('src') === fr.getAttribute('src')) nb.replaceWith(fr.parentNode); $('#view').replaceChildren(...t.childNodes); }
