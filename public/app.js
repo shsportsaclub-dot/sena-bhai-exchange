@@ -112,26 +112,35 @@ async function boot(notice = '') {
 function showGuest(direct = false) {
   if (TOKEN || ME) return;
   const guest = createGuestSlots();
-  let mode = 'slots', last = null, note = 'Match three symbols.';
-  $('#sports').hidden = true;
+  let mode = 'cricket', last = null, note = 'Match three symbols.';
+  const sports = [['cricket','Cricket'],['football','Football / Soccer'],['volleyball','Volleyball']];
+  $('#sports').hidden = false;
   $('#tabs').hidden = $('#wal').hidden = false;
   $('#side').innerHTML = '';
   function wallet() {
     $('#uname').textContent = 'Guest Demo';
     $('#pts').textContent = fmt(guest.balance);
     $('#exp').textContent = 'Demo points only';
+    $('#wallet-net').hidden = $('#manage-accounts').hidden = true;
+    $('#account-signout').textContent = 'Back to Login';
   }
   function display() {
     wallet();
-    $('#tabs').innerHTML = `<button id="guest-slots" class="${mode === 'slots' ? 'on' : ''}" aria-pressed="${mode === 'slots'}">Slot Demo</button><button id="guest-cricket" class="${mode === 'cricket' ? 'on' : ''}" aria-pressed="${mode === 'cricket'}">Cricket Preview</button><button id="guest-exit">Back to Login</button>`;
+    $('#sports').innerHTML = sports.map(([key,label]) => '<button type="button" data-guest-sport="'+key+'" aria-pressed="'+(mode===key)+'" class="'+(mode===key?'on':'')+'">'+label+'</button>').join('');
+    $('#sports').querySelectorAll('[data-guest-sport]').forEach(b => b.onclick = () => select(b.dataset.guestSport));
+    $('#tabs').innerHTML = `<button id="guest-slots" class="${mode === 'slots' ? 'on' : ''}" aria-pressed="${mode === 'slots'}">Slot Demo</button><button id="guest-cricket" class="${mode === 'cricket' ? 'on' : ''}" aria-pressed="${mode === 'cricket'}">Sports</button><button id="guest-exit">Back to Login</button>`;
     $('#guest-slots').onclick = () => select('slots');
     $('#guest-cricket').onclick = () => select('cricket');
-    $('#guest-exit').onclick = () => {
+    const exitGuest = () => {
+      $('#wal').open = false;
+      $('#sports').hidden = true;
       if (direct === true) { location.assign(location.pathname); return; }
       $('#tabs').hidden = $('#wal').hidden = true;
       $('#tabs').innerHTML = '';
       boot();
     };
+    $('#guest-exit').onclick = exitGuest;
+    $('#account-signout').onclick = exitGuest;
     if (mode === 'slots') {
       const reels = last?.reels ?? GUEST_SYMBOLS.slice(0,3);
       $('#view').innerHTML = `<section class="card guest-demo" aria-labelledby="guest-title">
@@ -160,19 +169,40 @@ function showGuest(direct = false) {
       };
       return;
     }
-    $('#view').innerHTML = `<h2 id="guest-title">Cricket Preview</h2><div id="demo-matches" aria-live="polite" class="card empty">Loading matches…</div>${androidDownloads()}`;
+    if (mode !== 'cricket') {
+      const label = sports.find(([key]) => key === mode)?.[1] || 'Sports';
+      $('#view').innerHTML = `<h2 id="guest-title">${esc(label)}</h2><div class="card empty">No feed connected for this sport.</div>`;
+      return;
+    }
+    $('#view').innerHTML = `<h2 id="guest-title">Cricket · Guest Demo</h2><div id="demo-matches" aria-live="polite" class="card empty">Loading matches…</div>${androidDownloads()}`;
     const list = $('#demo-matches');
     api('/api/matches').then(j => {
       if (!list.isConnected) return;
       const matches=(Array.isArray(j.matches) ? j.matches : []).filter(m=>m.teams?.length===2).slice(0,8);
-      list.innerHTML=matches.length ? matches.map(m=>`<div class="mrow" style="text-align:left;padding:10px"><div><b>${esc(m.teams[0].n)} vs ${esc(m.teams[1].n)}</b><div class="sub">${m.demo || j.source==='demo' ? 'DEMO · ' : ''}${esc(m.status || '')}</div></div></div>`).join('') : 'No matches to preview right now.';
+      list.innerHTML=matches.length ? matches.map((m,i)=>`<button type="button" class="btn ghost guest-match-button" data-guest-match="${i}"><b>${esc(m.teams[0].n)} vs ${esc(m.teams[1].n)}</b><span class="sub"> · ${m.demo || j.source==='demo' ? 'DEMO · ' : ''}${esc(m.status || 'Open score')}</span></button>`).join('') : 'No matches to preview right now.';
+      list.querySelectorAll('[data-guest-match]').forEach(b => b.onclick = () => {
+        const m=matches[Number(b.dataset.guestMatch)];
+        if (!m) return;
+        $('#view').innerHTML = `<button id="guest-match-back" type="button" class="btn ghost">Back to Cricket</button><h2 id="guest-title">${esc(m.teams[0].n)} vs ${esc(m.teams[1].n)}</h2><div class="card form"><b>${m.demo || j.source==='demo' ? 'DEMO · ' : ''}${esc(m.status || 'Match Preview')}</b><p>${esc(line(m) || 'Score not available yet.')}</p></div>`;
+        $('#guest-match-back').onclick=() => select('cricket');
+        $('#guest-match-back').focus();
+      });
     }).catch(()=>{if(list.isConnected) list.textContent='Match preview unavailable.';});
   }
   function select(next) { mode=next;display();scrollTo(0,0);$('#guest-title').tabIndex=-1;$('#guest-title').focus(); }
-  select('slots');
+  select('cricket');
 }
-function logout(notice = '') { resetArcade(); sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; PW_LATER = false; pendingGrants.clear(); ledger={entries:[],accounts:[]};ledgerSeq++; NEWCRED = null; BETS = []; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; TOKEN = null; ME = null; ls.set('tok', null); $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
-function start() { $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = false; loadList(); render(); }
+function logout(notice = '') { $('#wal').open = false; resetArcade(); sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; PW_LATER = false; pendingGrants.clear(); ledger={entries:[],accounts:[]};ledgerSeq++; NEWCRED = null; BETS = []; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; TOKEN = null; ME = null; ls.set('tok', null); $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
+function start() {
+  $('#account-signout').textContent = 'Logout';
+  $('#account-signout').onclick = () => logout();
+  $('#manage-accounts').onclick = () => {
+    if (ME?.role !== 'super' && ME?.role !== 'admin') return;
+    $('#wal').open = false;
+    go('admin');
+    document.getElementById('user-accounts')?.scrollIntoView();
+  };
+  $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = false; loadList(); render(); }
 
 /* ---------- data ---------- */
 async function loadList() { try { const j = await api('/api/matches'); LIST = j.matches; SOURCE = j.source; if (st.tab === 'home') render(); } catch { } }
@@ -191,7 +221,18 @@ async function loadMatch() {
   } catch { }
 }
 async function loadMe() { if (checkIdle()) return; try { const j = await api('/api/me'); ME = j.me; SET = j.settings; setIdleClock(j); wallet(); } catch { } }
-function wallet() { if (!ME) return; $('#uname').textContent = ME.name; $('#pts').textContent = fmt(ME.pts); $('#exp').textContent = 'Exp ' + fmt(ME.exposure); }
+function wallet() {
+  if (!ME) return;
+  $('#uname').textContent = ME.name;
+  $('#pts').textContent = fmt(ME.pts);
+  $('#exp').textContent = 'Exp ' + fmt(ME.exposure);
+  const net = Math.round((Number(ME.won) || 0) - (Number(ME.lost) || 0));
+  const field = $('#wallet-net');
+  field.hidden = false;
+  field.className = net > 0 ? 'pos' : net < 0 ? 'neg' : '';
+  field.textContent = 'Net ' + (net > 0 ? '+' : net < 0 ? '-' : '') + fmt(Math.abs(net));
+  $('#manage-accounts').hidden = ME.role !== 'admin' && ME.role !== 'super';
+}
 function flash(t) { const sb = $('#sb'); if (!sb) return; sb.classList.remove('flash'); void sb.offsetWidth; sb.dataset.ev = t; sb.classList.add('flash'); }
 
 /* ---------- navigation ---------- */
@@ -436,7 +477,7 @@ function adminV() {
     ${u.blocked ? '' : kind === 'admin' ? `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}',true)">Allocate Points</button> ` : `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}')">Add Points</button> `}${actions(u)}</div>`).join('') : '<p class="sub">No accounts yet.</p>';
   return `<h2>${owner ? 'Super Admin Panel' : 'Admin Panel'}</h2>
     <div class="card" style="padding:12px"><b>${owner ? 'Super Admin reserve' : 'My remaining allocation'}: ${fmt(ADM.budget)}</b><p class="sub">Demo points only. No cash value.</p></div>
-    <h2>Create Account</h2><div class="form">${NEWCRED ? `<div class="cred">ID: ${esc(NEWCRED.id)}<br>Temporary password: ${esc(NEWCRED.pw)}<br><span class="sub">Share privately with this account holder. They will be prompted to change it.</span> <button class="mini-btn" onclick="S.adm.hideCredential()">Hide</button></div>` : ''}
+    <h2 id="user-accounts">Create Account</h2><div class="form">${NEWCRED ? `<div class="cred">ID: ${esc(NEWCRED.id)}<br>Temporary password: ${esc(NEWCRED.pw)}<br><span class="sub">Share privately with this account holder. They will be prompted to change it.</span> <button class="mini-btn" onclick="S.adm.hideCredential()">Hide</button></div>` : ''}
     <div class="two"><div><label for="cn">Name</label><input id="cn" placeholder="Account name"></div><div><label for="ci">Login ID</label><input id="ci" placeholder="e.g. ravi01" autocapitalize="none"></div></div>
     <label for="cp">Temporary password (optional)</label><input id="cp" type="password" autocomplete="new-password" placeholder="Leave blank for a unique password"><div class="sub">User: 6+ characters. Admin: 10+. Both need a capital letter and a number.</div>
     <div class="err" id="cerr" role="status"></div><button class="btn" onclick="S.adm.create('user')">Create User</button> ${owner ? `<button class="btn ghost" onclick="S.adm.create('admin')">Create Admin</button>` : ''}</div>

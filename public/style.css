@@ -168,3 +168,18 @@ header .logo{height:62px;margin:-4px 0 -2px;filter:drop-shadow(0 2px 4px #0008)}
 .iptv-demo-wrap{width:min(100%,680px);margin:0 auto;padding:12px}
 .iptv-demo-wrap video{display:block;width:100%;aspect-ratio:16/9;background:#100b1e;border-radius:10px}
 .iptv-demo-wrap #iptv-load{min-height:44px}
+
+/* Demo account summary and menu */
+#wal{position:relative;z-index:5;max-width:74vw}
+#wal summary{cursor:pointer;list-style:none;padding:1px 4px;min-height:40px}
+#wal summary::-webkit-details-marker{display:none}
+#wal summary::after{content:" ▾";color:var(--gold);font-size:11px}
+#uname{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#wallet-net{margin-left:6px;font-weight:700;font-size:12px}
+#wallet-net.pos{color:var(--ok)}
+#wallet-net.neg{color:var(--bad)}
+.wallet-menu{position:absolute;right:0;top:calc(100% + 5px);min-width:146px;border:1px solid var(--gold);background:#1a0d38;border-radius:10px;padding:5px;box-shadow:0 8px 24px #0007}
+.wallet-menu button{border:0;background:transparent;width:100%;min-height:44px;padding:8px;color:#fff;text-align:left;font:inherit;cursor:pointer}
+.wallet-menu button:hover,.wallet-menu button:focus-visible{background:#ffffff18}
+.wallet-menu [hidden],#wallet-net[hidden]{display:none!important}
+.guest-match-button{display:block;text-align:left;width:100%;min-height:48px}

@@ -5,19 +5,22 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#1a0d38">
 <title>Sena Bhai · Free Points Exchange</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=profile-guest-1">
 <link rel="icon" href="mark.png">
 </head>
 <body>
 <header id="hdr">
   <img class="logo" src="logo.png" alt="Sena Bhai">
-  <div class="wal" id="wal" hidden><small id="uname">Points</small><b id="pts">0</b><br><em id="exp">Exp 0</em></div>
+  <details class="wal" id="wal" hidden>
+    <summary aria-label="Profile and demo points"><small id="uname">Points</small><b id="pts">0</b><span id="wallet-net" hidden></span><br><em id="exp">Exp 0</em></summary>
+    <div class="wallet-menu"><button type="button" id="manage-accounts" hidden>Manage Users</button><button type="button" id="account-signout">Logout</button></div>
+  </details>
 </header>
 <nav id="sports" hidden></nav>
 <main><div class="layout"><div id="view"></div><aside id="side"></aside></div></main>
 <div class="slip" id="slip"></div>
 <div class="bar2" id="tabs" hidden></div>
 <div class="toast" id="toast"></div>
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=profile-guest-1"></script>
 </body>
 </html>

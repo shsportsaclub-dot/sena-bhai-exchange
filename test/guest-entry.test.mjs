@@ -10,7 +10,7 @@ const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8').r
 function openApp(search, storedToken, fetch) {
   const elements = new Map();
   const get = id => {
-    if (!elements.has(id)) elements.set(id, { value: '', focus() {} });
+    if (!elements.has(id)) elements.set(id, { value: '', focus() {}, querySelectorAll() { return []; } });
     return elements.get(id);
   };
   const storage = new Map(storedToken ? [['sb_tok', storedToken]] : []);
@@ -26,19 +26,23 @@ function openApp(search, storedToken, fetch) {
   return {get,storage,context};
 }
 const response = (body, ok=true) => ({ok,status:ok?200:503,json:async()=>body});
-test('direct demo opens at 1,000 and preserves an existing sign-in without network', () => {
+test('direct demo opens at 1,000 and preserves an existing sign-in without authenticated requests', () => {
   const requests = [];
   const {get,storage} = openApp('?demo=1','saved-account', p=>{requests.push(p);return new Promise(()=>{});});
+  assert.match(get('#view').innerHTML, /Cricket · Guest Demo/);
+  get('#guest-slots').onclick();
   assert.match(get('#view').innerHTML, /Slot Demo/);
   assert.equal(get('#pts').textContent,'1,000');
   assert.equal(storage.get('sb_tok'),'saved-account');
-  assert.deepEqual(requests, []);
+  assert.deepEqual(requests, ['/api/matches']);
 });
 test('guest entry still works after the login session check fails', async () => {
   const {get,storage} = openApp('',null,async p=>p==='/api/setup'?response({needAdmin:false}):p==='/api/login'?response({token:'partial',me:{id:'player'}}):response({error:'Try again'},false));
   await new Promise(resolve=>setImmediate(resolve));
   await get('#go').onclick();
   get('#guest').onclick();
+  assert.match(get('#view').innerHTML, /Cricket · Guest Demo/);
+  get('#guest-slots').onclick();
   assert.match(get('#view').innerHTML, /Slot Demo/);
   assert.equal(get('#pts').textContent,'1,000');
   assert.equal(storage.has('sb_tok'),false);
@@ -88,6 +92,6 @@ test('the sign-in-only arcade keeps both games separate from the account and net
   vm.runInNewContext("arcadeAction('deal'); arcadeAction('stand'); arcadeAction('slots'); arcadeAction('spin');",context);
   assert.match(vm.runInNewContext("arcadeV()",context),/Slots · (990|1,040) demo points/);
   assert.equal(vm.runInNewContext("ME.pts",context),675);
-  assert.equal(requests.length,0);
+  assert.deepEqual(requests,['/api/matches']);
   assert.match(vm.runInNewContext("ME={id:'friend-two',pts:1}; arcadeV()",context),/Blackjack · 1,000 demo points/);
 });
