@@ -408,3 +408,8 @@ html[data-match-theme=night]{color-scheme:dark}
 /* Locked Sena layout rule: scrolling stays functional; native scrollbars stay invisible. */
 html,body,body *{scrollbar-width:none}
 html::-webkit-scrollbar,body::-webkit-scrollbar,body *::-webkit-scrollbar{display:none;width:0;height:0}
+.tvbox.tvauto{aspect-ratio:16/12}
+.wt .wt-lb{font:800 11px system-ui;letter-spacing:1px;text-transform:uppercase;color:var(--gold);margin:4px 0 6px}
+.wt-off{display:flex;flex-wrap:wrap;gap:6px}.wt-chip{display:inline-flex;padding:7px 12px;border-radius:10px;background:var(--pn2);border:1px solid var(--ln);color:var(--tx);text-decoration:none;font-weight:700}
+.wt-chip.app,.wt-chip.youtube{border-color:#6a22c4;background:#2a0f55}.wt-chip.free-tv{border-color:var(--ok);background:#0f3d22}
+.wt-how{margin-top:10px;font-size:12px}.wt-how summary{cursor:pointer;color:var(--mu);font-weight:700}.wt-how ol,.wt-how ul{margin:4px 0 6px;padding-left:18px;line-height:1.6}.wt-how li.ok{color:var(--ok)}.wt-how small{color:var(--mu)}
