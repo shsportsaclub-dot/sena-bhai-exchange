@@ -318,13 +318,12 @@ html[data-match-theme=night]{color-scheme:dark}
 [data-match-theme=day] #sport-directory button{color:#173b47;border-color:#c6dfe5}
 [data-match-theme=day] #sport-directory button:hover,[data-match-theme=day] #sport-directory button:focus-visible{background:#d9edf2}
 [data-match-theme=day] #sport-directory small{color:#335866}
-[data-match-theme=day] .mc-theme{background:#e1f1f5;color:#183e4a;border-color:#a4c7d0}
 [data-match-theme=day] .mc-shortcuts button{background:#e0f1f5;color:#174a58;border-color:#9bc6d0}
 [data-match-theme=day] .mc-layout{--mc-panel:#fff;--mc-team:#f3f9fa;--mc-line:#bfdae0;--mc-text:#133541;--mc-muted:#355765;--mc-vs:#186a7c}
 [data-match-theme=day] .mc-league h4{background:#11798b;color:white;border-radius:5px;padding:4px 7px}
-#hdr .mc-theme{flex:0 0 34px;margin-left:auto;border:1px solid #637f98;border-radius:7px;font-size:17px}
+#hdr .mc-theme{flex:0 0 34px;margin-left:auto;margin-right:-4px;border:0;background:transparent;color:#ffe094;font-size:16px;line-height:1}
 #hdr .mc-theme[hidden]{display:none}
-#hdr #wal{margin-left:0;padding:0 5px 0 8px;min-width:0;background:transparent;border-color:transparent}
+#hdr #wal{margin-left:0;padding:0 5px 0 1px;min-width:0;background:transparent;border-color:transparent}
 #hdr #wal>summary{display:flex;align-items:center;gap:7px;min-width:0;padding:0 1px}
 #hdr #pts{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .profile-avatar{width:34px;height:34px;flex:0 0 34px;display:grid;place-items:center;border-radius:50%;border:1px solid var(--gold);background:#1d1740;color:#fff;font-size:12px;font-weight:800;overflow:hidden}

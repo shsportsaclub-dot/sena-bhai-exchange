@@ -41,3 +41,19 @@ test('sports navigation reuses original sport artwork, including an independent 
   assert.match(code,/sportMark\(/);
   assert.match(app,/'kho-kho':'<path/);
 });
+test('the borderless theme shortcut shows the current mode and labels the next action',()=>{
+  const css=source('style.css');
+  const button={setAttribute(k,v){this[k]=v;}};
+  const fn=app.slice(app.indexOf('function setMatchTheme('),app.indexOf('const ls ='));
+  const ctx=vm.createContext({$:()=>button,document:{},ls:{set(){}}});
+  vm.runInContext(fn+"setMatchTheme('night')",ctx);
+  assert.equal(button.textContent,'🌙');
+  assert.equal(button['aria-label'],'Switch to Day mode');
+  vm.runInContext("setMatchTheme('day')",ctx);
+  assert.equal(button.textContent,'☀');
+  assert.equal(button['aria-label'],'Switch to Night mode');
+  const rules=css.match(/#hdr \.mc-theme\{([^}]+)\}/)?.[1]||'';
+  assert.match(rules,/border:0/);
+  assert.match(rules,/background:transparent/);
+  assert.doesNotMatch(css,/\[data-match-theme=day\] \.mc-theme\{[^}]*background:/);
+});
