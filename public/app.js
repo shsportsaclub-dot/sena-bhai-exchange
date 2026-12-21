@@ -92,13 +92,31 @@ window.addEventListener('pageshow', checkIdle);
 function androidDownloads() {
   return '<p class="form" style="margin-top:14px"><a class="btn ghost" href="/downloads/SenaBhai-test.apk" download="SenaBhai-test.apk">Download Sena Bhai Android APK</a><br><small class="sub">Android test build · Your device will ask before installation.</small></p>';
 }
+const eyeIcon='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="M3 3l18 18"/></svg>';
+function passwordInput(id,attrs){
+  return `<span class="password-field"><input id="${id}" type="password" ${attrs}><button type="button" class="password-eye" aria-label="Show password" aria-controls="${id}" aria-pressed="false" onclick="S.togglePassword('${id}',this)">${eyeIcon}</button></span>`;
+}
+S.togglePassword=(id,button)=>{
+  const field=document.getElementById?.(id)||$('#'+id);
+  if(!field)return;
+  const show=field.type==='password';
+  field.type=show?'text':'password';
+  button.setAttribute('aria-label',show?'Hide password':'Show password');
+  button.setAttribute('aria-pressed',String(show));
+};
+function loginScreenCode(previous=''){
+  const value=globalThis.crypto?.getRandomValues(new Uint32Array(1))[0]??Math.floor(Math.random()*900000);
+  let code=String(100000+value%900000);
+  if(code===previous)code=String(100000+(Number(code)-99999)%900000);
+  return code;
+}
 function ownerSetup(ticket) {
   $('#sport-drawer').open = false; $('#sport-drawer').hidden = $('#mc-theme').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true;
   $('#view').innerHTML = `<form class="login" id="owner-setup"><img src="logo.png" alt=""><h2>Set up Super Admin</h2>
     <p>New login ID: <b>superadmin</b></p>
     <p>This resets Sena Bhai Exchange’s old accounts, points, history and saved settings. It does not reset Scoring Heroes.</p>
-    <label for="new-owner-password">New password</label><input id="new-owner-password" type="password" autocomplete="new-password" minlength="10" maxlength="128" required placeholder="10+ characters, capital letter, number">
-    <label for="confirm-owner-password">Confirm password</label><input id="confirm-owner-password" type="password" autocomplete="new-password" required>
+    <label for="new-owner-password">New password</label>${passwordInput('new-owner-password','autocomplete="new-password" minlength="10" maxlength="128" required placeholder="10+ characters, capital letter, number"')}
+    <label for="confirm-owner-password">Confirm password</label>${passwordInput('confirm-owner-password','autocomplete="new-password" required')}
     <div id="owner-setup-status" class="err" role="status">Checking private setup link…</div>
     <button id="owner-submit" class="btn" type="submit" disabled>Reset &amp; Create Super Admin</button>
     <a href="/">Back to Login</a></form>`;
@@ -133,11 +151,24 @@ async function boot(notice = '') {
   }
   let need = false; try { need = (await api('/api/setup')).needAdmin; } catch { }
   $('#view').innerHTML = `<div class="login"><img src="logo.png" alt=""><h2 style="justify-content:center">${need ? 'Create the main admin' : 'Login'}</h2>
-  ${need ? '<input id="nm" placeholder="Your name" autocomplete="name">' : ''}<input id="uid" placeholder="User ID (name or email, no spaces)" autocapitalize="none" autocomplete="username"><input id="pw" type="password" placeholder="Password" autocomplete="${need ? 'new-password' : 'current-password'}">
+  ${need ? '<input id="nm" placeholder="Your name" autocomplete="name">' : ''}<input id="uid" placeholder="User ID (name or email, no spaces)" autocapitalize="none" autocomplete="username">${passwordInput('pw','placeholder="Password" autocomplete="'+(need?'new-password':'current-password')+'"')}
+  ${need?'':`<label for="sign-in-code-entry">Enter the code shown below</label><div class="screen-code-row"><output id="sign-in-code-display" aria-live="polite"></output><button type="button" class="mini-btn" id="sign-in-code-refresh">New code</button></div>
+  <input id="sign-in-code-entry" inputmode="numeric" maxlength="6" autocomplete="off" aria-describedby="screen-code-note"><p id="screen-code-note" class="sub">On-screen check. Not an SMS code.</p>`}
   <div class="err" id="err" role="status">${esc(notice)}</div><button class="btn" id="go">${need ? 'Create admin' : 'Login'}</button>
   <button type="button" class="btn ghost" id="guest" style="margin-top:8px">Continue as Guest</button>
   <p class="sub" style="margin-top:12px">Free points game for friends. No money.<br>${need ? 'This first account becomes the main admin.' : 'Ask your admin for an ID and password.'}</p>${androidDownloads()}</div>`;
+  let screenCode='',expiresAt=0;
+  const refreshScreenCode=()=>{
+    screenCode=loginScreenCode(screenCode);expiresAt=Date.now()+180000;
+    $('#sign-in-code-display').textContent=screenCode;$('#sign-in-code-entry').value='';
+  };
+  if(!need){refreshScreenCode();$('#sign-in-code-refresh').onclick=refreshScreenCode;}
   $('#go').onclick = async () => {
+    if(!need&&(Date.now()>=expiresAt||$('#sign-in-code-entry').value.trim()!==screenCode)){
+      $('#err').textContent='Enter the code currently shown on this screen.';
+      if(Date.now()>=expiresAt)refreshScreenCode();
+      $('#sign-in-code-entry').focus();return;
+    }
     $('#go').disabled = $('#guest').disabled = true;
     try { const j = need ? await api('/api/setup', { id: $('#uid').value, password: $('#pw').value, name: $('#nm').value }) : await api('/api/login', { id: $('#uid').value, password: $('#pw').value });
       TOKEN = j.token;
@@ -146,11 +177,13 @@ async function boot(notice = '') {
     } catch (e) {
       TOKEN = null; ME = null; ls.set('tok', null);
       if ($('#err')) $('#err').textContent = e.message;
+      if(!need)refreshScreenCode();
       $('#go').disabled = $('#guest').disabled = false;
     }
   };
   $('#guest').onclick = () => showGuest();
-  $('#pw').onkeydown = e => { if (e.key === 'Enter') $('#go').click(); };
+  $('#pw').onkeydown = e => { if(e.key==='Enter'){if(need)$('#go').click();else $('#sign-in-code-entry').focus();} };
+  if(!need)$('#sign-in-code-entry').onkeydown=e=>{if(e.key==='Enter')$('#go').click();};
 }
 function showGuest() {
   if (TOKEN || ME) return;
@@ -236,7 +269,19 @@ async function loadMatch() {
     if(slip)calc();
   } catch { }
 }
-async function loadMe() { if (checkIdle()) return; try { const j = await api('/api/me'); ME = j.me; SET = j.settings; setIdleClock(j); wallet(); } catch { } }
+async function loadMe() {
+  if(checkIdle())return;
+  const epoch=sessionEpoch;
+  try{
+    const j=await api('/api/me');
+    if(epoch!==sessionEpoch||!ME)return;
+    ME=j.me;SET=j.settings;setIdleClock(j);wallet();
+    if(ME.role==='user'&&ledger.id===ME.id&&ledger.summary){
+      ledger.summary.balance=ME.pts;
+      const field=$('#ledger-current-balance');if(field)field.textContent=showPoint(ME.pts)+' pts';
+    }
+  }catch{}
+}
 function profileInitials(name){const parts=String(name??'').trim().split(/[\s_-]+/u).filter(Boolean);const text=parts.length>1?parts[0]+' '+parts.at(-1):(parts[0]??'');const split=word=>Intl.Segmenter?Array.from(new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(word),x=>x.segment):Array.from(word);return (parts.length>1?text.split(' ').map(w=>split(w)[0]).join(''):split(text).slice(0,2).join('')).toLocaleUpperCase()||'?';}
 function paintProfileAvatar(name,id){
   const image=$('#profile-avatar-image'), initials=$('#profile-initials'), remove=$('#profile-photo-remove');
@@ -330,7 +375,7 @@ function scoreBannerHTML(m){
 }
 
 /* ---------- navigation ---------- */
-function go(tab, f) { if (tab === 'arcade' || (['admin','review'].includes(tab) && !management()) || (management() && !['admin','review','ledger','board','odds'].includes(tab)) || (GUEST && !['home','bets','ledger','rules'].includes(tab))) return; st.tab = tab; if (tab === 'odds') ODDS = {busy:true,data:null,error:false,retryReady:false}; if(tab==='bets') st.betFilter=['open','settled'].includes(f)?f:'all'; else if (tab === 'home') st.filter = f ?? null; if (tab !== 'match') { st.mid = null; CUR = null; } slipClose(); render(); scrollTo(0, 0); if (tab === 'home' || tab === 'review') loadList(); if (GUEST) return; if (tab === 'bets') bets(); if (tab === 'board') board(); if (tab === 'admin') admin(); if (tab === 'ledger') loadLedger(); if (tab === 'odds') loadOdds(); }
+function go(tab, f) { if (tab === 'arcade' || (['admin','review'].includes(tab) && !management()) || (management() && !['admin','review','ledger','board','odds'].includes(tab)) || (GUEST && !['home','bets','ledger','rules'].includes(tab))) return; st.tab = tab; if (tab === 'odds') ODDS = {busy:true,data:null,error:false,retryReady:false}; if(tab==='bets') {if(f==null)BETS_PAGE={};st.betFilter=['open','settled'].includes(f)?f:'all';} else if (tab === 'home') st.filter = f ?? null; if (tab !== 'match') { st.mid = null; CUR = null; } slipClose(); render(); scrollTo(0, 0); if (tab === 'home' || tab === 'review') loadList(); if (GUEST) return; if (tab === 'bets') bets(); if (tab === 'board') board(); if (tab === 'admin') admin(); if (tab === 'ledger') loadLedger(); if (tab === 'odds') loadOdds(); }
 function open(id) { if (management()) return; if(oddsChangeNoticeId!==id)oddsChangeNoticeId=null; USED=0; slipClose(); matchViewEpoch++; st.virtual = false; st.tv = true; st.tab = 'match'; st.mid = id; CUR = null; activeBallBanner = null; render(); scrollTo(0, 0); return loadMatch(); }
 async function openHomeQuote(event, button) {
   event.stopPropagation();
@@ -813,53 +858,80 @@ function receiptGroups(records, opts={}) {
 function matchReceipts(m){
   if(GUEST||ME?.role!=='user')return '';
   const records=MINE.filter(b=>b.mid===m.id);
-  if(!records.length)return '';
+  const history=`<button type="button" class="mini-btn" data-history-match="${esc(m.id)}" onclick="S.matchHistory(this.dataset.historyMatch)">Match History</button>`;
+  if(!records.length)return `<div class="mc-shortcuts">${history}</div>`;
   const scenarios=m.ended||m.marketClosed?[]:matchPointScenarios(records,m.teams.map(t=>t.n));
   const preview=scenarios.length?`<details class="card cashout-preview"><summary>Cash Out preview · points only</summary>
     <p class="sub">Net from your open match selections if either team wins. Fancy is separate. Viewing does not change points. ${scenarios[0].net===scenarios[1].net?'Both outcomes are already equal.':'The two outcomes are not yet equal.'}</p>
     <dl class="placed-figures">${scenarios.map(x=>`<div><dt>If ${esc(x.team)} wins</dt><dd><b class="${pointTone(x.net)}">${pointSign(x.net)}</b></dd></div>`).join('')}</dl></details>`:'';
-  return `<section class="match-placed" aria-labelledby="match-placed-title"><h2 id="match-placed-title" tabindex="-1">Your points on this match</h2>${receiptGroups(records,{ended:m.ended||m.marketClosed})}${preview}</section>`;
+  return `<section class="match-placed" aria-labelledby="match-placed-title"><h2 id="match-placed-title" tabindex="-1">Your points on this match</h2>${history}${receiptGroups(records,{ended:m.ended||m.marketClosed})}${preview}</section>`;
 }
 let BETS = [], BOARD = [], ADM = null, NEWCRED = null, PW_LATER = false;
 let BETS_PAGE={}, betsRequest=0;
-async function bets(older=false) {
+const istDate=(days=0)=>new Date(Date.now()+19800000+days*86400000).toISOString().slice(0,10);
+function localHistoryDefaults(){return {from:istDate(-9),to:istDate(),mid:'',matches:[]};}
+async function bets(older=false,query=null) {
   if(ME?.role!=='user')return;
   const filter=st.betFilter||'all', before=older?BETS_PAGE.next:null;
   if(older&&(!before||BETS_PAGE.busy||BETS_PAGE.filter!==filter))return;
   const epoch=sessionEpoch,seq=++betsRequest;
+  const current={...localHistoryDefaults(),...BETS_PAGE,...(query||{})};
   if(!older)BETS=[];
-  BETS_PAGE={filter,next:before,busy:true,error:''};
+  BETS_PAGE={...current,filter,next:before,busy:true,error:''};
   if(st.tab==='bets')render();
   try {
-    const params=new URLSearchParams({filter,limit:'50'});
+    const params=new URLSearchParams({filter,from:current.from,to:current.to,limit:'100'});
+    if(current.mid)params.set('mid',current.mid);
     if(before)params.set('before',before);
     const j=await api('/api/mybets?'+params);
     if(epoch!==sessionEpoch||seq!==betsRequest||!ME)return;
     BETS=older?[...BETS,...j.bets.filter(b=>!BETS.some(p=>p.id===b.id))]:j.bets;
     ME=j.me;
-    BETS_PAGE={filter,next:j.nextBefore,busy:false,error:''};
+    const matches=j.matches||[];
+    const chosen=current.mid&&current.matches?.find(m=>m.id===current.mid);
+    if(chosen&&!matches.some(m=>m.id===chosen.id))matches.unshift(chosen);
+    BETS_PAGE={...current,from:j.from,to:j.to,matches,filter,next:j.nextBefore,busy:false,error:''};
   }catch(e){
     if(epoch!==sessionEpoch||seq!==betsRequest||!ME)return;
-    BETS_PAGE={filter,next:before,busy:false,error:e.message};
+    BETS_PAGE={...current,filter,next:before,busy:false,error:e.message};
   }
   if(st.tab==='bets')render();
 }
 S.moreBets=()=>void bets(true);
 S.refreshBets=()=>void bets();
+S.historyDates=e=>{e.preventDefault();void bets(false,{from:$('#bets-from').value,to:$('#bets-to').value,mid:$('#bets-mid').value});};
+S.historyRecent=()=>void bets(false,localHistoryDefaults());
+S.matchHistory=mid=>{
+  if(ME?.role!=='user')return;
+  const chosen=CUR?.id===mid?CUR.teams?.map(t=>t.n).join(' vs '):null;
+  const time=CUR?.id===mid?mcTime(CUR):0, defaults=localHistoryDefaults();
+  const playedDay=time?new Date(time+19800000).toISOString().slice(0,10):'';
+  if(playedDay>=istDate(-365)&&playedDay<defaults.from){
+    const before=new Date(time+19800000-9*86400000).toISOString().slice(0,10);
+    defaults.from=before<istDate(-365)?istDate(-365):before;defaults.to=playedDay;
+  }
+  BETS_PAGE={...defaults,mid,matches:[{id:mid,name:chosen||mid}]};
+  go('bets','all');
+};
 async function board() { try { BOARD = (await api('/api/leaderboard')).top; render(); } catch { } }
 function betsV(){
   const o=BETS.filter(b=>!b.st),d=BETS.filter(b=>b.st);
   const mode=st.betFilter||'all';
   const filters=`<div class="mc-shortcuts" aria-label="Bet history filters">${[['all','All'],['open','Unsettled'],['settled','Settled']].map(([id,name])=>`<button type="button" aria-pressed="${mode===id}" onclick="S.go('bets','${id}')">${name}</button>`).join('')}</div>`;
+  const datesState={...localHistoryDefaults(),...BETS_PAGE};const oldest=istDate(-365),today=istDate();
+  const options=[...(datesState.matches||[])];if(datesState.mid&&!options.some(m=>m.id===datesState.mid))options.unshift({id:datesState.mid,name:datesState.mid});
+  const dates=`<form class="form" onsubmit="S.historyDates(event)"><div class="ledger-dates"><div><label for="bets-from">From</label><input type="date" id="bets-from" value="${esc(datesState.from)}" min="${oldest}" max="${today}" required></div><div><label for="bets-to">To</label><input type="date" id="bets-to" value="${esc(datesState.to)}" min="${oldest}" max="${today}" required></div></div>
+    <label for="bets-mid">Match</label><select id="bets-mid"><option value="">All matches</option>${options.map(m=>`<option value="${esc(m.id)}"${m.id===datesState.mid?' selected':''}>${esc(m.name)}</option>`).join('')}</select>
+    <button class="btn" type="submit">Show history</button> <button class="btn ghost" type="button" onclick="S.historyRecent()">Last 10 days</button><p class="sub">IST · Up to 360 days per search · 100 records per page</p></form>`;
   const paging=BETS_PAGE.busy?'<p role="status" class="sub">Loading history…</p>':BETS_PAGE.error?`<p role="alert" class="err">${esc(BETS_PAGE.error)} <button class="mini-btn" onclick="S.refreshBets()">Refresh history</button></p>`:BETS_PAGE.next?'<button type="button" class="btn ghost" onclick="S.moreBets()">Load older bets</button>':'';
-  if(!BETS.length&&(BETS_PAGE.busy||BETS_PAGE.error))return filters+paging;
-  return filters+(mode!=='settled'? `<h2>Open bets (${o.length})</h2>${receiptGroups(o,{includeMatch:true})||'<div class="card empty">No open bets</div>'}`:'')
+  if(!BETS.length&&(BETS_PAGE.busy||BETS_PAGE.error))return dates+filters+paging;
+  return dates+filters+(mode!=='settled'? `<h2>Open bets (${o.length})</h2>${receiptGroups(o,{includeMatch:true})||'<div class="card empty">No open bets</div>'}`:'')
    +(mode!=='open'?`<h2>Settled (${d.length})</h2>${receiptGroups(d,{includeMatch:true})||'<div class="card empty">Nothing settled yet</div>'}`:'')+paging;
 }
 function boardV() { const net = ME.won - ME.lost;
   return `${ME.role!=='user'?'':`<h2>My points</h2><div class="card"><table><tr><td>${esc(ME.name)} (${esc(ME.id)})</td><td><b style="color:var(--gold)">${fmt(ME.pts)}</b></td></tr><tr><td>In open bets</td><td>${fmt(ME.exposure)}</td></tr><tr><td>Won / Lost</td><td><span class="pos">+${fmt(ME.won)}</span> / <span class="neg">-${fmt(ME.lost)}</span></td></tr><tr><td>Net</td><td class="${net >= 0 ? 'pos' : 'neg'}">${net >= 0 ? '+' : ''}${fmt(net)}</td></tr></table></div>`}
   <h2>Leaderboard</h2><div class="card">${BOARD.length ? `<table><tr><th>#</th><th>Player</th><th>Points</th><th>Net</th></tr>${BOARD.map((u, i) => `<tr${u.id === ME.id ? ' style="background:#2b1250"' : ''}><td>${i + 1}</td><td>${esc(u.name)}</td><td>${fmt(u.pts)}</td><td class="${u.net >= 0 ? 'pos' : 'neg'}">${u.net >= 0 ? '+' : ''}${fmt(u.net)}</td></tr>`).join('')}</table>` : '<div class="empty">Loading…</div>'}</div>
-  <div class="form"><b>Change my password</b><div class="two" style="margin-top:8px"><input id="op" type="password" placeholder="Old password" autocomplete="current-password"><input id="np" type="password" placeholder="New password" autocomplete="new-password"></div><p class="sub">At least ${ME.role === 'user' ? 6 : 10} characters, including a capital letter and a number.</p><div class="err" id="perr"></div><button class="btn" onclick="S.adm.pw()">Save</button> <button class="btn ghost" onclick="S.logout()">Logout</button></div>`; }
+  <div class="form"><b>Change my password</b><div class="two" style="margin-top:8px">${passwordInput('op','placeholder="Old password" autocomplete="current-password"')}${passwordInput('np','placeholder="New password" autocomplete="new-password"')}</div><p class="sub">At least ${ME.role === 'user' ? 6 : 10} characters, including a capital letter and a number.</p><div class="err" id="perr"></div><button class="btn" onclick="S.adm.pw()">Save</button> <button class="btn ghost" onclick="S.logout()">Logout</button></div>`; }
 function rulesV() { return `${androidDownloads()}<div class="lock"><div>🔒</div><div><b>Free points only.</b> Your Admin adds demo points to your ID. No one can buy, sell, withdraw or transfer points. Points have no cash value.</div></div>
   <div class="card" style="padding:12px 14px"><div class="rules"><h2>How it works</h2><ul>
   <li><b>Back</b> = you think it will happen. Win: points × (odds − 1).</li><li><b>Lay</b> = you think it will not happen. Risk: points × (odds − 1). Win: your points.</li>
@@ -869,13 +941,13 @@ function rulesV() { return `${androidDownloads()}<div class="lock"><div>🔒</di
   <li>Only your available demo-point balance controls what you can use.</li></ul>
   <p>A free prediction game for friends. Nothing here has cash value.</p></div></div>`; }
 /* ---------- account ledger ---------- */
-const ledgerTime = at => new Date(at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'numeric',minute:'2-digit'})+' IST';
+const ledgerTime = at => new Date(at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit',hour12:true}).replace(/\b(am|pm)\b/i,s=>s.toUpperCase())+' IST';
 const showPoint = value => Number.isFinite(value) ? fmt(value) : '—';
 function ledgerRow(row) {
   const ts=esc(ledgerTime(row.at));
   if (['points','allocation','return'].includes(row.kind)) {
     const from=esc(row.fromAccount ?? 'Admin'), to=esc(row.toAccount ?? (row.kind==='return'?'Funding Admin reserve':'Player'));
-    return `<article class="form ledger-row"><b>${row.kind==='allocation'?'Admin allocation':row.kind==='return'?'Points returned':'Points grant'}</b><div>${from} → ${to} · ${showPoint(row.amount)} demo points</div><small class="sub">${ts}${row.funding==='super-unlimited'?' · Issued by Super Admin':''}</small></article>`;
+    return `<article class="form ledger-row"><b>${row.kind==='allocation'?'Admin allocation':row.kind==='return'?'Points returned':row.deposit==='refill'?'Refill points deposit':'Initial points deposit'}</b><div>${from} → ${to} · ${showPoint(row.amount)} demo points</div><small class="sub">${ts}${row.funding==='super-unlimited'?' · Issued by Super Admin':''}</small></article>`;
   }
   const price=row.marketType==='fancy' ? (row.line==null ? '—' : 'Line '+row.line) :
     (row.rate==null ? '—' : row.marketType==='bm' ? 'Rate '+row.rate+' / 100' : 'Odds '+row.rate);
@@ -883,26 +955,30 @@ function ledgerRow(row) {
     <b>${esc(row.match || row.matchId || 'Match not recorded')}</b>
     <div>${row.kind==='settled'?'Bet settled':'Bet placed'} · ${esc(row.market || 'Selection')} · ${esc(row.side||'')} ${esc(row.selection||'')}</div>
     <div>${esc(price)} · Stake ${showPoint(row.stake)} · Risk ${showPoint(row.risk)} · ${row.kind==='placed'?'Recorded':esc(row.status)}</div>
-    ${row.kind==='settled' ? `<div>Net result: ${row.profit>0?'+':''}${showPoint(row.profit)} demo points</div>` : ''}</article>`;
+    ${row.kind==='settled' ? `<div>Net result: <b class="${pointTone(row.profit)}">${row.profit>0?'↑ ':row.profit<0?'↓ ':''}${pointSign(row.profit)}</b></div>` : ''}</article>`;
 }
 function ledgerV() {
   const adminMode=ME.role==='admin'||ME.role==='super';
   const options=ledger.accounts.map(x=>`<option value="${esc(x.id)}"${ledger.id===x.id?' selected':''}>${esc(x.name)} (${esc(x.id)})</option>`).join('');
-  return `<h2>Account Ledger</h2><p class="sub">Recorded demo-point activity. Dates use IST. The default range is the last 7 days.</p>
+  const totals=ledger.summary;
+  const summary=totals?`<dl class="placed-figures" aria-label="Ledger summary"><div><dt>Profit ↑</dt><dd class="pos">${pointSign(totals.profit)}</dd></div><div><dt>Loss ↓</dt><dd class="neg">${pointSign(-totals.loss)}</dd></div><div><dt>Current balance</dt><dd id="ledger-current-balance">${showPoint(totals.balance)} pts</dd></div></dl>`:'';
+  const deposits=ledger.entries.filter(row=>row.kind==='points');
+  const activity=ledger.entries.filter(row=>row.kind!=='points');
+  return `<h2>Account Ledger</h2><p class="sub">Recorded points activity. Dates use IST. The default range is the last 10 days.</p>
     <form class="form" onsubmit="S.ledger.apply(event)">
-      <div class="ledger-dates"><div><label for="ledger-from">From</label><input type="date" id="ledger-from" value="${esc(ledger.from||'')}" required></div>
-      <div><label for="ledger-to">To</label><input type="date" id="ledger-to" value="${esc(ledger.to||'')}" required></div></div>
+      <div class="ledger-dates"><div><label for="ledger-from">From</label><input type="date" id="ledger-from" value="${esc(ledger.from||'')}" min="${istDate(-365)}" max="${istDate()}" required></div>
+      <div><label for="ledger-to">To</label><input type="date" id="ledger-to" value="${esc(ledger.to||'')}" min="${istDate(-365)}" max="${istDate()}" required></div></div>
       ${adminMode?`<label for="ledger-search">Find an account</label><input id="ledger-search" type="search" placeholder="Name or login ID" oninput="S.ledger.filter(this.value)"><label for="ledger-account">Account</label><select id="ledger-account"><option value="">All accessible accounts</option>${options}</select>`:''}
       <button class="btn" type="submit"${ledger.busy?' disabled':''}>Show records</button>
-      <button class="btn ghost" type="button" onclick="S.ledger.lastWeek()"${ledger.busy?' disabled':''}>Last 7 days</button>
+      <button class="btn ghost" type="button" onclick="S.ledger.lastWeek()"${ledger.busy?' disabled':''}>Last 10 days</button>
       <p class="err" role="status">${esc(ledger.error||'')}</p>
-    </form><div aria-live="polite">${ledger.entries.length?ledger.entries.map(ledgerRow).join(''):ledger.busy?'Loading records…':ledger.error?'':'No recorded activity in this date range.'}</div>
+    </form>${summary}<div aria-live="polite">${ledger.entries.length?(deposits.length?`<section aria-label="Points Deposits"><h3>Points Deposits</h3>${deposits.map(ledgerRow).join('')}</section>`:'')+activity.map(ledgerRow).join(''):ledger.busy?'Loading records…':ledger.error?'':'No recorded activity in this date range.'}</div>
     ${ledger.nextBefore?`<button class="btn ghost" onclick="S.ledger.more()"${ledger.busy?' disabled':''}>Load older records</button>`:''}`;
 }
 async function loadLedger(query=null,more=false) {
   if (!ME) return;
   const seq=++ledgerSeq, uid=ME.id, q=query??(ledger.from?{from:ledger.from,to:ledger.to,id:ledger.id}:{}), previous=ledger;
-  ledger={...previous,...q,busy:true,error:'',...(more?{}:{entries:[],nextBefore:null})};
+  ledger={...previous,...q,busy:true,error:'',...(more?{}:{entries:[],nextBefore:null,summary:null})};
   if(st.tab==='ledger')render();
   try{
     const params=new URLSearchParams();
@@ -1177,7 +1253,7 @@ function historyV() {
   ${error ? `<div class="err" role="alert">${esc(error)}</div>` : ''}
   ${bets.length ? `<div style="overflow-x:auto"><table><thead><tr><th>Player / Team or selection</th><th>Placed odds / rate</th><th>Points staked</th><th>Status</th></tr></thead><tbody>${bets.map(b => {
     const price = b.type === 'fancy' ? (b.line == null ? '—' : 'Line ' + b.line + (b.rate === 100 ? ' · 1:1' : '')) : (b.rate == null ? '—' : b.type === 'bm' ? b.rate + ' / 100' : String(b.rate));
-    const time = Number.isFinite(b.at) ? new Date(b.at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}) + ' IST' : '';
+    const time=Number.isFinite(b.at)?ledgerTime(b.at):'';
     return `<tr><td><b>${esc(b.uid)}</b> · ${esc(String(b.kind || '').toUpperCase())} ${esc(b.runner)}<div class="sub">${esc(b.match)} · ${esc(b.mkName)}${time ? ' · ' + esc(time) : ''}</div></td><td>${esc(price)}</td><td>${b.stake == null ? '—' : fmt(b.stake)}${b.risk != null && b.risk !== b.stake ? `<div class="sub">Risk ${fmt(b.risk)}</div>` : ''}</td><td>${esc(b.st || 'Open')}</td></tr>`;
   }).join('')}</tbody></table></div>` : `<div class="empty">${busy ? 'Loading bet history…' : loaded ? 'No bets recorded for this selection' : 'Choose a player or refresh history'}</div>`}
   ${next ? `<button class="btn ghost" onclick="S.adm.history(document.getElementById('history-id').value, true)" ${busy ? 'disabled' : ''}>Load older bets</button>` : ''}</div>`;
@@ -1220,22 +1296,22 @@ function adminV() {
   const totals = rows => rows.reduce((a,u)=>({count:a.count+(u.placementTotals?.count||0),points:a.points+(u.placementTotals?.points||0)}),{count:0,points:0});
   const stats = (summary={}) => `${fmt(summary.points)} points placed · ${fmt(summary.count)} recorded placements`;
   const summary = owner ? `<section class="card" aria-label="Exchange totals" style="padding:12px"><b>Exchange totals</b><p>${stats(ADM.placementTotals)}</p><small class="sub">All recorded placements across users</small></section>` : '';
-  const actions = u => `${(u.role==='admin'?u.budget:u.pts)>0 ? `<button class="mini-btn" onclick="S.adm.returnPoints(this,'${u.id}',${u.role==='admin'?u.budget:u.pts})">Return Points</button> ` : ''}<button class="mini-btn" onclick="S.adm.reset('${u.id}')">New password</button> <button class="mini-btn ${u.blocked ? '' : 'red'}" onclick="S.adm.block('${u.id}',${!u.blocked})">${u.blocked ? 'Unblock' : 'Block'}</button>`;
+  const actions = u => `${(u.role==='admin'?u.budget:u.pts)>0 ? `<button class="mini-btn" onclick="S.adm.returnPoints(this,'${u.id}',${u.role==='admin'?u.budget:u.pts})" title="Return points"><span aria-hidden="true">−</span> Return Points</button> ` : ''}<button class="mini-btn" onclick="S.adm.reset('${u.id}')">Reset Password</button> <button class="mini-btn ${u.blocked ? '' : 'red'}" onclick="S.adm.block('${u.id}',${!u.blocked})" aria-label="${u.blocked?'Unblock account':'Block account'}" title="${u.blocked?'Unblock account':'Block account'}"><span aria-hidden="true">${u.blocked?'✓':'⊘'}</span></button> <button type="button" class="mini-btn red" data-delete-account="${esc(u.id)}" onclick="S.adm.deleteAccount(this,this.dataset.deleteAccount)" aria-label="Delete Account" title="Delete Account"><span aria-hidden="true">🗑</span></button>`;
   const rows = (list, kind) => list.length ? list.map(u => `<div class="form" data-account-search="${esc(u.name+' '+u.id)}" style="margin:8px 0"><b>${esc(u.name)}</b> <span class="sub">${esc(u.id)}${u.blocked ? ' · BLOCKED' : ''}</span><p>${kind === 'admin' ? 'Remaining allocation: ' + fmt(u.budget) + ' · Users: ' + fmt(u.userCount||0) : owner ? stats(u.placementTotals) : 'Balance: ' + fmt(u.pts) + ' · ' + stats(u.placementTotals)}</p>
-    ${u.blocked ? '' : kind === 'admin' ? `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}',true)">Allocate Points</button> ` : `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}')">Add Points</button> `}${kind==='user'&&!owner?`<button type="button" class="mini-btn" data-history-player="${esc(u.id)}" onclick="S.adm.openPlayerHistory(this.dataset.historyPlayer)">View Bet History</button> `:''}${actions(u)}</div>`).join('') : '<p class="sub">No accounts yet.</p>';
-  const group=(label,list,adminAccount)=>`<section class="account-group"><h3>${esc(label)} · ${fmt(list.length)} users</h3><p class="sub">${stats(totals(list))}</p>${adminAccount?rows([adminAccount],'admin'):''}${rows(list,'user')}</section>`;
+    ${u.blocked ? '' : kind === 'admin' ? `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}',true)"><span aria-hidden="true">+</span> Allocate Points</button> ` : `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}')"><span aria-hidden="true">+</span> Add Points</button> `}${kind==='user'&&!owner?`<button type="button" class="mini-btn" data-history-player="${esc(u.id)}" onclick="S.adm.openPlayerHistory(this.dataset.historyPlayer)">View Bet History</button> `:''}${actions(u)}</div>`).join('') : '<p class="sub">No accounts yet.</p>';
+  const group=(label,list,adminAccount)=>`<section class="account-group" data-account-group><h3>${esc(label)} · ${fmt(list.length)} users</h3><p class="sub">${stats(totals(list))}</p>${adminAccount?rows([adminAccount],'admin'):''}${rows(list,'user')}</section>`;
   const grouped=owner?[
     ...admins.map(a=>group(a.name+' ('+a.id+')',users.filter(u=>u.managerId===a.id),a)),
     ...(users.some(u=>u.managerId===ME.id)?[group('Created by Super Admin',users.filter(u=>u.managerId===ME.id))]:[]),
     ...(users.some(u=>!u.managerId)?[group('Manager not recorded',users.filter(u=>!u.managerId))]:[])
   ].join(''):rows(users,'user');
-  const listing = `<label for="account-search">Find an account</label><input type="search" id="account-search" placeholder="Name or login ID" oninput="S.adm.filter(this.value)">
+  const listing = `<section class="account-search-panel" aria-label="Find User"><label for="account-search">Find User</label><div><span aria-hidden="true">⌕</span><input type="search" id="account-search" placeholder="Search by name or Login ID" oninput="S.adm.filter(this.value)"></div></section>
     <p id="account-no-match" class="sub" hidden>No matching accounts.</p>
     <h2>${owner ? 'Admins and their users' : 'My Users'} (${users.length})</h2>${grouped||'<p class="sub">No accounts yet.</p>'}`;
   return `${heading}${accountsError ? retry : ''}${summary}${owner?listing:''}
     <h2 id="user-accounts">Create Account</h2><div class="form">${NEWCRED ? `<div class="cred">ID: ${esc(NEWCRED.id)}<br>Temporary password: ${esc(NEWCRED.pw)}<br><span class="sub">Share privately with this account holder. They will be prompted to change it.</span> <button class="mini-btn" onclick="S.adm.hideCredential()">Hide</button></div>` : ''}
     <div class="two"><div><label for="cn">Name</label><input id="cn" placeholder="Account name"></div><div><label for="ci">Login ID</label><input id="ci" placeholder="e.g. ravi01" autocapitalize="none"></div></div>
-    <label for="cp">Temporary password (optional)</label><input id="cp" type="password" autocomplete="new-password" placeholder="Leave blank for a unique password"><div class="sub">User: 6+ characters. Admin: 10+. Both need a capital letter and a number.</div>
+    <label for="cp">Temporary password (optional)</label>${passwordInput('cp','autocomplete="new-password" placeholder="Leave blank for a unique password"')}<div class="sub">User: 6+ characters. Admin: 10+. Both need a capital letter and a number.</div>
     <div class="err" id="cerr" role="status"></div><button class="btn" onclick="S.adm.create('user')">Create User</button> ${owner ? `<button class="btn ghost" onclick="S.adm.create('admin')">Create Admin</button>` : ''}</div>
     ${owner?'':listing}
     ${historyV()}${owner ? liveTvAdminV() : ''}`;
@@ -1243,9 +1319,19 @@ function adminV() {
 S.adm.filter = value => {
   const needle=value.trim().toLocaleLowerCase(),rows=[...document.querySelectorAll('[data-account-search]')];
   for(const row of rows)row.hidden=!row.dataset.accountSearch.toLocaleLowerCase().includes(needle);
+  for(const group of document.querySelectorAll('[data-account-group]'))group.hidden=!!needle&&![...group.querySelectorAll('[data-account-search]')].some(row=>!row.hidden);
   $('#account-no-match').hidden=!needle||rows.some(x=>!x.hidden);
 };
 S.adm.create = async role => { try { const j = await api('/api/admin/create', { name: $('#cn').value, id: $('#ci').value, password: $('#cp').value, role }); NEWCRED = { id: j.user.id, pw: j.password }; await admin(); } catch (e) { $('#cerr').textContent = e.message; } };
+S.adm.deleteAccount=async(button,id)=>{
+  const confirmation=prompt('Delete '+id+'? The ID cannot sign in or be reused. Existing records follow the retention policy. Type the exact account ID to confirm.');
+  if(confirmation===null)return;
+  if(confirmation!==id)return toast('Account ID does not match. Nothing was deleted.');
+  button.disabled=true;
+  try{await api('/api/admin/delete-account',{id,confirmation});await admin();toast('Account deleted');}
+  catch(e){toast(e.message);}
+  finally{button.disabled=false;}
+};
 S.adm.history = loadHistory;
 S.adm.openPlayerHistory = uid => {
   if(ME?.role!=='admin'||!ADM?.users.some(u=>u.role==='user'&&u.id===uid))return;
@@ -1285,11 +1371,11 @@ S.adm.grant = async (button, id, allocate=false) => {
   finally { button.disabled=false; }
 };
 S.adm.returnPoints = async (button,id,balance) => {
-  const raw=prompt('Points to return from '+id+' to the original funding reserve. Leave the full amount to reset this balance to zero.',String(balance));
+  const raw=prompt('How many points should be returned from '+id+'? Current balance: '+fmt(balance)+' points. Enter the exact amount.','');
   if(raw===null)return;
   const amount=Number(raw);
   if(!/^\d+$/.test(raw.trim())||!Number.isSafeInteger(amount)||amount<1||amount>balance)return toast('Enter whole points within the displayed balance');
-  if(!confirm('Return '+fmt(amount)+' demo points from '+id+' to the original funding reserve?'))return;
+  if(!confirm('Return '+fmt(amount)+' points from '+id+'? The balance will be '+fmt(balance-amount)+' points.'))return;
   const key=JSON.stringify([ME.id,'return',id,amount,balance]),requestId=pendingGrants.get(key)??crypto.randomUUID();
   pendingGrants.set(key,requestId);button.disabled=true;
   try {await api('/api/admin/reset-points',{id,expected:balance,amount,requestId});pendingGrants.delete(key);await admin();toast(fmt(amount)+' demo points returned');}
@@ -1552,7 +1638,7 @@ if(loadedWebRevision && validWebRevision(loadedWebRevision)){
     if(ME && (!TOKEN || management() || touching)) return false;
     const loginButton=$('#go');
     if(!ME&&!GUEST&&(!loginButton||loginButton.disabled))return false;
-    return !$('#uid')?.value&&!$('#pw')?.value&&!$('#nm')?.value;
+    return !$('#uid')?.value&&!$('#pw')?.value&&!$('#nm')?.value&&!$('#sign-in-code-entry')?.value;
   }
   async function checkWebRelease(){
     const now=Date.now();

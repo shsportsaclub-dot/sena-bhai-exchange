@@ -17,6 +17,7 @@ import { createOddsTab } from './odds-tab.mjs';
 import { rememberResult, recentResults } from './result-archive.mjs';
 import { officialTests, missingOfficialTests } from './official-test-results.mjs';
 import { createWebRelease } from './web-release.mjs';
+import { retainedPlacements,historyDates } from './history-retention.mjs';
 const iptvSync = createProgrammeSync({
   config:process.env.SENA_IPTV_PROGRAMMES_JSON,
   guideUrl:process.env.SENA_IPTV_GUIDE_URL
@@ -206,7 +207,7 @@ R['POST /api/owner-setup'] = async (req, b) => {
 };
 R['POST /api/login'] = (req, b) => {
   const u = db.users[String(b.id || '').trim().toLowerCase()];
-  if (!u || hashPw(b.password, u.salt) !== u.hash) return [401, { error: 'Wrong ID or password' }];
+  if (!u || u.deletedAt || hashPw(b.password, u.salt) !== u.hash) return [401, { error: 'Wrong ID or password' }];
   if (u.blocked) return [403, { error: 'This ID is blocked. Contact the admin.' }];
   daily(u); return [200, { token: sign(u.id), me: pub(u) }];
 };
@@ -344,15 +345,26 @@ R['GET /api/mybets'] = (req,b) => {
   const u=who(req); if(!u)return [401,{error:'Login'}];
   const filter=b.filter||'all';
   if(!['all','open','settled'].includes(filter))return [400,{error:'Invalid history filter'}];
-  const visible=x=>x.uid===u.id&&(filter==='all'||(filter==='open'?!x.st:!!x.st));
-  const limit=Math.min(300,Math.max(1,Math.trunc(Number(b.limit))||300));
+  const match=String(b.mid||'').trim();
+  if(match.length>180)return [400,{error:'Invalid Match ID'}];
+  const dateMode=Object.hasOwn(b,'from')||Object.hasOwn(b,'to');
+  const dates=dateMode?historyDates(b):null;
+  if(dateMode&&!dates)return [400,{error:'Choose a date range within the last year, up to 360 days'}];
+  const ownInRange=x=>x.uid===u.id&&(!dates||(Number.isSafeInteger(x.at)&&x.at>=dates.start&&x.at<dates.end));
+  const visible=x=>ownInRange(x)&&(!match||x.mid===match)&&(filter==='all'||(filter==='open'?!x.st:!!x.st));
+  const limit=dateMode?100:Math.min(300,Math.max(1,Math.trunc(Number(b.limit))||300));
+  const uniqueMatches=new Map();
+  if(dateMode)for(let i=db.bets.length-1;i>=0;i--){
+    const r=db.bets[i];
+    if(ownInRange(r)&&r.mid&&!uniqueMatches.has(r.mid))uniqueMatches.set(r.mid,{id:r.mid,name:r.match||r.mid});
+  }
   const index=b.before?db.bets.findIndex(x=>visible(x)&&x.id===b.before):db.bets.length;
   if(index<0)return [400,{error:'History changed; refresh to start again'}];
   const bets=[];
   for(let i=index-1;i>=0&&bets.length<=limit;i--)if(visible(db.bets[i]))bets.push(db.bets[i]);
   const more=bets.length>limit;
   if(more)bets.pop();
-  return [200,{bets,nextBefore:more?bets.at(-1).id:null,me:pub(u)}];
+  return [200,{bets,nextBefore:more?bets.at(-1).id:null,me:pub(u),...(dates?{from:dates.from,to:dates.to,matches:[...uniqueMatches.values()]}:{})}];
 };
 R['GET /api/leaderboard'] = () => [200, { top: [] }];
 /* admin */
@@ -381,10 +393,11 @@ R['POST /api/admin/match-visibility'] = admin(async (me,b)=>{
 });
 R['GET /api/admin/users'] = admin(me => {
   const all=Object.values(db.users), superUser=me.role==='super';
-  const visible=all.filter(u=>superUser?u.role!=='super':ownPlayer(me,u));
+  const scoped=all.filter(u=>superUser?u.role!=='super':ownPlayer(me,u));
+  const visible=scoped.filter(u=>!u.deletedAt);
   const counts=new Map();
   if(superUser)for(const u of visible)if(u.role==='user'&&u.by)counts.set(u.by,(counts.get(u.by)||0)+1);
-  const totalsByPlayer=new Map(visible.filter(u=>u.role==='user').map(u=>[u.id,{count:0,points:0}]));
+  const totalsByPlayer=new Map(scoped.filter(u=>u.role==='user').map(u=>[u.id,{count:0,points:0}]));
   const placementTotals={count:0,points:0};
   for(const row of db.bets){
     const own=totalsByPlayer.get(row.uid);
@@ -470,7 +483,7 @@ R['POST /api/admin/grant-points'] = admin((me,b) => {
 });
 R['POST /api/admin/reset-points'] = admin(async (me,b) => {
   const u=account(b.id);
-  if (!ownPlayer(me,u) && !(me.role==='super' && u?.role==='admin')) return [404,{error:'No such account you manage'}];
+  if (u?.deletedAt || (!ownPlayer(me,u) && !(me.role==='super' && u?.role==='admin'))) return [404,{error:'No such account you manage'}];
   if (typeof b.requestId!=='string' || !/^[a-zA-Z0-9-]{8,64}$/.test(b.requestId)) return [400,{error:'Invalid return request ID'}];
   db.pointGrants ??= [];
   const prev=db.pointGrants.find(x=>x.resetBy===me.id && x.requestId===b.requestId);
@@ -488,21 +501,37 @@ R['POST /api/admin/reset-points'] = admin(async (me,b) => {
      (u.role==='admin'?g.kind==='allocation':(!g.kind||g.kind==='grant'))).map(g=>g.grantedBy));
   if (recipientIds.size!==1) return [409,{error:'A single original funding account could not be verified. No points were moved.'}];
   const recipient=account([...recipientIds][0]);
-  if(!isAdmin(recipient)||recipient.id===u.id||(recipient.role==='admin'&&!Number.isSafeInteger(budget(recipient)+amount))) return [409,{error:'Original funding reserve could not be verified'}];
+  if(!isAdmin(recipient)||recipient.deletedAt||recipient.id===u.id||(recipient.role==='admin'&&!Number.isSafeInteger(budget(recipient)+amount))) return [409,{error:'Original funding reserve could not be verified'}];
   if(u.role==='admin')u.pointBudget=balance-amount;else u.pts=balance-amount;
   // A return to the issuer remains in the ledger; only finite Admin allocations get a balance credit.
   if(recipient.role==='admin')recipient.pointBudget=budget(recipient)+amount;
   db.pointGrants.push({kind:'return',grantedBy:u.id,playerId:recipient.id,resetBy:me.id,expected:balance,full:amount===balance,amount,requestId:b.requestId,at:Date.now()});
   return await flush()?reply(amount):[503,{error:'Storage unavailable; return not confirmed'}];
 });
+R['POST /api/admin/delete-account'] = admin(async (me,b) => {
+  const u=account(b.id);
+  if(!ownPlayer(me,u)&&!(me.role==='super'&&u?.role==='admin'))return [404,{error:'No such account you manage'}];
+  if(b.confirmation!==u.id)return [400,{error:'Enter the exact account ID to confirm deletion'}];
+  if(u.deletedAt)return [200,{deleted:true}];
+  if(u.pts!==0||(u.role==='admin'&&budget(u)!==0)||db.bets.some(row=>row.uid===u.id&&!row.st))
+    return [409,{error:'Settle open records and return this account’s points before deleting it'}];
+  if(u.role==='admin'&&Object.values(db.users).some(child=>child.by===u.id&&!child.deletedAt))
+    return [409,{error:'This Admin still manages active player accounts'}];
+  const removed={id:u.id,role:u.role,by:u.by,created:u.created,deletedAt:Date.now(),deletedBy:me.id,blocked:true,pts:0,won:0,lost:0,n:0};
+  // Keep the immutable ID and ownership only, so retained history cannot attach to a new login.
+  db.users[u.id]=removed;
+  if(await flush())return [200,{deleted:true}];
+  if(db.users[u.id]===removed)db.users[u.id]=u;
+  return [503,{error:'Storage unavailable; account deletion not confirmed'}];
+});
 R['POST /api/admin/reset'] = admin((me,b) => {
   const u=account(b.id);
-  if (!ownPlayer(me,u) && !(me.role === 'super' && u?.role === 'admin')) return [404,{error:'No such ID'}];
+  if (u?.deletedAt || (!ownPlayer(me,u) && !(me.role === 'super' && u?.role === 'admin'))) return [404,{error:'No such ID'}];
   const pw=randPw(); replacePassword(u,pw,true); save(); return [200,{password:pw}];
 });
 R['POST /api/admin/block'] = admin((me,b) => {
   const u=account(b.id);
-  if (!ownPlayer(me,u) && !(me.role === 'super' && u?.role === 'admin')) return [404,{error:'No such ID'}];
+  if (u?.deletedAt || (!ownPlayer(me,u) && !(me.role === 'super' && u?.role === 'admin'))) return [404,{error:'No such ID'}];
   u.blocked=!!b.blocked; save(); return [200,{user:pub(u)}];
 });
 R['GET /api/admin/bets'] = admin((me, b) => {
@@ -541,6 +570,15 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '
 const hits = new Map();
 const limited = (k, n, ms) => { const now = Date.now(), a = (hits.get(k) || []).filter(t => now - t < ms); a.push(now); hits.set(k, a); return a.length > n; };
 await load();
+async function pruneHistory(){
+  if(storageFailed||ownerResetInFlight)return;
+  const retained=retainedPlacements(db.bets);
+  if(retained.length===db.bets.length)return;
+  db.bets=retained;
+  await flush();
+}
+await pruneHistory();
+setInterval(pruneHistory,60_000).unref();
 http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x'), key = req.method + ' ' + u.pathname, ip = req.headers['x-forwarded-for']?.split(',')[0] || req.socket.remoteAddress;
   const send = (code, obj) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj)); };
