@@ -16,3 +16,7 @@ export function marketClosed(m){
  return !!(m?.started&&m.inn===1&&/^(?:t20|odi|t10)$/i.test(m.fmt||'')&&
    Number.isSafeInteger(target)&&target>0&&Number.isSafeInteger(m.sc?.[1]?.r)&&m.sc[1].r>=target);
 }
+
+export function isSuperOverPhase(m){
+ return [m?.stage,m?.statusText,m?.status,m?.marketFinal].some(x=>/\bsuper[- ]over\b/i.test(String(x??'')));
+}

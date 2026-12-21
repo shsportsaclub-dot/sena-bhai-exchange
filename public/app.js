@@ -44,7 +44,7 @@ async function api(p, body, autoLogout = true) {
   } finally { if(body) pendingWrites--; }
 }
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('on'), 2600); }
-window.S = { go, open, toggleMatchTheme, pageFixtures, closeProfile, profileGo, openHomeQuote, claimTv, showVirtual: () => { st.virtual = true; render(); }, slipOpen, slipClose, place, setStake, addStake, logout, exitGuest, arcadeAction, sport, filterSports, reviewMatch, reviewBack, loadReview, filterReview, jumpReview, loadOdds, setMatchSuspension, adm: {} };
+window.S = { go, open, toggleMatchTheme, pageFixtures, closeProfile, profileGo, openHomeQuote, claimTv, showVirtual: () => { st.virtual = true; render(); }, slipOpen, slipClose, place, setStake, addStake, logout, exitGuest, arcadeAction, sport, filterSports, reviewMatch, reviewBack, loadReview, filterReview, jumpReview, loadOdds, setMatchSuspension, setVisibility, adm: {} };
 
 /* ---------- idle session ---------- */
 const SESSION_PACE_MS = 5000;
@@ -455,7 +455,7 @@ function mcLayout(list,finished){
 function home() {
   const F = st.filter, list = LIST.filter(m => !m.demo).filter(m => F === 'inplay' ? m.started && !isClosed(m) : F === 'upcoming' ? !m.started && !isClosed(m) : F === 'done' ? isResult(m) : F === 'tests' ? !isClosed(m)&&/\btest\b/i.test(m.fmt) : !isResult(m));
   const unavailableSport = SPORT_DIRECTORY.find(([id]) => id !== 'all' && F === id)?.[1];
-  let h = GUEST ? '<div class="banner"><p>Guest preview · <b>1,000 demo points</b> · <button type="button" class="mini-btn" onclick="S.exitGuest()">Sign in</button></p></div>' : '<div class="banner"><p>Free points only · <b>no money, no deposits, no withdrawals</b>.</p></div>';
+  let h = GUEST ? '<div class="banner"><p>Guest preview · <b>1,000 demo points</b> · <button type="button" class="mini-btn" onclick="S.exitGuest()">Sign in</button></p></div>' : '';
   h += `<div class="mc-shortcuts"><button type="button" onclick="S.go('home','tests')">Test Matches</button><button type="button" onclick="S.go('home','done')">Results</button></div>`;
   if (unavailableSport) return h + '<h2>' + unavailableSport + '</h2><div class="card empty">No feed connected for this sport.</div>';
   if ((SOURCE === 'demo' || SOURCE === 'unavailable') && F !== 'done') return h + '<div role="status" class="card empty">Match feed unavailable. Try again shortly.</div>';
@@ -558,7 +558,7 @@ function match() {
     else if (!official && m.live && m.started && !isClosed(m) && st.virtual) h += `<div class="tvbox"><iframe title="Scoring Heroes Virtual Live" src="https://scoring-heroes-api.onrender.com/virtual-live.html?id=${encodeURIComponent(m.id)}&lang=en" allow="autoplay; fullscreen" allowfullscreen></iframe></div><p class="sub">Virtual Live · simulation, not match footage.</p>`;
     else if (!official) h += `<div class="tvbox"><div class="empty">No authorized TV stream is attached to this match.${m.live && m.started && !isClosed(m) ? '<br><button class="btn ghost" onclick="S.showVirtual()">Open Virtual Live</button>' : ''}</div></div>`;
   }
-  if (m.oddsSource==='exchange'&&!mayPick(m)) return h+(m.rateSuspended?'<p class="sub">Placement suspended by management.</p>':'')+reviewOdds(m,'exchange');
+  if (m.oddsSource==='exchange'&&!mayPick(m)) return h+(m.rateSuspended?'<p class="sub">Placement suspended by management.</p>':m.started?'<p class="sub">Odds suspended · Live score remains available.</p>':'')+reviewOdds(m,'exchange');
   h += m.oddsSource==='exchange'?'<p class="sub">Verified market rates · points only</p>':'<p class="sub" aria-label="Demo odds">Demo odds</p>';
   for (const mk of m.markets ?? []) {
     const off = m.susp;
@@ -822,6 +822,28 @@ async function setMatchSuspension(suspend){
   }catch(e){if(epoch===sessionEpoch)toast(e.message);}
   finally{matchSuspensionBusy=false;if(epoch===sessionEpoch&&st.tab==='review'&&review.match?.id===mid){render();void loadReviewScore();}}
 }
+let visibilityBusy=false;
+async function setVisibility(show){
+  if(!management()||st.tab!=='review'||!review.match||typeof show!=='boolean'||visibilityBusy)return;
+  const mid=review.match.id, epoch=sessionEpoch;
+  visibilityBusy=true;
+  try{
+    const response=await api('/api/admin/match-visibility',{id:mid,show});
+    if(epoch!==sessionEpoch||st.tab!=='review'||review.match?.id!==mid)return;
+    if(reviewFeed?.detail)reviewFeed.detail.visibilityControl=response.control;
+    review.match.visibilityControl=response.control;
+    toast(response.control.hidden?'Match hidden for this scope':'Match visible for this scope');
+  }catch(e){if(epoch===sessionEpoch)toast(e.message);}
+  finally{visibilityBusy=false;if(epoch===sessionEpoch&&st.tab==='review'&&review.match?.id===mid){render();void loadReviewScore();}}
+}
+function matchVisibilityControl(detail){
+  const c=detail?.visibilityControl;
+  if(!management()||!c)return '';
+  const blocked=ME.role==='admin'&&c.globalHidden, scope=ME.role==='super'?'All viewers':'Your users only';
+  const desc=blocked?'Hidden by Super Admin':c.hidden?'Match hidden':'Match visible';
+  return `<div class="form match-visibility-control"><b>Show / Hide match · ${scope}</b><p class="sub">${desc} · Independent of odds availability.</p>
+    <button type="button" class="mini-btn" onclick="S.setVisibility(${!!c.ownHidden})" ${blocked||visibilityBusy?'disabled':''}>${c.ownHidden?'Show match':'Hide match'}</button></div>`;
+}
 function matchSuspensionControl(detail){
   const c=detail?.rateControl;
   if(!management()||!c)return '';
@@ -861,7 +883,7 @@ function reviewLivePanel(m) {
   return `<section id="review-summary" tabindex="-1" aria-label="Match score"><h2>Match score</h2>${board}
     <p class="sub">${esc(detail.status || '')}${current?.error ? ' · Updates unavailable' : ''}</p></section>
     ${isClosed(detail) ? '' : approvedIptvFrame(current?.error ? null : current?.detail) || officialBroadcast(m)}
-    <div id="review-rates" tabindex="-1">${matchSuspensionControl(detail)}${reviewOdds(current?.error ? null : current?.detail, detail.oddsSource)}</div>`;
+    <div id="review-rates" tabindex="-1">${matchVisibilityControl(detail)}${matchSuspensionControl(detail)}${reviewOdds(current?.error ? null : current?.detail, detail.oddsSource)}</div>`;
 }
 const reviewClock = new Intl.DateTimeFormat('en-IN', { timeZone:'Asia/Kolkata', day:'2-digit', month:'short', year:'numeric', hour:'numeric', minute:'2-digit', second:'2-digit', hour12:true });
 const reviewTime = at => Number.isFinite(at) && Math.abs(at) <= 8.64e15 ? reviewClock.format(at) + ' IST' : 'Time not recorded';

@@ -98,20 +98,30 @@ export function profitIf(b, winName) {
 export function settleOutcome(b, m) {
   if (b.type === 'fancy') {
     if (b.o) {
-      const s = m.sc[b.inn]; if (!s) return null;
-      const done = s.b >= b.o * 6 || m.inn > b.inn || m.ended || s.w >= 10;
-      if (!done) return null; const runs = (m.overRuns || {})[b.inn + '_' + b.o] ?? s.r;
-      return (b.kind === 'yes') === (runs >= b.line) ? b.stake : -b.stake;
+      const s=m.sc?.[b.inn], target=b.o*6, recorded=m.overRuns?.[b.inn+'_'+b.o];
+      if(!Number.isSafeInteger(target)||target<6)return null;
+      if(Number.isSafeInteger(recorded)&&recorded>=0)
+        return (b.kind==='yes')===(recorded>=b.line)?b.stake:-b.stake;
+      // Never substitute a later cumulative innings score for the missing session checkpoint.
+      if(m.ended&&m.winner!=null&&Number.isSafeInteger(s?.b)&&s.b<target
+         && (s.b>0||m.inn>b.inn||m.winner===-1))return 0;
+      return null;
     }
     if (b.player) {
       const p = m.inn === b.inn ? (m.allBat || []).find(x => x.name === b.player) : null;
       if (p && p.r >= b.line) return b.kind === 'yes' ? b.stake : -b.stake;
-      if (m.inn > b.inn || m.ended || (p && p.out)) return b.kind === 'no' ? b.stake : -b.stake;
+      if(p?.out) return b.kind==='no'?b.stake:-b.stake;
+      if(m.ended&&m.winner===-1&&p) return 0;
+      if(m.ended&&m.winner!=null&&m.winner!==-1&&p) return b.kind==='no'?b.stake:-b.stake;
+      // A missing historical batter is not evidence of a losing selection.
+
       return null;
     }
     return null;
   }
-  if (!m.ended || m.winner == null) return null;
-  if (m.winner === -1) return 0;
+  if (!m.ended) return null;
+  // A declared Super Over winner does not turn the tied regulation market into a win.
+  if (/\b(?:won|wins)(?: (?:in|after|via|on|by winning))? (?:the |a )?super[- ]over\b/i.test(m.statusText??'') || m.winner===-1) return 0;
+  if (m.winner == null) return null;
   return profitIf(b, m.teams[m.winner].n);
 }
