@@ -209,3 +209,5 @@ header .logo{height:62px;margin:-4px 0 -2px;filter:drop-shadow(0 2px 4px #0008)}
 .numbered-record .row-number{display:inline-block;background:#253654;color:#e4f0ff;font-weight:700;border-radius:5px;padding:3px 6px;margin:0 7px 5px 0;font-size:12px}.numbered-record b{overflow-wrap:anywhere}
 
 .review-match-card{padding:10px 12px;margin:0 0 10px}.review-card-top{display:flex;align-items:center;justify-content:space-between;gap:8px}.review-card-top button{min-height:40px;text-align:left;min-width:0;overflow-wrap:anywhere}.review-match-card p{margin:4px 0}.review-card-score{font-weight:700}.review-card-score:empty{display:none}.review-match-card .review-odds th,.review-match-card .review-odds td{padding:4px 6px}
+
+.review-match-card{cursor:pointer}.review-match-card:focus-within{outline:2px solid var(--gold);outline-offset:2px}

@@ -263,3 +263,28 @@ test('management match list displays real scores and read-only demo odds before 
   assert.match(html,/Market suspended/);
   assert.doesNotMatch(html,/8\.42|9\.43|data-match-id="fake"|slipOpen|Place bet/);
 });
+
+test('the match card itself opens its fixture and keeps a native keyboard button', async () => {
+  const fixture={id:'fixture-a',teams:[{n:'Alpha'},{n:'Beta'}],league:'League'};
+  const requests=[];
+  const {context,get}=openApp('','test',async path=>{
+    requests.push(path);
+    if(path==='/api/me')return response({me:{id:'mgr',role:'admin'}});
+    if(path==='/api/admin/users')return response({users:[],budget:0});
+    if(path==='/api/matches')return response({matches:[fixture],source:'live'});
+    if(path==='/api/match?id=fixture-a')return response({match:fixture});
+    return response({bets:[]});
+  });
+  const tick=()=>new Promise(resolve=>setImmediate(resolve));
+  await tick();context.S.go('review');await tick();
+  const html=get('#view').innerHTML;
+  assert.match(html,/<article class="card review-match-card" data-match-id="fixture-a" onclick="S\.reviewMatch\(this\.dataset\.matchId\)">/);
+  assert.match(html,/<button type="button" class="mini-btn">Alpha v Beta<\/button>/);
+  const click=html.match(/<article class="card review-match-card"[^>]* onclick="([^"]+)"/)[1];
+  context.card={dataset:{matchId:'fixture-a'}};
+  vm.runInNewContext('(function(){ '+click+' }).call(card)',context);
+  await tick();
+  assert.match(get('#view').innerHTML,/Recorded demo-point bets/);
+  assert.ok(requests.includes('/api/match?id=fixture-a'));
+  assert.ok(requests.includes('/api/admin/bets?mid=fixture-a&limit=50'));
+});

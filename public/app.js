@@ -526,8 +526,8 @@ function reviewMatchCard(m) {
   const state = m.ended ? 'Finished' : m.started ? 'Live' : 'Upcoming';
   const market = m.mo?.type === 'odds' && Array.isArray(m.mo.run) ? m.mo.run : [];
   const info = m.ended ? 'Odds closed' : m.susp ? 'Market suspended' : 'Odds unavailable';
-  return `<article class="card review-match-card">
-    <div class="review-card-top"><button type="button" class="mini-btn" data-match-id="${esc(m.id)}" onclick="S.reviewMatch(this.dataset.matchId)">${esc(m.teams.map(t => t.n).join(' v '))}</button>
+  return `<article class="card review-match-card" data-match-id="${esc(m.id)}" onclick="S.reviewMatch(this.dataset.matchId)">
+    <div class="review-card-top"><button type="button" class="mini-btn">${esc(m.teams.map(t => t.n).join(' v '))}</button>
       <span class="sub">${state}</span></div>
     <p class="sub">${esc(m.league)}</p>
     <p class="review-card-score">${esc(score || m.status || (m.started && !m.ended ? 'Score unavailable' : ''))}</p>
