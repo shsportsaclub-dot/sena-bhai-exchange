@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { matchAmountUsed, pointPlacementCheck, settleOutcome, ov } from './public/rates.mjs';
 import { matches, refreshList, refreshDetail, demoStep } from './feed.mjs';
 import * as feed from './feed.mjs';
-import { accountLedger } from './ledger.mjs';
+import { accountLedger,reconcileWallet } from './ledger.mjs';
 import { createProgrammeSync } from './iptv-sync.mjs';
 import { createWatchGuide } from './watch-guide.mjs';
 import { createSportsFeed, SPORT_FEEDS, NO_FREE_FEED } from './sports-feed.mjs';
@@ -150,7 +150,7 @@ function settleAll() {
     if (b.st) continue; const m = matches.get(b.mid); if (!m) continue;
     const pl = settleOutcome(b, m); if (pl === null) continue;
     const u = db.users[b.uid]; b.st = pl > 0 ? 'won' : pl < 0 ? 'lost' : 'void'; b.pl = Math.round(pl); b.at2 = Date.now();
-    if (u) { u.pts += b.risk + b.pl; if (pl > 0) u.won += b.pl; if (pl < 0) u.lost -= b.pl; }
+    if (u) { u.pts += b.risk + b.pl;b.settledBalanceAfter=u.pts; if (pl > 0) u.won += b.pl; if (pl < 0) u.lost -= b.pl; }
     ch = true;
   }
   if (ch) save();
@@ -338,7 +338,7 @@ R['POST /api/bet'] = async (req, b) => {
   const check=pointPlacementCheck(bet,u.pts,used);
   if (check.error) return [400,{error:check.error,code:check.code}];
   bet.risk=check.risk;
-  u.pts -= bet.risk; u.n++; db.bets.push(bet);
+  u.pts -= bet.risk;bet.placedBalanceAfter=u.pts; u.n++; db.bets.push(bet);
   if(!await flush())return [503,{error:'Storage unavailable; placement was not confirmed. Refresh before retrying.'}];
   return [200, { bet, me: pub(u), used:matchAmountUsed(db.bets,u.id,m.id) }];
 };
@@ -380,7 +380,9 @@ R['GET /api/mybets'] = (req,b) => {
   for(let i=index-1;i>=0&&bets.length<=limit;i--)if(visible(db.bets[i]))bets.push(db.bets[i]);
   const more=bets.length>limit;
   if(more)bets.pop();
-  return [200,{bets,nextBefore:more?bets.at(-1).id:null,me:pub(u),...(dates?{from:dates.from,to:dates.to,matches:[...uniqueMatches.values()]}:{})}];
+  const old=bets.some(x=>!Number.isFinite(x.placedBalanceAfter)||(x.st&&!Number.isFinite(x.settledBalanceAfter)))?reconcileWallet(db,u):null;
+  const history=old?bets.map(x=>({...x,placedBalanceAfter:x.placedBalanceAfter??old.get('placement:'+x.id),settledBalanceAfter:x.settledBalanceAfter??old.get('settlement:'+x.id)})):bets;
+  return [200,{bets:history,nextBefore:more?bets.at(-1).id:null,me:pub(u),...(dates?{from:dates.from,to:dates.to,matches:[...uniqueMatches.values()]}:{})}];
 };
 R['GET /api/leaderboard'] = () => [200, { top: [] }];
 /* admin */
@@ -499,7 +501,7 @@ async function distribute(me, target, amount, isAllocation, requestId) {
   if (!Number.isSafeInteger(Math.ceil(credited))) return [400,{error:'Balance is too high'}];
   if (!superFunding) me.pointBudget = budget(me) - amount;
   if (isAllocation) target.pointBudget = credited; else target.pts = credited;
-  const event={playerId:target.id,grantedBy:me.id,kind,amount,requestId,at:Date.now(),...(superFunding?{funding:'super-unlimited'}:{}),
+  const event={playerId:target.id,grantedBy:me.id,kind,amount,requestId,at:Date.now(),toBalanceAfter:credited,...(!superFunding?{fromBalanceAfter:budget(me)}:{}),...(superFunding?{funding:'super-unlimited'}:{}),
     ...(!isAllocation?{noticeId:crypto.randomUUID(),noticeFor:target.id,balanceAfter:credited}:{})};
   db.pointGrants.push(event);
   if(!await flush())return [503,{error:'Storage unavailable. Refresh before retrying.'}];
@@ -541,7 +543,7 @@ R['POST /api/admin/reset-points'] = admin(async (me,b) => {
   if(u.role==='admin')u.pointBudget=balance-amount;else u.pts=balance-amount;
   // A return to the issuer remains in the ledger; only finite Admin allocations get a balance credit.
   if(recipient.role==='admin')recipient.pointBudget=budget(recipient)+amount;
-  const event={kind:'return',grantedBy:u.id,playerId:recipient.id,resetBy:me.id,expected:balance,full:amount===balance,amount,requestId:b.requestId,at:Date.now(),
+  const event={kind:'return',grantedBy:u.id,playerId:recipient.id,resetBy:me.id,expected:balance,full:amount===balance,amount,requestId:b.requestId,at:Date.now(),fromBalanceAfter:balance-amount,...(recipient.role==='admin'?{toBalanceAfter:budget(recipient)}:{}),
     ...(u.role==='user'?{noticeId:crypto.randomUUID(),noticeFor:u.id,balanceAfter:u.pts}:{})};
   db.pointGrants.push(event);
   if(!await flush())return [503,{error:'Storage unavailable; return not confirmed'}];

@@ -892,7 +892,9 @@ function receiptCard(b, matchName=false, ended=false) {
     <dl class="placed-figures">
       <div><dt>Points placed</dt><dd><b class="neg">${locked<0?pointSign(locked):fmt(locked)+' pts'}</b></dd></div>
       ${p.risk!==null&&p.risk!==p.stake?`<div><dt>At risk</dt><dd><b class="neg">${pointSign(-p.risk)}</b></dd></div>`:''}
-      <div><dt>${b.st?'Settled net':'Extra if selection wins'}</dt><dd><b class="${pointTone(b.st?p.net:p.possible)}">${pointSign(b.st?p.net:p.possible)}</b></dd></div>
+      <div><dt>${b.st?'Result net':'Extra if selection wins'}</dt><dd><b class="${pointTone(b.st?p.net:p.possible)}">${pointSign(b.st?p.net:p.possible)}</b></dd></div>
+      ${Number.isFinite(b.placedBalanceAfter)?`<div><dt>Balance after placing</dt><dd>${fmt(b.placedBalanceAfter)} pts</dd></div>`:''}
+      ${b.st&&Number.isFinite(b.settledBalanceAfter)?`<div><dt>Balance after result</dt><dd>${fmt(b.settledBalanceAfter)} pts</dd></div>`:''}
     </dl>
   </article>`;
 }
@@ -989,28 +991,41 @@ function rulesV() { return `${androidDownloads()}<div class="lock"><div>🔒</di
 /* ---------- account ledger ---------- */
 const ledgerTime = at => new Date(at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit',hour12:true}).replace(/\b(am|pm)\b/i,s=>s.toUpperCase())+' IST';
 const showPoint = value => Number.isFinite(value) ? fmt(value) : '—';
+function ledgerColumns(row){
+  const debit=Number.isFinite(row.debit)&&row.debit>0?pointSign(-row.debit):'—';
+  const credit=Number.isFinite(row.credit)&&row.credit>0?pointSign(row.credit):'—';
+  const balance=Number.isFinite(row.balanceAfter)?fmt(row.balanceAfter)+' pts':'—';
+  const note=row.balanceSource==='reconciled'?'Reconciled from saved activity':row.balanceSource==='recorded'?'Recorded after the transaction':'Historical balance not available';
+  return `<dl class="transaction-columns" aria-label="Transaction amounts">
+    <div><dt>Debit</dt><dd class="${debit==='—'?'neutral':'neg'}">${debit}</dd></div>
+    <div><dt>Balance after</dt><dd title="${note}">${balance}</dd></div>
+    <div><dt>Credit</dt><dd class="${credit==='—'?'neutral':'pos'}">${credit}</dd></div></dl>`;
+}
 function ledgerRow(row) {
   const ts=esc(ledgerTime(row.at));
+  const walletLabel=row.walletAccount?`<span class="sub"> · ${esc(row.walletAccount)}</span>`:'';
   if (['points','allocation','return'].includes(row.kind)) {
     const from=esc(row.fromAccount ?? 'Admin'), to=esc(row.toAccount ?? (row.kind==='return'?'Funding Admin reserve':'Player'));
-    return `<article class="form ledger-row"><b>${row.kind==='allocation'?'Admin allocation':row.kind==='return'?'Points returned':row.deposit==='refill'?'Refill points deposit':'Initial points deposit'}</b><div>${from} → ${to} · ${showPoint(row.amount)} demo points</div><small class="sub">${ts}${row.funding==='super-unlimited'?' · Issued by Super Admin':''}</small></article>`;
+    const kind=row.kind==='allocation'?'Admin allocation':row.kind==='return'?'Points returned':row.deposit==='refill'?'Refill points deposit':'Initial points deposit';
+    const badge=row.kind==='return'?(row.credit>0?'Points Transfer In':'Points Transfer Out'):row.kind==='allocation'?'Points Allocation':row.debit>0?'Points Transfer Out':'Points Deposit';
+    return `<article class="form ledger-row"><div class="transaction-heading"><span><b>${kind}</b>${walletLabel}</span><small class="transaction-badge">${badge}</small></div><p class="sub">${from} → ${to} · ${ts}${row.funding==='super-unlimited'?' · Issued by Super Admin':''}</p>${ledgerColumns(row)}</article>`;
   }
   const price=row.marketType==='fancy' ? (row.line==null ? '—' : 'Line '+row.line) :
     (row.rate==null ? '—' : row.marketType==='bm' ? 'Rate '+row.rate+' / 100' : 'Odds '+row.rate);
-  return `<article class="form ledger-row"><div class="sub">${esc(row.sport)} · ${esc(row.account)} · ${ts}</div>
-    <b>${esc(row.match || row.matchId || 'Match not recorded')}</b>
-    <div>${row.kind==='settled'?'Bet settled':'Bet placed'} · ${esc(row.market || 'Selection')} · ${esc(row.side||'')} ${esc(row.selection||'')}</div>
-    <div>${esc(price)} · Stake ${showPoint(row.stake)} · Risk ${showPoint(row.risk)} · ${row.kind==='placed'?'Recorded':esc(row.status)}</div>
-    ${row.kind==='settled' ? `<div>Net result: <b class="${pointTone(row.profit)}">${row.profit>0?'↑ ':row.profit<0?'↓ ':''}${pointSign(row.profit)}</b></div>` : ''}</article>`;
+  return `<article class="form ledger-row"><b>${esc(row.match || row.matchId || 'Match not recorded')}</b>${walletLabel}<p class="sub">${ts}</p>
+    <div>${row.kind==='settled'?'Result':'Placed'} · ${esc(row.market || 'Selection')} · ${esc(row.side||'')} ${esc(row.selection||'')}</div>
+    <div>${esc(price)} · Points placed ${showPoint(row.stake)}${Number.isFinite(row.risk)&&row.risk!==row.stake?' · Risk '+showPoint(row.risk):''}
+    ${row.kind==='settled'?` · Net result <b class="${pointTone(row.profit)}">${pointSign(row.profit)}</b>`:''}</div>
+    ${ledgerColumns(row)}
+    ${row.kind==='settled'&&row.credit>0?'<small class="sub">Credit includes points returned at settlement, not just profit.</small>':''}</article>`;
 }
 function ledgerV() {
   const adminMode=ME.role==='admin'||ME.role==='super';
   const options=ledger.accounts.map(x=>`<option value="${esc(x.id)}"${ledger.id===x.id?' selected':''}>${esc(x.name)} (${esc(x.id)})</option>`).join('');
   const totals=ledger.summary;
   const summary=totals?`<dl class="placed-figures" aria-label="Ledger summary"><div><dt>Profit ↑</dt><dd class="pos">${pointSign(totals.profit)}</dd></div><div><dt>Loss ↓</dt><dd class="neg">${pointSign(-totals.loss)}</dd></div><div><dt>Current balance</dt><dd id="ledger-current-balance">${showPoint(totals.balance)} pts</dd></div></dl>`:'';
-  const deposits=ledger.entries.filter(row=>row.kind==='points');
-  const activity=ledger.entries.filter(row=>row.kind!=='points');
-  return `<h2>Account Ledger</h2><p class="sub">Recorded points activity. Dates use IST. The default range is the last 10 days.</p>
+  const view=ledger.view==='deposits'?'deposits':'all';
+  return `<h2>Account Ledger</h2><p class="sub">Transactions in points. Dates use IST. The default range is the last 10 days.</p>
     <form class="form" onsubmit="S.ledger.apply(event)">
       <div class="ledger-dates"><div><label for="ledger-from">From</label><input type="date" id="ledger-from" value="${esc(ledger.from||'')}" min="${istDate(-365)}" max="${istDate()}" required></div>
       <div><label for="ledger-to">To</label><input type="date" id="ledger-to" value="${esc(ledger.to||'')}" min="${istDate(-365)}" max="${istDate()}" required></div></div>
@@ -1018,7 +1033,12 @@ function ledgerV() {
       <button class="btn" type="submit"${ledger.busy?' disabled':''}>Show records</button>
       <button class="btn ghost" type="button" onclick="S.ledger.lastWeek()"${ledger.busy?' disabled':''}>Last 10 days</button>
       <p class="err" role="status">${esc(ledger.error||'')}</p>
-    </form>${summary}<div aria-live="polite">${ledger.entries.length?(deposits.length?`<section aria-label="Points Deposits"><h3>Points Deposits</h3>${deposits.map(ledgerRow).join('')}</section>`:'')+activity.map(ledgerRow).join(''):ledger.busy?'Loading records…':ledger.error?'':'No recorded activity in this date range.'}</div>
+    </form>${summary}
+    <section aria-label="Transactions"><h3>Transactions</h3><div class="mc-shortcuts transaction-actions">
+      <button type="button" aria-pressed="${view==='all'}" onclick="S.ledger.view('all')">All transactions</button>
+      <button type="button" aria-pressed="${view==='deposits'}" onclick="S.ledger.view('deposits')">Points Deposits</button>
+      <button type="button" onclick="S.ledger.download(this)"${ledger.busy?' disabled':''}>Download all (CSV)</button>
+    </div><p class="sub">A dash in Balance after means the exact historical balance is unavailable.</p><div aria-live="polite">${ledger.entries.length?ledger.entries.map(ledgerRow).join(''):ledger.busy?'Loading records…':ledger.error?'':'No recorded transactions in this date range.'}</div></section>
     ${ledger.nextBefore?`<button class="btn ghost" onclick="S.ledger.more()"${ledger.busy?' disabled':''}>Load older records</button>`:''}`;
 }
 async function loadLedger(query=null,more=false) {
@@ -1029,6 +1049,7 @@ async function loadLedger(query=null,more=false) {
   try{
     const params=new URLSearchParams();
     for(const name of ['from','to','id'])if(q[name])params.set(name,q[name]);
+    if((q.view??previous.view)==='deposits')params.set('type','deposits');
     if(more && previous.nextBefore)params.set('before',previous.nextBefore);
     const j=await api('/api/ledger?'+params.toString());
     if(seq!==ledgerSeq || ME?.id!==uid)return;
@@ -1040,6 +1061,25 @@ S.ledger={
   filter(value){const q=value.trim().toLocaleLowerCase();for(const option of $('#ledger-account').options)option.hidden=!!option.value && !option.text.toLocaleLowerCase().includes(q);},
   apply(event){event.preventDefault();void loadLedger({from:$('#ledger-from').value,to:$('#ledger-to').value,id:$('#ledger-account')?.value||''});},
   lastWeek(){void loadLedger({from:'',to:'',id:$('#ledger-account')?.value||''});},
+  view(view){void loadLedger({from:ledger.from,to:ledger.to,id:ledger.id,view});},
+  async download(button){
+    if(!ME)return;
+    const epoch=sessionEpoch;
+    const params=new URLSearchParams({export:'csv'});
+    for(const key of ['from','to','id']){
+      const val=$('#ledger-'+(key==='id'?'account':key))?.value||ledger[key];
+      if(val)params.set(key,val);
+    }
+    button.disabled=true;
+    try{
+      const j=await api('/api/ledger?'+params);
+      if(epoch!==sessionEpoch||!ME)return;
+      const url=URL.createObjectURL(new Blob([j.csv],{type:'text/csv;charset=utf-8'}));
+      const link=document.createElement('a');link.href=url;link.download=j.filename;
+      document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);
+    }catch(e){toast(e.message);}
+    finally{button.disabled=false;}
+  },
   more(){void loadLedger(null,true);}
 };
 
