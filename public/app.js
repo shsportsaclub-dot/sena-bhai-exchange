@@ -1,3 +1,4 @@
+import { accountMessage,whatsAppNumber } from './account-welcome.mjs';
 import { teamLogoSource, originalTeamDP } from './approved-team-logos.mjs';
 // Sena Bhai · Free Points Exchange (browser). Points only — no money, no buying, no transfers.
 import { ov, pointPlacementCheck, pointsQuote } from './rates.mjs';
@@ -317,7 +318,7 @@ async function loadMe() {
     const previousLock=!!ME.helplineLocked;
     ME=j.me;SET=j.settings;HELPLINE=safeHelpline(j.helplineUrl);setIdleClock(j);wallet();
     if(ME.role==='admin'&&previousLock!==!!ME.helplineLocked){
-      $('#tabs').hidden=!!ME.helplineLocked;ADM=null;HISTORY={uid:'',bets:[],next:null,loaded:false,busy:false,error:''};
+      $('#tabs').hidden=!!ME.helplineLocked;ADM=null;NEWCRED=null;HISTORY={uid:'',bets:[],next:null,loaded:false,busy:false,error:''};
       go('admin');toast(ME.helplineLocked?'Admin panel paused. Submit a replacement WhatsApp number.':'Admin panel reactivated.');
     }
     if(ME.role==='user'&&ledger.id===ME.id&&ledger.summary){
@@ -472,7 +473,7 @@ function scoreBannerHTML(m){
 }
 
 /* ---------- navigation ---------- */
-function go(tab, f) { if (ME?.helplineLocked&&tab!=='admin')return; if (tab === 'arcade' || (['admin','review'].includes(tab) && !management()) || (management() && !['admin','review','ledger','board','odds'].includes(tab)) || (GUEST && !['home','bets','ledger','rules'].includes(tab))) return; st.tab = tab; if (tab === 'odds') ODDS = {busy:true,data:null,error:false,retryReady:false}; if(tab==='bets') {if(f==null)BETS_PAGE={};st.betFilter=['open','settled'].includes(f)?f:'all';} else if (tab === 'home') st.filter = f ?? null; if (tab !== 'match') { st.mid = null; CUR = null; } slipClose(); render(); scrollTo(0, 0); if (tab === 'home' || tab === 'review') loadList(); if (GUEST) return; if (tab === 'bets') bets(); if (tab === 'board') board(); if (tab === 'admin') admin(); if (tab === 'ledger') loadLedger(); if (tab === 'odds') loadOdds(); }
+function go(tab, f) { if (ME?.helplineLocked&&tab!=='admin')return; if (tab === 'arcade' || (['admin','review'].includes(tab) && !management()) || (management() && !['admin','review','ledger','board','odds'].includes(tab)) || (GUEST && !['home','bets','ledger','rules'].includes(tab))) return; if(tab!=='admin'&&st.tab==='admin')NEWCRED=null; st.tab = tab; if (tab === 'odds') ODDS = {busy:true,data:null,error:false,retryReady:false}; if(tab==='bets') {if(f==null)BETS_PAGE={};st.betFilter=['open','settled'].includes(f)?f:'all';} else if (tab === 'home') st.filter = f ?? null; if (tab !== 'match') { st.mid = null; CUR = null; } slipClose(); render(); scrollTo(0, 0); if (tab === 'home' || tab === 'review') loadList(); if (GUEST) return; if (tab === 'bets') bets(); if (tab === 'board') board(); if (tab === 'admin') admin(); if (tab === 'ledger') loadLedger(); if (tab === 'odds') loadOdds(); }
 function open(id) { if (management()) return; if(oddsChangeNoticeId!==id)oddsChangeNoticeId=null; USED=0; slipClose(); matchViewEpoch++; st.virtual = false; st.tv = true; st.tab = 'match'; st.mid = id; CUR = null; activeBallBanner = null; render(); scrollTo(0, 0); return loadMatch(); }
 async function openHomeQuote(event, button) {
   event.stopPropagation();
@@ -1439,6 +1440,34 @@ function helplineActions(u){
   return `<button type="button" class="mini-btn" data-helpline-admin="${esc(u.id)}" onclick="S.adm.helpline(this,this.dataset.helplineAdmin)">${u.helplineMobile?'Edit WhatsApp Helpline':'Set WhatsApp Helpline'}</button>
     <button type="button" class="mini-btn red" data-helpline-review="${esc(u.id)}" onclick="S.adm.helplineStatus(this,this.dataset.helplineReview,'suspend')">WhatsApp unavailable</button> `;
 }
+function credentialV(){
+  if(!NEWCRED)return '';
+  const account=ADM?.users.find(a=>a.id===NEWCRED.id);
+  const phone=account?.mobile??NEWCRED.mobile;
+  const url=whatsAppNumber(phone);
+  const reset=NEWCRED.kind==='reset';
+  return `<section class="cred credential-result" id="credential-result" aria-labelledby="credential-title" tabindex="-1">
+    <h3 id="credential-title">${reset?'Password reset':'Account created'} · ${esc(NEWCRED.name||NEWCRED.id)}</h3>
+    <p>Login ID: <strong>${esc(NEWCRED.id)}</strong></p>
+    <label for="credential-password">Temporary password</label>
+    <input id="credential-password" type="text" value="${esc(NEWCRED.pw)}" readonly autocomplete="off" spellcheck="false">
+    <div class="credential-actions">
+      <button class="mini-btn" type="button" onclick="S.adm.copyCredential('password')">Copy Password</button>
+      <button class="mini-btn" type="button" onclick="S.adm.copyCredential('message')">${reset?'Copy Reset Message':'Copy Welcome Message'}</button>
+      ${url?`<a class="mini-btn" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Open WhatsApp</a>`:''}
+      <button class="mini-btn" type="button" onclick="S.adm.hideCredential()">Hide</button>
+    </div>
+    ${account?.blocked?'<p class="err">Unblock this account before the recipient can sign in.</p>':''}
+    <p class="sub">${url?'Copy the message, open WhatsApp with your Admin account, then paste and send privately.':'Save the recipient’s mobile number to open their WhatsApp chat. Share credentials privately.'} Ask them to change this password after signing in.</p>
+    <div id="credential-copy-fallback" hidden><label for="credential-copy-text">Select and copy</label><textarea id="credential-copy-text" readonly rows="5"></textarea></div>
+    <p class="sub" id="credential-feedback" role="status"></p>
+  </section>`;
+}
+function focusCredential(){
+  if(st.tab!=='admin'||!management()||ME.helplineLocked)return;
+  const card=$('#credential-result');
+  card?.focus?.({preventScroll:true});card?.scrollIntoView?.({block:'start'});
+}
 function adminV() {
   if(ME.helplineLocked)return helplineRecoveryV();
   const owner = ME.role === 'super';
@@ -1450,7 +1479,7 @@ function adminV() {
   const totals = rows => rows.reduce((a,u)=>({count:a.count+(u.placementTotals?.count||0),points:a.points+(u.placementTotals?.points||0)}),{count:0,points:0});
   const stats = (summary={}) => `${fmt(summary.points)} points placed · ${fmt(summary.count)} recorded placements`;
   const summary = owner ? `<section class="card" aria-label="Exchange totals" style="padding:12px"><b>Exchange totals</b><p>${stats(ADM.placementTotals)}</p><small class="sub">All recorded placements across users</small></section>` : '';
-  const actions = u => `${(u.role==='admin'?u.budget:u.pts)>0 ? `<button class="mini-btn" onclick="S.adm.returnPoints(this,'${u.id}',${u.role==='admin'?u.budget:u.pts})" title="Return points"><span aria-hidden="true">−</span> Return Points</button> ` : ''}<button class="mini-btn" onclick="S.adm.reset('${u.id}')">Reset Password</button> <button class="mini-btn ${u.blocked ? '' : 'red'}" onclick="S.adm.block('${u.id}',${!u.blocked})" aria-label="${u.blocked?'Unblock account':'Block account'}" title="${u.blocked?'Unblock account':'Block account'}"><span aria-hidden="true">${u.blocked?'✓':'⊘'}</span></button> <button type="button" class="mini-btn red" data-delete-account="${esc(u.id)}" onclick="S.adm.deleteAccount(this,this.dataset.deleteAccount)" aria-label="Delete Account" title="Delete Account"><span aria-hidden="true">🗑</span></button>`;
+  const actions = u => `${(u.role==='admin'?u.budget:u.pts)>0 ? `<button class="mini-btn" onclick="S.adm.returnPoints(this,'${u.id}',${u.role==='admin'?u.budget:u.pts})" title="Return points"><span aria-hidden="true">−</span> Return Points</button> ` : ''}<button class="mini-btn" onclick="S.adm.reset(this,'${u.id}')">Reset Password</button> <button class="mini-btn ${u.blocked ? '' : 'red'}" onclick="S.adm.block('${u.id}',${!u.blocked})" aria-label="${u.blocked?'Unblock account':'Block account'}" title="${u.blocked?'Unblock account':'Block account'}"><span aria-hidden="true">${u.blocked?'✓':'⊘'}</span></button> <button type="button" class="mini-btn red" data-delete-account="${esc(u.id)}" onclick="S.adm.deleteAccount(this,this.dataset.deleteAccount)" aria-label="Delete Account" title="Delete Account"><span aria-hidden="true">🗑</span></button>`;
   const rows = (list, kind) => list.length ? list.map(u => `<div class="form" data-account-search="${esc(u.name+' '+u.id+' '+(u.mobile||''))}" data-account-mobile="${esc(u.mobile||'')}" style="margin:8px 0"><b>${esc(u.name)}</b> <span class="sub">${esc(u.id)}${u.blocked ? ' · BLOCKED' : ''}</span>${u.mobile?`<p class="sub">Mobile: ${esc(u.mobile)}</p>`:''}${owner&&kind==='admin'?`<p class="sub">WhatsApp Helpline: ${u.helplineMobile?esc(u.helplineMobile):'Not configured'}</p>`:''}<p>${kind === 'admin' ? 'Remaining allocation: ' + fmt(u.budget) + ' · Users: ' + fmt(u.userCount||0) : owner ? stats(u.placementTotals) : 'Balance: ' + fmt(u.pts) + ' · ' + stats(u.placementTotals)}</p>
     ${u.blocked ? '' : kind === 'admin' ? `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}',true)"><span aria-hidden="true">+</span> Allocate Points</button> ` : `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}')"><span aria-hidden="true">+</span> Add Points</button> `}${kind==='user'&&!owner?`<button type="button" class="mini-btn" data-history-player="${esc(u.id)}" onclick="S.adm.openPlayerHistory(this.dataset.historyPlayer)">View Bet History</button> `:''}<button class="mini-btn" type="button" data-mobile-account="${esc(u.id)}" onclick="S.adm.mobile(this,this.dataset.mobileAccount)">${u.mobile?'Edit mobile':'Add mobile'}</button> ${owner&&kind==='admin'?helplineActions(u):''}${actions(u)}</div>`).join('') : '<p class="sub">No accounts yet.</p>';
   const group=(label,list,adminAccount)=>`<section class="account-group" data-account-group><h3>${esc(label)} · ${fmt(list.length)} users</h3><p class="sub">${stats(totals(list))}</p>${adminAccount?rows([adminAccount],'admin'):''}${rows(list,'user')}</section>`;
@@ -1463,7 +1492,7 @@ function adminV() {
     <p id="account-no-match" class="sub" hidden>No matching accounts.</p>
     <h2>${owner ? 'Admins and their users' : 'My Users'} (${users.length})</h2>${grouped||'<p class="sub">No accounts yet.</p>'}`;
   return `${heading}${accountsError ? retry : ''}${summary}${owner?listing:''}
-    <h2 id="user-accounts">Create Account</h2><div class="form">${NEWCRED ? `<div class="cred">ID: ${esc(NEWCRED.id)}<br>Temporary password: ${esc(NEWCRED.pw)}<br><span class="sub">Share privately with this account holder. They will be prompted to change it.</span> <button class="mini-btn" onclick="S.adm.hideCredential()">Hide</button></div>` : ''}
+    <h2 id="user-accounts">Create Account</h2><div class="form">${credentialV()}
     <div class="two"><div><label for="cn">Name</label><input id="cn" placeholder="Account name"></div><div><label for="ci">Login ID</label><input id="ci" placeholder="e.g. ravi01" autocapitalize="none"></div></div>
     <label for="mobile-number">Mobile number (optional)</label><input id="mobile-number" type="tel" placeholder="10 digits or + country code" autocomplete="tel">${owner?'<p class="sub">For Admin accounts, use the WhatsApp number their players may contact.</p>':''}<label for="cp">Temporary password (optional)</label>${passwordInput('cp','autocomplete="new-password" placeholder="Leave blank for a unique password"')}<div class="sub">User: 6+ characters. Admin: 10+. Both need a capital letter and a number.</div>
     <div class="err" id="cerr" role="status"></div><button class="btn" onclick="S.adm.create('user')">Create User</button> ${owner ? `<button class="btn ghost" onclick="S.adm.create('admin')">Create Admin</button>` : ''}</div>
@@ -1477,7 +1506,17 @@ S.adm.filter = value => {
   for(const group of document.querySelectorAll('[data-account-group]'))group.hidden=!!needle&&![...group.querySelectorAll('[data-account-search]')].some(row=>!row.hidden);
   $('#account-no-match').hidden=!needle||rows.some(x=>!x.hidden);
 };
-S.adm.create = async role => { try { const j = await api('/api/admin/create', { name: $('#cn').value, id: $('#ci').value, password: $('#cp').value, mobile: $('#mobile-number').value, role }); NEWCRED = { id: j.user.id, pw: j.password }; await admin(); } catch (e) { $('#cerr').textContent = e.message; } };
+S.adm.create = async role => {
+  const epoch=sessionEpoch;
+  try{
+    const j=await api('/api/admin/create',{name:$('#cn').value,id:$('#ci').value,password:$('#cp').value,mobile:$('#mobile-number').value,role});
+    if(epoch!==sessionEpoch||!management()||ME.helplineLocked)return;
+    NEWCRED={id:j.user.id,name:j.user.name,mobile:j.user.mobile,pw:j.password,kind:'welcome'};
+    await admin();focusCredential();
+  }catch(e){
+    if(epoch===sessionEpoch&&st.tab==='admin'){const field=$('#cerr');if(field)field.textContent=e.message;}
+  }
+};
 S.adm.deleteAccount=async(button,id)=>{
   const confirmation=prompt('Delete '+id+'? The ID cannot sign in or be reused. Existing records follow the retention policy. Type the exact account ID to confirm.');
   if(confirmation===null)return;
@@ -1582,7 +1621,37 @@ S.adm.returnPoints = async (button,id,balance) => {
   catch(e){toast(e.message);}
   finally{button.disabled=false;}
 };
-S.adm.reset = async id => { if (!confirm('Make a new password for ' + id + '?')) return; try { const j = await api('/api/admin/reset', { id }); NEWCRED = { id, pw: j.password }; admin(); scrollTo(0, 0); } catch (e) { toast(e.message); } };
+S.adm.reset = async (button,id) => {
+  if(!confirm('Generate a new password for '+id+'? Their current password and sessions will stop working.'))return;
+  const epoch=sessionEpoch;
+  button.disabled=true;
+  try{
+    const j=await api('/api/admin/reset',{id});
+    if(epoch!==sessionEpoch||!management()||ME.helplineLocked)return;
+    NEWCRED={id:j.user.id,name:j.user.name,mobile:j.user.mobile,pw:j.password,kind:'reset'};
+    await admin();focusCredential();
+  }catch(e){if(epoch===sessionEpoch)toast(e.message);}
+  finally{button.disabled=false;}
+};
+S.adm.copyCredential=async part=>{
+  if(!NEWCRED||!management()||ME.helplineLocked||!['password','message'].includes(part))return;
+  const snapshot=NEWCRED;
+  const out=part==='password'?snapshot.pw:accountMessage(snapshot);
+  try{
+    if(typeof globalThis.navigator?.clipboard?.writeText!=='function')throw Error('Clipboard unavailable');
+    await navigator.clipboard.writeText(out);
+    if(NEWCRED!==snapshot||st.tab!=='admin')return;
+    $('#credential-feedback').textContent=part==='password'?'Password copied.':'Message copied. Paste it in the recipient’s WhatsApp chat.';
+  }catch{
+    if(NEWCRED!==snapshot||st.tab!=='admin')return;
+    if(part==='password'){$('#credential-password').focus();$('#credential-password').select();}
+    else{
+      const field=$('#credential-copy-text');
+      $('#credential-copy-fallback').hidden=false;field.value=out;field.focus();field.select();
+    }
+    $('#credential-feedback').textContent='Use your device’s Copy option to copy the selected text.';
+  }
+};
 S.adm.block = async (id, b) => { try { await api('/api/admin/block', { id, blocked: b }); admin(); } catch (e) { toast(e.message); } };
 S.adm.hideCredential = () => { NEWCRED = null; render(); };
 S.adm.pwLater = () => { PW_LATER = true; render(); };

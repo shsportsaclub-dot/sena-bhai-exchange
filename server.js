@@ -628,10 +628,21 @@ R['POST /api/admin/delete-account'] = admin(async (me,b) => {
   if(db.users[u.id]===removed)db.users[u.id]=u;
   return [503,{error:'Storage unavailable; account deletion not confirmed'}];
 });
-R['POST /api/admin/reset'] = admin((me,b) => {
+R['POST /api/admin/reset'] = admin(async(me,b)=>{
   const u=account(b.id);
-  if (u?.deletedAt || (!ownPlayer(me,u) && !(me.role === 'super' && u?.role === 'admin'))) return [404,{error:'No such ID'}];
-  const pw=randPw(); replacePassword(u,pw,true); save(); return [200,{password:pw}];
+  if(u?.deletedAt||(!ownPlayer(me,u)&&!(me.role==='super'&&u?.role==='admin')))return [404,{error:'No such ID'}];
+  const keys=['salt','hash','pwAt','pwVersion','needsPasswordChange'];
+  const before=Object.fromEntries(keys.filter(k=>Object.hasOwn(u,k)).map(k=>[k,u[k]]));
+  const pw=randPw();replacePassword(u,pw,true);
+  const resetVersion=u.pwVersion;
+  if(!await flush()){
+    if(db.users[u.id]===u&&u.pwVersion===resetVersion)for(const key of keys){
+      if(Object.hasOwn(before,key))u[key]=before[key];else delete u[key];
+    }
+    return [503,{error:'Storage unavailable; password reset not confirmed'}];
+  }
+  if(db.users[u.id]!==u||u.pwVersion!==resetVersion||u.deletedAt)return [409,{error:'This reset was superseded by a newer account change'}];
+  return [200,{password:pw,user:{id:u.id,name:u.name||u.id,mobile:u.mobile||null,needsPasswordChange:true}}];
 });
 R['POST /api/admin/block'] = admin((me,b) => {
   const u=account(b.id);
