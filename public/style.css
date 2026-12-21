@@ -564,3 +564,5 @@ html:has(.match-tv-dock .tvbox.is-theater){overflow:hidden}
 .compact-no-price{color:var(--mu)}.same-ball-scores{border-top:1px solid var(--ln);grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:4px 10px;padding:4px 3px;font-size:11px}.same-ball-scores b{color:var(--gold)}
 
 .score-single-quote.mc-rates{padding:0;background:none}.score-single-quote.mc-rates .bk{background:#8dd5ff;color:#10283c}.score-single-quote.mc-rates .ly{background:#ffc2d3;color:#3f1730}.score-single-quote.mc-rates span{font-weight:850;padding:2px 5px;border-radius:4px}
+
+.match-odds-status{padding:8px 10px;margin:6px 0}.match-odds-status p{margin:3px 0 5px}.match-odds-status button{min-height:34px}

@@ -50,13 +50,13 @@ export function createOddsTab({enabled=false,key,now=Date.now,fetchImpl=fetch}={
   const date=at=>new Date(at).toISOString().slice(0,10);
   const next=at=>Math.max(0,last+MIN,count>=MAX?Date.parse(date(at)+'T00:00:00Z')+86400_000:0);
   const resetDay=at=>{if(day!==date(at)){day=date(at);count=0;automaticCount=0;}};
-  async function read(getMatches,refresh=false){
+  async function read(getMatches,refresh=false,mid=null){
     let at=now();resetDay(at);
     const automatic=refresh==='auto';
     if(configured&&(refresh===true||automatic)){
       if(pending)await pending;
       else if(at>=next(at)&&(!automatic||(automaticCount<AUTO_MAX&&at-lastAuto>=AUTO_INTERVAL))){
-        let candidates=liveFixtures(getMatches(),at).filter(m=>open(m,at));
+        let candidates=liveFixtures(getMatches(),at).filter(m=>open(m,at)&&(!mid||m.id===mid));
         if(automatic){
           candidates=candidates.filter(m=>{
             const time=Date.parse(m.time.endsWith('Z')||/[+-]\d\d:\d\d$/.test(m.time)?m.time:m.time+'Z');

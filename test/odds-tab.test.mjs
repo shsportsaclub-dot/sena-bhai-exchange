@@ -135,3 +135,24 @@ test('women national-team labels match explicit aliases without matching men, wr
  const collision=await s.read(()=>[women,{...women,id:'alias-collision',teams:[{n:'South Africa W'},{n:'India W'}]}]);
  assert.ok(collision.matches.every(m=>m.runners===null));
 });
+
+test('a match-specific refresh uses only its market bucket without bypassing freshness or the shared cooldown',async()=>{
+ const {createOddsTab}=await import('../odds-tab.mjs');
+ let at=Date.parse(start),calls=[];
+ const other={id:'intl',league:'Sri Lanka tour of India 2026',fmt:'t20',time:start,teams:[{n:'India'},{n:'Sri Lanka'}],started:true};
+ const service=createOddsTab({enabled:true,key:'test',now:()=>at,fetchImpl:async(url)=>{
+  calls.push(new URL(url).pathname.split('/')[3]);return Response.json(market(at));
+ }});
+ const matches=()=>[other,fixture];
+ await service.read(matches,true,'missing');
+ assert.deepEqual(calls,[]);
+ const out=await service.read(matches,true,fixture.id);
+ assert.deepEqual(calls,['cricket_big_bash']);
+ assert.equal(out.matches.find(m=>m.id===fixture.id).runners[0].back,1.8);
+ at+=60000;
+ assert.equal((await service.read(matches,true,fixture.id)).matches.find(m=>m.id===fixture.id).runners,null);
+ assert.equal(calls.length,1);
+ at+=240000;
+ const duplicate=await service.read(()=>[other,fixture,{...fixture,id:'duplicate-bbl'}],true,fixture.id);
+ assert.equal(duplicate.matches.find(m=>m.id===fixture.id).runners,null);
+});
