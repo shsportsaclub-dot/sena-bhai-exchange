@@ -92,34 +92,79 @@ window.addEventListener('pageshow', checkIdle);
 /* ---------- login / first admin ---------- */
 let installPrompt=null, installComplete=false;
 const standaloneApp=()=>installComplete||window.matchMedia?.('(display-mode: standalone)')?.matches===true||globalThis.navigator?.standalone===true;
+function currentInstallPlatform(){
+  const n=globalThis.navigator;
+  const value=String(n?.userAgentData?.platform||'')+' '+String(n?.userAgent||'');
+  if(/iPhone|iPad|iPod/i.test(value)||(/Mac/i.test(value)&&(n?.maxTouchPoints||0)>1))return 'iphone';
+  if(/Android/i.test(value))return 'android';
+  if(/Windows/i.test(value))return 'windows';
+  if(/Mac/i.test(value))return 'mac';
+  return '';
+}
+function installInstructions(current,requested){
+  const chosen=requested==='apple'?(current==='mac'?'mac':'iphone'):(requested||current);
+  if(chosen==='iphone')return 'On iPhone, open in Safari, then tap Share → Add to Home Screen.';
+  if(chosen==='mac')return 'On a Mac, open in Safari, then choose File → Add to Dock.';
+  if(chosen==='android')return 'On Android, tap ⋮ to open this page in your browser, then choose Install or Add to Home screen.';
+  if(chosen==='windows')return 'On Windows, use the Install icon in Edge or Chrome, or choose Install this site as an app from the browser menu.';
+  return 'From your browser menu, choose Install or Add to Home Screen.';
+}
+function updateInstallLogo(){
+  const button=$('#header-install-logo');
+  if(!button||!standaloneApp())return;
+  button.disabled=true;
+  button.setAttribute?.('aria-label','Seena Bhai');
+}
+S.closeInstallHelp=()=>{
+  const hint=$('#header-install-help');if(hint)hint.hidden=true;
+  $('#header-install-logo')?.setAttribute?.('aria-expanded','false');
+};
+function revealInstallHelp(button,current,requested){
+  const message=installInstructions(current,requested);
+  if(button.id==='header-install-logo'){
+    const hint=$('#header-install-help'),text=$('#header-install-instructions');
+    if(hint&&text){text.textContent=message;hint.hidden=false;button.setAttribute('aria-expanded','true');}
+  }else{
+    const hint=button.closest('.web-app-install')?.querySelector('.web-install-help');
+    if(hint){hint.textContent=message;hint.hidden=false;}
+  }
+}
+updateInstallLogo();
 window.addEventListener?.('beforeinstallprompt',event=>{event.preventDefault();installPrompt=event;});
 window.addEventListener?.('appinstalled',()=>{
-  installComplete=true;installPrompt=null;
+  installComplete=true;installPrompt=null;S.closeInstallHelp();updateInstallLogo();
   for(const panel of document.querySelectorAll?.('.web-app-install')||[])panel.hidden=true;
 });
 if(globalThis.navigator?.serviceWorker)navigator.serviceWorker.register('/sena-web-sw.js',{scope:'/'}).catch(()=>{});
 function webAppInstall(){
   return standaloneApp()?'':`<section class="web-app-install form" aria-label="Install web app">
     <button type="button" class="btn ghost" onclick="S.installWebApp(this)"><img src="/sena-icon-192.png?art=seena-exchange" alt="" width="28" height="28"> Install Sena Bhai</button>
-    <p class="sub web-platforms"><span><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 16a8 8 0 0116 0v2H4zM7 9l-2-3m12 3 2-3M9 13h.01m5.99 0h.01" stroke-linecap="round"/></svg> Android</span><span><svg width="13" height="15" viewBox="0 0 20 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="2" width="12" height="20" rx="3"/><path d="M8 18h4" stroke-linecap="round"/></svg> iPhone</span><span>Home Screen · No APK needed</span></p>
-    <div class="web-install-help" hidden>
-      <p><b>Android:</b> Open this link in Chrome. Tap ⋮ → Install and create shortcut → Install. Some versions show Add to Home screen.</p>
-      <p><b>iPhone:</b> Open in Safari. Tap Share → Add to Home Screen. Turn on Open as Web App if shown, then tap Add.</p>
-    </div>
+    <div class="web-platforms" aria-label="Install by device">
+      <button type="button" class="mini-btn" onclick="S.installWebApp(this,'android')" aria-label="Install on Android"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 16a8 8 0 0116 0v2H4zM7 9l-2-3m12 3 2-3M9 13h.01m5.99 0h.01" stroke-linecap="round"/></svg> Android</button>
+      <button type="button" class="mini-btn" onclick="S.installWebApp(this,'apple')" aria-label="Install on Apple"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 2c.2 2-1.4 3.8-3.4 3.8C12.7 4 14 2.5 16 2ZM12.2 7.2c1.4 0 2.1-.8 3.7-.8 1.4 0 2.7.7 3.5 1.8-3.1 1.8-2.8 5.5.3 6.8-.6 2-2.3 5.4-4.1 5.4-1.1 0-2-.6-3.2-.6s-2.2.7-3.3.7C7 20.5 4.3 16 4.3 12.4c0-3.5 1.9-5.8 4.5-5.8 1.5 0 2.4.6 3.4.6Z"/></svg> Apple</button>
+      <button type="button" class="mini-btn" onclick="S.installWebApp(this,'windows')" aria-label="Install on Windows"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 3h8v8H3zm10 0h8v8h-8zM3 13h8v8H3zm10 0h8v8h-8z"/></svg> Windows</button>
+    </div><p class="sub">Home Screen or desktop · No APK needed</p>
+    <p class="web-install-help" role="status" hidden></p>
   </section>`;
 }
-S.installWebApp=async button=>{
+S.installWebApp=async (button,requested='')=>{
   if(standaloneApp())return;
-  const help=button.closest('.web-app-install')?.querySelector('.web-install-help');
-  if(!installPrompt){if(help)help.hidden=!help.hidden;return;}
-  const event=installPrompt;installPrompt=null;button.disabled=true;
+  const platform=currentInstallPlatform();
+  const family=platform==='iphone'||platform==='mac'?'apple':platform;
+  if(requested&&requested!==family){revealInstallHelp(button,platform,requested);return;}
+  const event=installPrompt;
+  if(!event){revealInstallHelp(button,platform,requested);return;}
+  S.closeInstallHelp();
+  installPrompt=null;button.disabled=true;
   try{
     await event.prompt();
     const choice=await event.userChoice;
-    if(choice?.outcome==='accepted'){installComplete=true;const panel=button.closest('.web-app-install');if(panel)panel.hidden=true;}
-    else if(help)help.hidden=false;
-  }catch{if(help)help.hidden=false;}
-  finally{button.disabled=false;}
+    if(choice?.outcome==='accepted'){
+      installComplete=true;updateInstallLogo();
+      for(const panel of document.querySelectorAll?.('.web-app-install')||[])panel.hidden=true;
+    }else revealInstallHelp(button,platform,requested);
+  }catch{revealInstallHelp(button,platform,requested);}
+  finally{button.disabled=button.id==='header-install-logo'&&standaloneApp();}
 };
 const eyeIcon='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="3"/><path class="eye-slash" d="M3 3l18 18"/></svg>';
 function passwordInput(id,attrs){
