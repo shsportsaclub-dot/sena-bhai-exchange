@@ -1,29 +1,14 @@
-name: Sena daily original team DPs
+name: Sena approved team DP checks
 on:
-  schedule:
-    - cron: '30 3 * * *'
   workflow_dispatch:
 permissions:
-  contents: write
-concurrency:
-  group: sena-daily-original-team-dps
-  cancel-in-progress: false
+  contents: read
 jobs:
-  artwork:
+  verify:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 7
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - name: Create up to five new original badges
-        run: |
-          node scripts/team-dp-worker.mjs
-          node --test test/*.test.mjs
-      - name: Publish verified new assets only
-        run: |
-          git add -- public/team-dps/silver-2026-27 public/generated-team-dps.json public/generated-team-dps.mjs
-          if git diff --cached --quiet; then exit 0; fi
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -m "Add daily Sena original team DP batch"
-          git push origin HEAD:main
+      - name: Verify approved-art rules
+        run: node --test test/*.test.mjs

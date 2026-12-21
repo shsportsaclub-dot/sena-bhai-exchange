@@ -1,4 +1,3 @@
-import {GENERATED_TEAM_DPS} from './generated-team-dps.mjs';
 // Exact PCB National T20 Cup Silver 2026/27 identities; not reusable artwork.
 const SEASON='2026-27';
 export const SILVER_TEAM_KEYS=Object.freeze([
@@ -27,7 +26,7 @@ export function teamLogoSource(m,team,approved=APPROVED_SILVER_LOGOS){
  return '/team-logos/pk-silver-2026-27/'+entry.file;
 }
 
-export function originalTeamDP(m,team){
- const key=silverTeamKey(m,team);
- return key&&GENERATED_TEAM_DPS.includes(key)?'/team-dps/silver-2026-27/'+key+'.svg':null;
+// Historical mascot files are retained for reference, not approved for Match Centre.
+export function originalTeamDP(){
+ return null;
 }
