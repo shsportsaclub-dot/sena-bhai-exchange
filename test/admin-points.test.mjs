@@ -100,6 +100,14 @@ test('noncash point budgets and account privacy are enforced by the server', asy
     assert.equal((await call('/api/me',direct)).me.pts,0);
     assert.deepEqual((await call('/api/admin/bets?mid=match-a',a)).bets.map(x=>[x.uid,x.stake]),[['player1',12]]);
     assert.deepEqual((await call('/api/admin/bets?mid=match-a',b)).bets.map(x=>x.uid),['player2']);
+    const placed=(await call('/api/admin/bets?mid=match-a&summaryOnly=1',s));
+    assert.deepEqual(placed.bets,[]);
+    assert.equal(placed.summary.points,35);
+    assert.equal(placed.summary.count,2);
+    assert.deepEqual(placed.summary.markets.map(x=>[x.runner,x.kind,x.points]),[['India','back',12],['Sri Lanka','lay',23]]);
+    const scopedPlaced=(await call('/api/admin/bets?mid=match-a',a)).summary;
+    assert.equal(scopedPlaced.points,12);
+    assert.deepEqual(scopedPlaced.markets.map(x=>x.runner),['India']);
     const page=await call('/api/admin/bets?mid=match-a&limit=1',s);
     assert.equal(page.bets[0].uid,'player1');
     assert.deepEqual((await call('/api/admin/bets?mid=match-a&before='+page.nextBefore,s)).bets.map(x=>x.uid),['player2']);

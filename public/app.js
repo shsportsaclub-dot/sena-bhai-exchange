@@ -1246,7 +1246,7 @@ function filterReview(value) {
   void loadReview();
 }
 function jumpReview(id) {
-  if (!management() || st.tab !== 'review' || !['review-summary','review-rates','review-records'].includes(id)) return;
+  if (!management() || st.tab !== 'review' || !['review-summary','review-placement-totals','review-rates','review-records'].includes(id)) return;
   const target = document.getElementById(id);
   target?.scrollIntoView({block:'start'});
   target?.focus({preventScroll:true});
@@ -1258,11 +1258,12 @@ async function loadReview(more = false) {
   render();
   try {
     const params = new URLSearchParams({ mid: current.match.id, limit: '50' });
-    if (current.uid) params.set('uid', current.uid);
+    if(ME.role==='super')params.set('summaryOnly','1');
+    else if (current.uid) params.set('uid', current.uid);
     if (more && current.nextBefore) params.set('before', current.nextBefore);
     const j = await api('/api/admin/bets?' + params);
     if (seq !== reviewSeq || epoch !== sessionEpoch || !management()) return;
-    review = { ...current, bets: more ? [...current.bets, ...j.bets] : j.bets, nextBefore: j.nextBefore, busy: false, error: '' };
+    review = { ...current, bets: more ? [...current.bets, ...j.bets] : j.bets, nextBefore: j.nextBefore, summary:j.summary, busy: false, error: '' };
   } catch (e) {
     if (seq !== reviewSeq || epoch !== sessionEpoch || !management()) return;
     review = { ...current, busy: false, error: e.message };
@@ -1277,6 +1278,7 @@ async function loadReviewScore() {
     const j = await api('/api/match?id=' + encodeURIComponent(item.id));
     if (j.match?.id !== item.id || j.match.demo) throw new Error('Match not available');
     item.detail = j.match;
+    item.placementSummary = j.placementSummary;
     item.error = false;
   } catch {
     item.error = true;
@@ -1293,7 +1295,7 @@ async function loadReviewScore() {
           template.innerHTML = next;
           const nextVideo = template.content.querySelector('.tvbox iframe');
           if (currentVideo && nextVideo?.getAttribute('src') === currentVideo.getAttribute('src')) {
-            for (const id of ['review-summary','review-rates']) {
+            for (const id of ['review-summary','review-placement-totals','review-rates']) {
               const replacement = template.content.querySelector('#' + id);
               if (replacement) live.querySelector('#' + id)?.replaceWith(replacement);
             }
@@ -1390,12 +1392,21 @@ function reviewOdds(detail, source = detail?.oddsSource) {
         <td class="ly">${reviewPrice(session ? r.yes : r.l?.[0])}</td></tr>`).join('')}</tbody></table></div>`;
   }).join(''));
 }
+function reviewPlacementTotals(summary){
+  const show=(title,rows)=>rows.length?`<h3>${title}</h3><ul>${rows.map(row=>`<li><strong>${esc(row.runner)}</strong> ${row.kind?`<span class="tag ${['back','yes'].includes(row.kind)?'b':'l'}">${esc(row.kind.toUpperCase())}</span>`:''}
+    <b>${fmt(row.points)} pts</b> · ${fmt(row.count)} ${row.count===1?'placement':'placements'}${row.market?`<small class="sub"> · ${esc(row.market)}</small>`:''}</li>`).join('')}</ul>`:'';
+  const rows=summary?.markets??[];
+  return `<section id="review-placement-totals" class="card review-placement-totals" tabindex="-1"><h2>Points placed on this match</h2>
+    ${!summary?`<p class="sub">${review.error?'Placement records unavailable.':'Loading placement records…'}</p>`:!summary.count?'<p class="sub">No placements recorded for this match.</p>':`<p><b>${fmt(summary.points)} points</b> · ${fmt(summary.count)} ${summary.count===1?'placement':'placements'}</p>`+
+    show('Match points',rows.filter(r=>r.type!=='fancy'))+show('Fancy / Session',rows.filter(r=>r.type==='fancy'))}</section>`;
+}
 function reviewLivePanel(m) {
   const current = reviewFeed?.id === m.id ? reviewFeed : null;
   const detail = current?.detail ?? m;
   const board = detail.sc?.[detail.inn] && detail.teams?.[0] && detail.teams?.[1] ? sbar(detail) : '<div class="card empty">Score unavailable.</div>';
   return `<section id="review-summary" tabindex="-1" aria-label="Match score"><h2>Match score</h2>${board}
     <p class="sub">${esc(detail.status || '')}${current?.error ? ' · Updates unavailable' : ''}</p></section>
+    ${reviewPlacementTotals(current?.placementSummary??review.summary)}
     ${isClosed(detail) ? '' : approvedIptvFrame(current?.error ? null : current?.detail) || officialBroadcast(m)}
     <div id="review-rates" tabindex="-1">${matchVisibilityControl(detail)}${matchSuspensionControl(detail)}${reviewOdds(current?.error ? null : current?.detail, detail.oddsSource)}</div>`;
 }
@@ -1407,7 +1418,7 @@ function reviewV() {
   const m = review.match;
   if (!m) {
     const choices = SOURCE !== 'demo' && SOURCE !== 'unavailable' ? LIST.filter(m => !m.demo) : [];
-    return `<h2>Match Centre</h2><p class="sub">Recorded demo-point bets · ${scope}</p>` +
+    return `<h2>Match Centre</h2><p class="sub">Recorded placements · ${scope}</p>` +
       (choices.length ? choices.map(reviewMatchCard).join('') :
         '<div class="card empty">'+ (!SOURCE ? 'Loading matches…' : SOURCE === 'unavailable' || SOURCE === 'demo' ? 'Match feed unavailable.' : 'No matches available.') +'</div>');
   }
@@ -1418,11 +1429,12 @@ function reviewV() {
     <nav class="review-jumps" aria-label="Match sections">
       <button type="button" class="mini-btn" onclick="S.jumpReview('review-summary')">Score</button>
       <button type="button" class="mini-btn" onclick="S.jumpReview('review-rates')">Back / Lay</button>
-      <button type="button" class="mini-btn" onclick="S.jumpReview('review-records')">User records</button>
+      <button type="button" class="mini-btn" onclick="S.jumpReview('review-placement-totals')">Points placed</button>
+      ${ME.role==='admin'?'<button type="button" class="mini-btn" onclick="S.jumpReview(\'review-records\')">User records</button>':''}
     </nav>
     <div id="review-live">${reviewLivePanel(m)}</div>
-    <section id="review-records" tabindex="-1" aria-label="User records">
-    <h2>Recorded demo-point bets</h2><p class="sub">Newest first · placement time in IST</p>
+    ${ME.role==='admin'?`<section id="review-records" tabindex="-1" aria-label="User records">
+    <h2>Recorded placements</h2><p class="sub">Newest first · placement time in IST</p>
     <form class="form review-filter" onsubmit="event.preventDefault();S.filterReview(this.elements.userId.value)">
       <label for="review-user-id">User ID</label>
       <input id="review-user-id" name="userId" placeholder="Enter a User ID" autocomplete="off" autocapitalize="none" maxlength="40" value="${esc(review.uid || '')}" list="review-users">
@@ -1435,12 +1447,12 @@ function reviewV() {
     <div aria-live="polite">${review.bets.length ? review.bets.map((b, i) => {
       const price = b.type === 'fancy' ? (b.line == null ? '—' : 'Line ' + b.line) :
         b.rate == null ? '—' : b.type === 'bm' ? 'Rate ' + b.rate + ' / 100' : 'Odds ' + b.rate;
-      return `<article class="form ledger-row numbered-record"><span class="row-number">S.No. ${i + 1}</span><b>${esc(b.uid)}</b> · ${showPoint(b.stake)} demo points
+      return `<article class="form ledger-row numbered-record"><span class="row-number">S.No. ${i + 1}</span><b>${esc(b.uid)}</b> · ${showPoint(b.stake)} points
         <div>${esc(b.mkName)} · ${esc(String(b.kind || '').toUpperCase())} ${esc(b.runner)}</div>
         <div>${esc(price)} · ${esc(b.st || 'Open')}</div>
         <small class="sub">${esc(reviewTime(b.at))}</small></article>`;
     }).join('') : review.busy ? 'Loading records…' : review.error ? '' : 'No recorded bets for this match.'}</div>
-    ${review.nextBefore ? `<button class="mini-btn" type="button" onclick="S.loadReview(true)" ${review.busy?'disabled':''}>Load older records</button>` : ''}</section>`;
+    ${review.nextBefore ? `<button class="mini-btn" type="button" onclick="S.loadReview(true)" ${review.busy?'disabled':''}>Load older records</button>` : ''}</section>`:''}`;
 }
 function historyV() {
   if (ME?.role!=='admin') return '';
@@ -1536,13 +1548,10 @@ function adminV() {
   if (!ADM) return heading + (accountsError ? retry : '<div class="card empty" role="status">Loading accounts…</div>');
   const admins = ADM.users.filter(u => u.role === 'admin');
   const users = ADM.users.filter(u => u.role === 'user');
-  const totals = rows => rows.reduce((a,u)=>({count:a.count+(u.placementTotals?.count||0),points:a.points+(u.placementTotals?.points||0)}),{count:0,points:0});
-  const stats = (summary={}) => `${fmt(summary.points)} points placed · ${fmt(summary.count)} recorded placements`;
-  const summary = owner ? `<section class="card" aria-label="Exchange totals" style="padding:12px"><b>Exchange totals</b><p>${stats(ADM.placementTotals)}</p><small class="sub">All recorded placements across users</small></section>` : '';
   const actions = u => `${(u.role==='admin'?u.budget:u.pts)>0 ? `<button class="mini-btn" onclick="S.adm.returnPoints(this,'${u.id}',${u.role==='admin'?u.budget:u.pts})" title="Return points"><span aria-hidden="true">−</span> Return Points</button> ` : ''}<button class="mini-btn" onclick="S.adm.reset(this,'${u.id}')">Reset Password</button> <button class="mini-btn ${u.blocked ? '' : 'red'}" onclick="S.adm.block('${u.id}',${!u.blocked})" aria-label="${u.blocked?'Unblock account':'Block account'}" title="${u.blocked?'Unblock account':'Block account'}"><span aria-hidden="true">${u.blocked?'✓':'⊘'}</span></button> <button type="button" class="mini-btn red" data-delete-account="${esc(u.id)}" onclick="S.adm.deleteAccount(this,this.dataset.deleteAccount)" aria-label="Delete Account" title="Delete Account"><span aria-hidden="true">🗑</span></button>`;
-  const rows = (list, kind) => list.length ? list.map(u => `<div class="form" data-account-search="${esc(u.name+' '+u.id+' '+(u.mobile||''))}" data-account-mobile="${esc(u.mobile||'')}" style="margin:8px 0"><b>${esc(u.name)}</b> <span class="sub">${esc(u.id)}${u.blocked ? ' · BLOCKED' : ''}</span>${u.mobile?`<p class="sub">Mobile: ${esc(u.mobile)}</p>`:''}${owner&&kind==='admin'?`<p class="sub">WhatsApp Helpline: ${u.helplineMobile?esc(u.helplineMobile):'Not configured'}</p>`:''}<p>${kind === 'admin' ? 'Remaining allocation: ' + fmt(u.budget) + ' · Users: ' + fmt(u.userCount||0) : owner ? stats(u.placementTotals) : 'Balance: ' + fmt(u.pts) + ' · ' + stats(u.placementTotals)}</p>
+  const rows = (list, kind) => list.length ? list.map(u => `<div class="form" data-account-search="${esc(u.name+' '+u.id+' '+(u.mobile||''))}" data-account-mobile="${esc(u.mobile||'')}" style="margin:8px 0"><b>${esc(u.name)}</b> <span class="sub">${esc(u.id)}${u.blocked ? ' · BLOCKED' : ''}</span>${u.mobile?`<p class="sub">Mobile: ${esc(u.mobile)}</p>`:''}${owner&&kind==='admin'?`<p class="sub">WhatsApp Helpline: ${u.helplineMobile?esc(u.helplineMobile):'Not configured'}</p>`:''}<p>${kind === 'admin' ? 'Remaining allocation: ' + fmt(u.budget) + ' · Users: ' + fmt(u.userCount||0) : owner ? '' : 'Balance: ' + fmt(u.pts) + ' · ' + fmt(u.placementTotals?.points||0) + ' points placed · ' + fmt(u.placementTotals?.count||0) + ' recorded placements'}</p>
     ${u.blocked ? '' : kind === 'admin' ? `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}',true)"><span aria-hidden="true">+</span> Allocate Points</button> ` : `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}')"><span aria-hidden="true">+</span> Add Points</button> `}${kind==='user'&&!owner?`<button type="button" class="mini-btn" data-history-player="${esc(u.id)}" onclick="S.adm.openPlayerHistory(this.dataset.historyPlayer)">View Bet History</button> `:''}<button class="mini-btn" type="button" data-mobile-account="${esc(u.id)}" onclick="S.adm.mobile(this,this.dataset.mobileAccount)">${u.mobile?'Edit mobile':'Add mobile'}</button> ${owner&&kind==='admin'?helplineActions(u):''}${actions(u)}</div>`).join('') : '<p class="sub">No accounts yet.</p>';
-  const group=(label,list,adminAccount)=>`<section class="account-group" data-account-group><h3>${esc(label)} · ${fmt(list.length)} users</h3><p class="sub">${stats(totals(list))}</p>${adminAccount?rows([adminAccount],'admin'):''}${rows(list,'user')}</section>`;
+  const group=(label,list,adminAccount)=>`<section class="account-group" data-account-group><h3>${esc(label)} · ${fmt(list.length)} users</h3>${adminAccount?rows([adminAccount],'admin'):''}${rows(list,'user')}</section>`;
   const grouped=owner?[
     ...admins.map(a=>group(a.name+' ('+a.id+')',users.filter(u=>u.managerId===a.id),a)),
     ...(users.some(u=>u.managerId===ME.id)?[group('Created by Super Admin',users.filter(u=>u.managerId===ME.id))]:[]),
@@ -1551,7 +1560,7 @@ function adminV() {
   const listing = `${owner?'<div class="mc-shortcuts"><button type="button" onclick="S.adm.refreshHelpline()">Refresh Helpline requests</button></div>':''}<section class="account-search-panel" aria-label="Find User"><label for="account-search">Find User</label><div><span aria-hidden="true">⌕</span><input type="search" id="account-search" placeholder="Search by name, Login ID or mobile" oninput="S.adm.filter(this.value)"></div></section>
     <p id="account-no-match" class="sub" hidden>No matching accounts.</p>
     <h2>${owner ? 'Admins and their users' : 'My Users'} (${users.length})</h2>${grouped||'<p class="sub">No accounts yet.</p>'}`;
-  return `${heading}${accountsError ? retry : ''}${summary}${owner?listing:''}
+  return `${heading}${accountsError ? retry : ''}${owner?listing:''}
     <h2 id="user-accounts">Create Account</h2><div class="form">${credentialV()}
     <div class="two"><div><label for="cn">Name</label><input id="cn" placeholder="Account name"></div><div><label for="ci">Login ID</label><input id="ci" placeholder="e.g. ravi01" autocapitalize="none"></div></div>
     <label for="mobile-number">Mobile number (optional)</label><input id="mobile-number" type="tel" placeholder="10 digits or + country code" autocomplete="tel">${owner?'<p class="sub">For Admin accounts, use the WhatsApp number their players may contact.</p>':''}<label for="cp">Temporary password (optional)</label>${passwordInput('cp','autocomplete="new-password" placeholder="Leave blank for a unique password"')}<div class="sub">User: 6+ characters. Admin: 10+. Both need a capital letter and a number.</div>

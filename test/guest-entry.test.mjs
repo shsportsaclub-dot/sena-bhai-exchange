@@ -198,7 +198,7 @@ test('admin Match Centre opens only the selected match’s read-only records', a
   records.get('/api/admin/bets?mid=Alpha&limit=50')(response({bets:[{uid:'wrong-player',stake:33}]}));
   await tick();
   assert.match(get('#view').innerHTML,/Beta v Visitors/);
-  assert.match(get('#view').innerHTML,/player-b<\/b> · 24 demo points/);
+  assert.match(get('#view').innerHTML,/player-b<\/b> · 24 points/);
   assert.match(get('#view').innerHTML,/Odds 2.15/);
   assert.doesNotMatch(get('#view').innerHTML,/wrong-player|Place bet/);
 });
@@ -218,7 +218,7 @@ test('management match page shows current score, clearly marked demo odds and re
   const page=get('#view').innerHTML;
   assert.match(page,/42-2/);
   assert.match(page,/Demo odds[\s\S]*1\.91[\s\S]*2\.12/);
-  assert.match(page,/player1<\/b> · 125 demo points/);
+  assert.match(page,/player1<\/b> · 125 points/);
   assert.doesNotMatch(page,/slipOpen|Place bet/);
 });
 
@@ -291,7 +291,7 @@ test('the match card itself opens its fixture and keeps a native keyboard button
   context.card={dataset:{matchId:'fixture-a'}};
   vm.runInNewContext('(function(){ '+click+' }).call(card)',context);
   await tick();
-  assert.match(get('#view').innerHTML,/Recorded demo-point bets/);
+  assert.match(get('#view').innerHTML,/Recorded placements/);
   assert.ok(requests.includes('/api/match?id=fixture-a'));
   assert.ok(requests.includes('/api/admin/bets?mid=fixture-a&limit=50'));
 });
@@ -607,13 +607,21 @@ test('profile panel shows only the signed-in user’s own balance and profit/los
  assert.match(html,/Unsettled bets/);
 });
 
-test('Super Admin sees exchange totals first and grouped accounts without individual bet details',()=>{
+test('Super Admin keeps account groups but not placement totals on the dashboard',()=>{
  const {context}=openApp('?demo=1',null,async()=>response({source:'live',matches:[]}));
  const html=vm.runInNewContext(`GUEST=false; ME={role:'super',id:'owner'}; ADM={placementTotals:{count:5,points:85},users:[{id:'a',name:'Admin A',role:'admin',budget:77,userCount:1},{id:'b',name:'Admin B',role:'admin',budget:25,userCount:0},{id:'p',name:'Player P',role:'user',managerId:'a',pts:0,placementTotals:{count:2,points:40}},{id:'direct',name:'Direct User',role:'user',managerId:'owner',pts:13,placementTotals:{count:3,points:45}}]}; adminV()`,context);
- assert.match(html,/Exchange totals[\s\S]*85 points placed · 5 recorded placements[\s\S]*Admin A \(a\) · 1 users[\s\S]*40 points placed · 2 recorded placements[\s\S]*Player P/);
+ assert.match(html,/Admin A \(a\) · 1 users[\s\S]*Player P/);
  assert.match(html,/Admin B \(b\) · 0 users/);
- assert.match(html,/Created by Super Admin · 1 users[\s\S]*Direct User[\s\S]*45 points placed · 3 recorded placements/);
+ assert.match(html,/Created by Super Admin · 1 users[\s\S]*Direct User/);
+ assert.doesNotMatch(html,/Exchange totals|points placed|recorded placements/);
  assert.doesNotMatch(html,/Player Bet History|View Bet History|Balance: 13/);
+});
+
+test('match review displays only its scoped placement totals and separates Fancy',()=>{
+ const {context}=openApp('?demo=1',null,async()=>response({matches:[]}));
+ const html=vm.runInNewContext(`GUEST=false;ME={role:'super'};review={match:{id:'fixture-a',teams:[{n:'India'},{n:'Sri Lanka'}]},bets:[{uid:'private-player'}],summary:{count:2,points:110,markets:[{runner:'India',kind:'back',count:1,points:100},{runner:'Over 6',market:'Fancy',type:'fancy',kind:'yes',count:1,points:10}]}};reviewV()`,context);
+ assert.match(html,/Points placed on this match[\s\S]*110 points[\s\S]*India[\s\S]*BACK[\s\S]*100[\s\S]*Fancy \/ Session[\s\S]*Over 6/);
+ assert.doesNotMatch(html,/private-player|review-user-id/);
 });
 
 test('match-level Suspend and Resume labels respect Super Admin override',()=>{

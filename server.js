@@ -312,6 +312,25 @@ R['GET /api/watch-options'] = async (req, b) => {
   const country=/^[A-Z]{2}$/.test(String(b.country||''))?b.country:'IN';
   return [200, await watchGuide.options({key:id,sport:m.sport||'cricket',series:m.league||'',name:'',teams:(m.teams||[]).map(t=>({name:t.n,short:t.s}))},{country,own})];
 };
+function summarizeMatchPlacements(mid, visible) {
+  const groups=new Map();
+  let points=0,count=0;
+  for(const row of db.bets){
+    if(row.mid!==mid||!visible(row)||!Number.isSafeInteger(row.stake)||row.stake<1)continue;
+    const type=row.type==='fancy'?'fancy':row.type==='bm'?'bm':'odds';
+    const market=row.mkName||(type==='fancy'?'Fancy / Session':type==='bm'?'Bookmaker':'Match Odds');
+    const runner=row.runner||'Selection not recorded';
+    const kind=['back','lay','yes','no'].includes(row.kind)?row.kind:'';
+    const key=JSON.stringify([type,market,runner,kind]);
+    if(!groups.has(key))groups.set(key,{type,market,runner,kind,points:0,count:0});
+    const group=groups.get(key);
+    group.points+=row.stake;group.count++;points+=row.stake;count++;
+  }
+  return {points,count,markets:[...groups.values()]};
+}
+function matchPlacementView(user,mid) {
+  return isAdmin(user)&&!helplineLocked(user)?{placementSummary:summarizeMatchPlacements(mid,x=>user.role==='super'||ownPlayer(user,db.users[x.uid]))}:{};
+}
 R['GET /api/match'] = async (req, b) => {
   const id=String(b.id||''), m=matches.get(id);
   if(!isMatchVisible(db,who(req),id))return [404,{error:'Match not found'}];
@@ -320,7 +339,7 @@ R['GET /api/match'] = async (req, b) => {
     if(!archived)return [404,{error:'Match not found'}];
     const user=who(req);
     const match=isAdmin(user)?{...archived,visibilityControl:visibilityFor(db,user,id)}:archived;
-    return [200,{match,mine:user?db.bets.filter(x=>x.uid===user.id&&x.mid===id):[]}];
+    return [200,{match,mine:user?db.bets.filter(x=>x.uid===user.id&&x.mid===id):[],...matchPlacementView(user,id)}];
   }
   const first = !watching.has(m.id); watching.set(m.id, Date.now());
   if (m.live && (first || Date.now() - (m.detailAt || 0) > 12e3)) await refreshDetail(m);
@@ -329,7 +348,7 @@ R['GET /api/match'] = async (req, b) => {
   const cached=await cachedQuotes(who(req));
   const u=who(req);if(!isMatchVisible(db,u,id))return [404,{error:'Match not found'}];
   const mine=u?db.bets.filter(x=>x.uid===u.id&&x.mid===m.id):[];
-  return [200,{match:view(matches.get(m.id)||m,true,u?cached.get(m.id):null,u),mine,used:u?matchAmountUsed(mine,u.id,m.id):0}];
+  return [200,{match:view(matches.get(m.id)||m,true,u?cached.get(m.id):null,u),mine,used:u?matchAmountUsed(mine,u.id,m.id):0,...matchPlacementView(u,id)}];
 };
 R['POST /api/bet'] = async (req, b) => {
   const first=who(req);if(!first)return [401,{error:'Login'}];
@@ -660,6 +679,8 @@ R['GET /api/admin/bets'] = admin((me, b) => {
   if (uid && me.role !== 'super' && !ownPlayer(me, db.users[uid])) return [404, { error: 'Player not found' }];
   const visible = x => (!mid || x.mid === mid) && (!uid || x.uid === uid)
     && (me.role === 'super' || ownPlayer(me, db.users[x.uid]));
+  const summary=mid?summarizeMatchPlacements(mid,visible):null;
+  if(mid&&b.summaryOnly==='1')return [200,{bets:[],nextBefore:null,summary}];
   const limit = Math.min(100, Math.max(1, Math.trunc(Number(b.limit)) || 50));
   let found;
   if (mid) {
@@ -679,7 +700,7 @@ R['GET /api/admin/bets'] = admin((me, b) => {
     }
   }
   const bets = found.slice(0, limit).map(({id,uid,mid,match,mkName,runner,kind,type,rate,line,stake,risk,at,st}) => ({id,uid,mid,match,mkName,runner,kind,type,rate,line,stake,risk,at,st}));
-  return [200, { bets, nextBefore: found.length > limit ? bets.at(-1).id : null }];
+  return [200, { bets, nextBefore: found.length > limit ? bets.at(-1).id : null, ...(summary?{summary}:{}) }];
 });
 
 /* ---------- http ---------- */
