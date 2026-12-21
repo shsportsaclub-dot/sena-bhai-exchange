@@ -512,3 +512,6 @@ html:has(.match-tv-dock .tvbox.is-theater){overflow:hidden}
 
 .transaction-heading{display:flex;justify-content:space-between;align-items:baseline;gap:5px 8px;flex-wrap:wrap}
 .transaction-badge{font-size:10px;color:var(--mu);padding:2px 6px;border:1px solid var(--ln);border-radius:5px;white-space:nowrap}
+
+.whatsapp-helpline{display:block;color:var(--ok);font-weight:750;min-height:44px;padding:11px 8px;text-decoration:underline;text-underline-offset:3px}
+.whatsapp-helpline[hidden]{display:none}

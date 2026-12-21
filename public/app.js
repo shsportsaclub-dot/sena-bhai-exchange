@@ -23,7 +23,7 @@ function setMatchTheme(value){
 function toggleMatchTheme(){setMatchTheme(ls.get('match_theme')==='day'?'night':'day');}
 const ls = { get(k) { try { return localStorage.getItem('sb_' + k) } catch { return null } }, set(k, v) { try { v == null ? localStorage.removeItem('sb_' + k) : localStorage.setItem('sb_' + k, v) } catch { } } };
 let ledger = {entries:[],accounts:[]}, ledgerSeq = 0;
-let TOKEN = ls.get('tok'), ME = null, SET = {}, LIST = [], SOURCE = '', CUR = null, MINE = [], USED = 0, slip = null, lastPx = {}, activeBallBanner = null;
+let TOKEN = ls.get('tok'), ME = null, SET = {}, HELPLINE = null, LIST = [], SOURCE = '', CUR = null, MINE = [], USED = 0, slip = null, lastPx = {}, activeBallBanner = null;
 let GUEST = false;
 const isClosed = m=>!!(m?.ended||m?.marketClosed);
 const isResult = m=>!!(m?.ended||m?.resultKnown);
@@ -139,7 +139,7 @@ function ownerSetup(ticket) {
 }
 async function boot(notice = '') {
   if (TOKEN) {
-    try { const j = await api('/api/me', undefined, false); ME = j.me; SET = j.settings; setIdleClock(j); return start(); }
+    try { const j = await api('/api/me', undefined, false); ME = j.me; SET = j.settings; HELPLINE=safeHelpline(j.helplineUrl); setIdleClock(j); return start(); }
     catch(error) {
       if(error.status!==401){
         $('#view').innerHTML='<div class="login"><h2>Reconnecting</h2><p>Your sign-in is saved. Try again when the connection returns.</p><button type="button" class="btn" id="retry-session">Try again</button></div>';
@@ -173,7 +173,7 @@ async function boot(notice = '') {
     try { const j = need ? await api('/api/setup', { id: $('#uid').value, password: $('#pw').value, name: $('#nm').value }) : await api('/api/login', { id: $('#uid').value, password: $('#pw').value });
       TOKEN = j.token;
       const m = await api('/api/me', undefined, false);
-      ls.set('tok', TOKEN); ME = m.me; SET = m.settings; setIdleClock(m); start();
+      ls.set('tok', TOKEN); ME = m.me; SET = m.settings; HELPLINE=safeHelpline(m.helplineUrl); setIdleClock(m); start();
     } catch (e) {
       TOKEN = null; ME = null; ls.set('tok', null);
       if ($('#err')) $('#err').textContent = e.message;
@@ -205,7 +205,7 @@ function exitGuest() {
   if (new URLSearchParams(location.search).get('demo') === '1') { location.assign(location.pathname); return; }
   boot();
 }
-function logout(notice = '') { stopPointNotices(); $('#wal').open = false; resetArcade(); sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; PW_LATER = false; pendingGrants.clear(); ledger={entries:[],accounts:[]};ledgerSeq++; NEWCRED = null; BETS = []; BETS_PAGE={}; betsRequest++; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; accountsError = ''; review = { match: null, bets: [] }; reviewFeed = null; reviewSeq++; TOKEN = null; ME = null; ls.set('tok', null); $('#sport-drawer').open = false; $('#sport-drawer').hidden = $('#mc-theme').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
+function logout(notice = '') { HELPLINE=null; stopPointNotices(); $('#wal').open = false; resetArcade(); sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; PW_LATER = false; pendingGrants.clear(); ledger={entries:[],accounts:[]};ledgerSeq++; NEWCRED = null; BETS = []; BETS_PAGE={}; betsRequest++; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; accountsError = ''; review = { match: null, bets: [] }; reviewFeed = null; reviewSeq++; TOKEN = null; ME = null; ls.set('tok', null); $('#sport-drawer').open = false; $('#sport-drawer').hidden = $('#mc-theme').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
 function start() {
   if($('#profile-photo-status'))$('#profile-photo-status').textContent='';
   $('#account-signout').textContent = 'Logout';
@@ -275,7 +275,7 @@ async function loadMe() {
   try{
     const j=await api('/api/me');
     if(epoch!==sessionEpoch||!ME)return;
-    ME=j.me;SET=j.settings;setIdleClock(j);wallet();
+    ME=j.me;SET=j.settings;HELPLINE=safeHelpline(j.helplineUrl);setIdleClock(j);wallet();
     if(ME.role==='user'&&ledger.id===ME.id&&ledger.summary){
       ledger.summary.balance=ME.pts;
       const field=$('#ledger-current-balance');if(field)field.textContent=showPoint(ME.pts)+' pts';
@@ -320,6 +320,11 @@ $('#profile-photo-input')?.addEventListener?.('change',async event=>{
   }catch{if(ME?.id===id&&sessionEpoch===epoch)status.textContent='Could not save this photo. Try a different image.';}
   finally{bitmap?.close();}
 });
+function safeHelpline(url){return typeof url==='string'&&/^https:\/\/wa\.me\/[1-9]\d{7,14}\?text=[^\s]+$/.test(url)?url:null;}
+function playerHelplineMarkup(){
+  const url=ME?.role==='user'&&!GUEST?safeHelpline(HELPLINE):null;
+  return url?`<div class="form"><a class="whatsapp-helpline" href="${esc(url)}" target="_blank" rel="noopener noreferrer">WhatsApp Helpline</a></div>`:'';
+}
 function wallet() {
   if (GUEST) {
     $('#pts').hidden=false;
@@ -339,6 +344,8 @@ function wallet() {
   const net = Math.round((Number(ME.won) || 0) - (Number(ME.lost) || 0));
   $('#profile-details').hidden=false;
   $('#profile-player-links').hidden=adminMode;
+  const help=$('#profile-helpline'),url=adminMode?null:safeHelpline(HELPLINE);
+  if(help){help.hidden=!url;if(url)help.setAttribute?.('href',url);else help.removeAttribute?.('href');}
   $('#profile-name').textContent=ME.name||ME.id;
   $('#profile-id').textContent=ME.id||'';
   $('#profile-mobile').hidden=!ME.mobile;
@@ -980,7 +987,7 @@ function boardV() { const net = ME.won - ME.lost;
   return `${ME.role!=='user'?'':`<h2>My points</h2><div class="card"><table><tr><td>${esc(ME.name)} (${esc(ME.id)})</td><td><b style="color:var(--gold)">${fmt(ME.pts)}</b></td></tr><tr><td>In open bets</td><td>${fmt(ME.exposure)}</td></tr><tr><td>Won / Lost</td><td><span class="pos">+${fmt(ME.won)}</span> / <span class="neg">-${fmt(ME.lost)}</span></td></tr><tr><td>Net</td><td class="${net >= 0 ? 'pos' : 'neg'}">${net >= 0 ? '+' : ''}${fmt(net)}</td></tr></table></div>`}
   <h2>Leaderboard</h2><div class="card">${BOARD.length ? `<table><tr><th>#</th><th>Player</th><th>Points</th><th>Net</th></tr>${BOARD.map((u, i) => `<tr${u.id === ME.id ? ' style="background:#2b1250"' : ''}><td>${i + 1}</td><td>${esc(u.name)}</td><td>${fmt(u.pts)}</td><td class="${u.net >= 0 ? 'pos' : 'neg'}">${u.net >= 0 ? '+' : ''}${fmt(u.net)}</td></tr>`).join('')}</table>` : '<div class="empty">Loading…</div>'}</div>
   <div class="form"><b>Change my password</b><div class="two" style="margin-top:8px">${passwordInput('op','placeholder="Old password" autocomplete="current-password"')}${passwordInput('np','placeholder="New password" autocomplete="new-password"')}</div><p class="sub">At least ${ME.role === 'user' ? 6 : 10} characters, including a capital letter and a number.</p><div class="err" id="perr"></div><button class="btn" onclick="S.adm.pw()">Save</button> <button class="btn ghost" onclick="S.logout()">Logout</button></div>`; }
-function rulesV() { return `${androidDownloads()}<div class="lock"><div>🔒</div><div><b>Free points only.</b> Your Admin adds demo points to your ID. No one can buy, sell, withdraw or transfer points. Points have no cash value.</div></div>
+function rulesV() { return `${playerHelplineMarkup()}${androidDownloads()}<div class="lock"><div>🔒</div><div><b>Free points only.</b> Your Admin adds demo points to your ID. No one can buy, sell, withdraw or transfer points. Points have no cash value.</div></div>
   <div class="card" style="padding:12px 14px"><div class="rules"><h2>How it works</h2><ul>
   <li><b>Back</b> = you think it will happen. Win: points × (odds − 1).</li><li><b>Lay</b> = you think it will not happen. Risk: points × (odds − 1). Win: your points.</li>
   <li><b>Bookmaker</b> rates are per 100 points: back 45 with 100 points wins 45.</li><li><b>Fancy / Session</b>: YES wins if runs reach the line, NO wins if they stay below. Even points (1:1).</li>
@@ -1383,8 +1390,8 @@ function adminV() {
   const stats = (summary={}) => `${fmt(summary.points)} points placed · ${fmt(summary.count)} recorded placements`;
   const summary = owner ? `<section class="card" aria-label="Exchange totals" style="padding:12px"><b>Exchange totals</b><p>${stats(ADM.placementTotals)}</p><small class="sub">All recorded placements across users</small></section>` : '';
   const actions = u => `${(u.role==='admin'?u.budget:u.pts)>0 ? `<button class="mini-btn" onclick="S.adm.returnPoints(this,'${u.id}',${u.role==='admin'?u.budget:u.pts})" title="Return points"><span aria-hidden="true">−</span> Return Points</button> ` : ''}<button class="mini-btn" onclick="S.adm.reset('${u.id}')">Reset Password</button> <button class="mini-btn ${u.blocked ? '' : 'red'}" onclick="S.adm.block('${u.id}',${!u.blocked})" aria-label="${u.blocked?'Unblock account':'Block account'}" title="${u.blocked?'Unblock account':'Block account'}"><span aria-hidden="true">${u.blocked?'✓':'⊘'}</span></button> <button type="button" class="mini-btn red" data-delete-account="${esc(u.id)}" onclick="S.adm.deleteAccount(this,this.dataset.deleteAccount)" aria-label="Delete Account" title="Delete Account"><span aria-hidden="true">🗑</span></button>`;
-  const rows = (list, kind) => list.length ? list.map(u => `<div class="form" data-account-search="${esc(u.name+' '+u.id+' '+(u.mobile||''))}" data-account-mobile="${esc(u.mobile||'')}" style="margin:8px 0"><b>${esc(u.name)}</b> <span class="sub">${esc(u.id)}${u.blocked ? ' · BLOCKED' : ''}</span>${u.mobile?`<p class="sub">Mobile: ${esc(u.mobile)}</p>`:''}<p>${kind === 'admin' ? 'Remaining allocation: ' + fmt(u.budget) + ' · Users: ' + fmt(u.userCount||0) : owner ? stats(u.placementTotals) : 'Balance: ' + fmt(u.pts) + ' · ' + stats(u.placementTotals)}</p>
-    ${u.blocked ? '' : kind === 'admin' ? `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}',true)"><span aria-hidden="true">+</span> Allocate Points</button> ` : `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}')"><span aria-hidden="true">+</span> Add Points</button> `}${kind==='user'&&!owner?`<button type="button" class="mini-btn" data-history-player="${esc(u.id)}" onclick="S.adm.openPlayerHistory(this.dataset.historyPlayer)">View Bet History</button> `:''}<button class="mini-btn" type="button" data-mobile-account="${esc(u.id)}" onclick="S.adm.mobile(this,this.dataset.mobileAccount)">${u.mobile?'Edit mobile':'Add mobile'}</button> ${actions(u)}</div>`).join('') : '<p class="sub">No accounts yet.</p>';
+  const rows = (list, kind) => list.length ? list.map(u => `<div class="form" data-account-search="${esc(u.name+' '+u.id+' '+(u.mobile||''))}" data-account-mobile="${esc(u.mobile||'')}" style="margin:8px 0"><b>${esc(u.name)}</b> <span class="sub">${esc(u.id)}${u.blocked ? ' · BLOCKED' : ''}</span>${u.mobile?`<p class="sub">Mobile: ${esc(u.mobile)}</p>`:''}${owner&&kind==='admin'?`<p class="sub">WhatsApp Helpline: ${u.helplineMobile?esc(u.helplineMobile):'Not configured'}</p>`:''}<p>${kind === 'admin' ? 'Remaining allocation: ' + fmt(u.budget) + ' · Users: ' + fmt(u.userCount||0) : owner ? stats(u.placementTotals) : 'Balance: ' + fmt(u.pts) + ' · ' + stats(u.placementTotals)}</p>
+    ${u.blocked ? '' : kind === 'admin' ? `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}',true)"><span aria-hidden="true">+</span> Allocate Points</button> ` : `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}')"><span aria-hidden="true">+</span> Add Points</button> `}${kind==='user'&&!owner?`<button type="button" class="mini-btn" data-history-player="${esc(u.id)}" onclick="S.adm.openPlayerHistory(this.dataset.historyPlayer)">View Bet History</button> `:''}<button class="mini-btn" type="button" data-mobile-account="${esc(u.id)}" onclick="S.adm.mobile(this,this.dataset.mobileAccount)">${u.mobile?'Edit mobile':'Add mobile'}</button> ${owner&&kind==='admin'?`<button class="mini-btn" type="button" data-helpline-admin="${esc(u.id)}" onclick="S.adm.helpline(this,this.dataset.helplineAdmin)">${u.helplineMobile?'Edit WhatsApp Helpline':'Set WhatsApp Helpline'}</button> `:''}${actions(u)}</div>`).join('') : '<p class="sub">No accounts yet.</p>';
   const group=(label,list,adminAccount)=>`<section class="account-group" data-account-group><h3>${esc(label)} · ${fmt(list.length)} users</h3><p class="sub">${stats(totals(list))}</p>${adminAccount?rows([adminAccount],'admin'):''}${rows(list,'user')}</section>`;
   const grouped=owner?[
     ...admins.map(a=>group(a.name+' ('+a.id+')',users.filter(u=>u.managerId===a.id),a)),
@@ -1425,6 +1432,16 @@ S.adm.mobile=async(button,id)=>{
   if(value===null)return;
   button.disabled=true;
   try{await api('/api/admin/account-mobile',{id,mobile:value});await admin();toast(value.trim()?'Mobile number saved':'Mobile number removed');}
+  catch(e){toast(e.message);}
+  finally{button.disabled=false;}
+};
+S.adm.helpline=async(button,id)=>{
+  if(ME?.role!=='super')return;
+  const manager=ADM?.users.find(u=>u.id===id&&u.role==='admin');if(!manager)return;
+  const value=prompt('WhatsApp Helpline for '+manager.name+'. Only their players will get this link. Leave blank to remove it.',manager.helplineMobile||manager.mobile||'');
+  if(value===null)return;
+  button.disabled=true;
+  try{await api('/api/admin/whatsapp-helpline',{id,mobile:value});await admin();toast(value.trim()?'WhatsApp Helpline saved':'WhatsApp Helpline removed');}
   catch(e){toast(e.message);}
   finally{button.disabled=false;}
 };
