@@ -1,0 +1,34 @@
+name: Update IPTV JSON Guide
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+concurrency:
+  group: approved-iptv-guide
+  cancel-in-progress: false
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/main' && vars.SENA_EPG_XMLTV_URL != '' && vars.SENA_EPG_CHANNEL_MAP != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test test/epg-guide.test.mjs
+      - run: node scripts/sync-guide.mjs
+        env:
+          SENA_EPG_XMLTV_URL: ${{ vars.SENA_EPG_XMLTV_URL }}
+          SENA_EPG_CHANNEL_MAP: ${{ vars.SENA_EPG_CHANNEL_MAP }}
+          SENA_EPG_FIXTURES_URL: ${{ vars.SENA_EPG_FIXTURES_URL }}
+      - name: Publish changed schedule
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/guide.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "chore: refresh approved IPTV guide"
+          git push origin HEAD:main
