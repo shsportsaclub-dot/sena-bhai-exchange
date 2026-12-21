@@ -1,0 +1,4 @@
+{"leagues":[{"name":"ATP","abbreviation":"ATP"}],"events":[{"id":"t1","name":"United Cup","date":"2026-12-21T05:00Z","groupings":[{"grouping":{"displayName":"Men's Singles"},"competitions":[
+ {"id":"t1-m1","date":"2026-12-21T05:00Z","status":{"type":{"state":"in","completed":false,"shortDetail":"3rd Set"}},"competitors":[
+  {"order":1,"winner":false,"athlete":{"displayName":"Carlos Alcaraz","shortName":"C. Alcaraz","flag":{"href":"https://a.espncdn.com/i/teamlogos/countries/500/esp.png"}},"linescores":[{"value":6},{"value":4},{"value":3}]},
+  {"order":2,"winner":false,"athlete":{"displayName":"Jannik Sinner","shortName":"J. Sinner","flag":{"href":"https://a.espncdn.com/i/teamlogos/countries/500/ita.png"}},"linescores":[{"value":3},{"value":6},{"value":2}]}]}]}]}]}

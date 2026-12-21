@@ -1,0 +1,2 @@
+{"leagues":[{"name":"National Basketball Association","abbreviation":"NBA"}],"events":[{"id":"b1","date":"2026-12-21T00:00Z","competitions":[{"id":"b1","date":"2026-12-21T00:00Z","status":{"type":{"state":"post","completed":true,"shortDetail":"Final"}},"competitors":[
+ {"homeAway":"home","score":"112","winner":true,"team":{"displayName":"Boston Celtics","abbreviation":"BOS"}},{"homeAway":"away","score":"104","winner":false,"team":{"displayName":"Los Angeles Lakers","abbreviation":"LAL"}}]}]}]}
