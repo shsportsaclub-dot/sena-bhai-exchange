@@ -30,6 +30,13 @@ test('noncash point budgets and account privacy are enforced by the server', asy
     await call('/api/admin/create',a,{id:'extraadmin',role:'admin',password:'SecurePass123'},403);
     await create(a,'player1','user');await create(b,'player2','user');const u=await login('player1');
     assert.deepEqual((await call('/api/admin/users',a)).users.map(x=>x.id),['player1']);
+    const groups=(await call('/api/admin/users',s)).users;
+    assert.deepEqual(groups.filter(x=>x.role==='admin').map(x=>[x.id,x.userCount]).sort(),[['admin1',1],['admin2',1]]);
+    assert.equal(groups.find(x=>x.id==='player1').managerId,'admin1');
+    assert.equal(groups.find(x=>x.id==='player2').managerId,'admin2');
+    assert.equal(Object.hasOwn((await call('/api/me',u)).me,'managerId'),false);
+    assert.equal(Object.hasOwn((await call('/api/admin/users',a)).users[0],'managerId'),false);
+
     await call('/api/admin/allocate',s,{id:'admin1',amount:2_000_000});
     await call('/api/admin/allocate',a,{id:'admin2',amount:10},403);
     await call('/api/admin/grant-points',a,{id:'player2',amount:1},404);

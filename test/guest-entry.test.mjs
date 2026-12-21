@@ -551,3 +551,25 @@ test('fixture paging offers previous and next and puts only current verified rat
  const next=render('fixtureStrip()');
  assert.match(next,/data-match-id="m3"/);assert.doesNotMatch(next,/data-match-id="m1"|Back 1\.5/);
 });
+
+test('profile panel shows only the signed-in user’s own balance and profit/loss',async()=>{
+ const {context,get}=openApp('?demo=1',null,async()=>response({source:'live',matches:[]}));
+ vm.runInNewContext("GUEST=false; ME={name:'Player One',id:'player-one',role:'user',pts:42,exposure:7,won:3,lost:11}; wallet()",context);
+ assert.equal(get('#profile-name').textContent,'Player One');
+ assert.equal(get('#profile-id').textContent,'player-one');
+ assert.equal(get('#profile-points').textContent,'42');
+ assert.equal(get('#profile-risk').textContent,'7');
+ assert.match(get('#profile-net').textContent,/−8/);
+ assert.equal(get('#manage-accounts').hidden,true);
+ const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8');
+ assert.match(html,/id="profile-panel"/);
+ assert.match(html,/Unsettled bets/);
+});
+
+test('Super Admin sees grouped direct users and other admins with separate counts and balances',()=>{
+ const {context}=openApp('?demo=1',null,async()=>response({source:'live',matches:[]}));
+ const html=vm.runInNewContext(`GUEST=false; ME={role:'super',id:'owner'}; ADM={budget:500,users:[{id:'a',name:'Admin A',role:'admin',budget:77,userCount:1},{id:'b',name:'Admin B',role:'admin',budget:25,userCount:0},{id:'p',name:'Player P',role:'user',managerId:'a',pts:0},{id:'direct',name:'Direct User',role:'user',managerId:'owner',pts:13}]}; adminV()`,context);
+ assert.match(html,/Admin A \(a\) · 1 users[\s\S]*Player P[\s\S]*Points: 0/);
+ assert.match(html,/Admin B \(b\) · 0 users/);
+ assert.match(html,/Created by Super Admin · 1 users[\s\S]*Direct User[\s\S]*Points: 13/);
+});
