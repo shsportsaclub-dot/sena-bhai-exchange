@@ -12,6 +12,7 @@ import { createProgrammeSync } from './iptv-sync.mjs';
 import { makeExchangeOdds } from './exchange-odds.mjs';
 import { marketClosed, resultKnown } from './market-close.mjs';
 import { createOddsTab } from './odds-tab.mjs';
+import { rememberResult, recentResults } from './result-archive.mjs';
 import { createWebRelease } from './web-release.mjs';
 const iptvSync = createProgrammeSync({
   config:process.env.SENA_IPTV_PROGRAMMES_JSON,
@@ -40,7 +41,7 @@ let ownerResetInFlight = false;
 const POINT_POOL = 10_000_000_000_000;
 
 /* ---------- storage: JSON file, or Postgres (Neon) when DATABASE_URL is set ---------- */
-const freshState = () => ({ pointReserve: POINT_POOL, users: {}, bets: [], settings: { welcome: 1000, daily: 100, maxBet: 500, matchLimit: 2000, minBet: 10 }, matchLimits: {}, secret: '', lines: {} });
+const freshState = () => ({ pointReserve: POINT_POOL, users: {}, bets: [], results: {}, settings: { welcome: 1000, daily: 100, maxBet: 500, matchLimit: 2000, minBet: 10 }, matchLimits: {}, secret: '', lines: {} });
 let db = freshState();
 let pg = null, storedSnapshot = null, storageFailed = false;
 async function load() {
@@ -146,12 +147,16 @@ function settleAll() {
   }
   if (ch) save();
 }
+function archiveResult(m){
+  if(m?.ended && [-1,0,1].includes(m.winner) && rememberResult(db.results,m,view(m,true)))save();
+}
 const watching = new Map();   // match id -> last time someone opened it
 async function loop() {
   await refreshList();
   const need = new Set([...watching].filter(([, t]) => Date.now() - t < 60e3).map(([id]) => id));
   for (const b of db.bets) if (!b.st) need.add(b.mid);
   for (const id of need) { const m = matches.get(id); if (m && m.live && !m.ended || m && m.live && db.bets.some(b => !b.st && b.mid === id)) await refreshDetail(m); }
+  for(const m of matches.values()) archiveResult(m);
   settleAll();
 }
 setInterval(() => { for (const m of matches.values()) if (m.demo) demoStep(m); settleAll(); }, 4000).unref();
@@ -221,16 +226,30 @@ R['GET /api/market-odds'] = async (req, q) => {
   if (!who(req)) return [401, {error:'Sign in to view market odds'}];
   return [200, await marketOddsTab.read(() => [...matches.values()], q.refresh==='1')];
 };
-R['GET /api/matches'] = (req) => [200, { source: feed.source, matches: [...matches.values()].map(m => view(m)).sort((a, b) => (b.started && !b.ended) - (a.started && !a.ended) || a.rank - b.rank) }];
+R['GET /api/matches'] = () => {
+  const current=[...matches.values()].map(m=>view(m));
+  const history=recentResults(db.results);
+  const archivedTimes=new Map(history.map(m=>[m.id,m.finishedAt]));
+  const currentIds=new Set(current.map(m=>m.id));
+  const rows=current.map(m=>({...m,finishedAt:archivedTimes.get(m.id)})).concat(history.filter(m=>!currentIds.has(m.id)));
+  return [200,{source:feed.source,matches:rows.sort((a,b)=>(b.started&&!b.ended)-(a.started&&!a.ended)||a.rank-b.rank)}];
+};
 R['GET /api/iptv-match'] = (_req, b) => {
   const m = matches.get(String(b.id || ''));
   const stream = m && !marketClosed(m) ? iptvForMatch(m) : null;
   return stream ? [200, { stream }] : [404, { error:'No approved video for this match' }];
 };
 R['GET /api/match'] = async (req, b) => {
-  const m = matches.get(String(b.id || '')); if (!m) return [404, { error: 'Match not found' }];
+  const id=String(b.id||''), m=matches.get(id);
+  if(!m){
+    const archived=Object.hasOwn(db.results,id)?db.results[id]:null;
+    if(!archived)return [404,{error:'Match not found'}];
+    const user=who(req);
+    return [200,{match:archived,mine:user?db.bets.filter(x=>x.uid===user.id&&x.mid===id):[]}];
+  }
   const first = !watching.has(m.id); watching.set(m.id, Date.now());
   if (m.live && (first || Date.now() - (m.detailAt || 0) > 12e3)) await refreshDetail(m);
+  archiveResult(matches.get(m.id)||m);
   settleAll();
   const u = who(req), mine = u ? db.bets.filter(x => x.uid === u.id && x.mid === m.id) : [];
   return [200, { match: view(matches.get(m.id) || m,true), mine }];
