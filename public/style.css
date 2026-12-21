@@ -418,3 +418,16 @@ html[data-match-theme=night]{color-scheme:dark}
   .mc-compact .mc-match:not(:has(.mc-market)) .mc-identity{grid-column:2/-1}
   .mc-compact .mc-meta{margin:0}
 }
+
+/* Brushed-metal rim, dimensional surfaces, and one readable catchlight. */
+.sport-mark{--sena-fill:#32778f;--sena-shine:#e6fbff}
+.sena-icon-frame{filter:drop-shadow(0 1.1px 0 #030b12);stroke-width:1.18}
+.sena-icon-surface{fill:var(--sena-fill);stroke:none;opacity:.74;filter:drop-shadow(0 1.2px .35px #00111e)}
+.sena-icon-shine{fill:none;stroke:var(--sena-shine);stroke-width:.86;stroke-linecap:round;opacity:.95;pointer-events:none}
+.sport-mark[data-sport-icon=all],.sport-mark[data-sport-icon=baseball]{--sena-fill:#76555c;--sena-shine:#ffe0b9}
+.sport-mark[data-sport-icon=tennis],.sport-mark[data-sport-icon=golf]{--sena-fill:#566e40;--sena-shine:#f5f1b9}
+.sport-mark[data-sport-icon=basketball],.sport-mark[data-sport-icon=rugby],.sport-mark[data-sport-icon=table-tennis]{--sena-fill:#895746;--sena-shine:#ffe4c8}
+#sport-directory button[data-category] .sport-mark{--sena-fill:#9d6040;--sena-shine:#fff1ca}
+[data-match-theme=day] .sena-icon-surface{opacity:.34;filter:none}
+[data-match-theme=day] .sena-icon-frame{filter:none}
+[data-match-theme=day] .sport-mark{--sena-shine:#fff}
