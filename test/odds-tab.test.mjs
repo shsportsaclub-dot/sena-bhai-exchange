@@ -107,3 +107,31 @@ test('automatic Home lookups refresh covered quotes once per window and preserve
  assert.equal(calls,7,'six automatic requests plus one manual');
  await s.read(current,true);assert.equal(calls,8);
 });
+
+test('one automatic refresh checks different eligible cricket buckets within the existing daily quota',async()=>{
+ const {createOddsTab}=await import('../odds-tab.mjs');
+ let at=Date.parse(start), calls=[];
+ const fixtures=[fixture,
+  {...fixture,id:'intl-t20',league:'Sri Lanka tour of India 2026',fmt:'t20',teams:[{n:'India'},{n:'Sri Lanka'}]},
+  {...fixture,id:'intl-odi',league:'India Women tour of South Africa 2026',fmt:'odi',teams:[{n:'India Women'},{n:'South Africa Women'}]}];
+ const s=createOddsTab({enabled:true,key:'test',now:()=>at,fetchImpl:async url=>{calls.push(new URL(url).pathname.split('/')[3]);return Response.json([]);}});
+ await s.read(()=>fixtures,'auto');
+ assert.deepEqual(calls.sort(),['cricket_big_bash','cricket_international_t20','cricket_odi']);
+ for(let i=0;i<5;i++){at+=1800_000;await s.read(()=>fixtures,'auto');}
+ assert.equal(calls.length,6);
+});
+
+test('women national-team labels match explicit aliases without matching men, wrong times or duplicates',async()=>{
+ const {createOddsTab}=await import('../odds-tab.mjs');
+ const at=Date.parse(start);
+ const women={...fixture,id:'women',league:'India Women tour of South Africa 2026',fmt:'odi',teams:[{n:'South Africa Women'},{n:'India Women'}]};
+ const men={...women,id:'men',league:'India tour of South Africa 2026',teams:[{n:'South Africa'},{n:'India'}]};
+ const rows=market(at).map(e=>({...e,home_team:'South Africa W',away_team:'India W',bookmakers:e.bookmakers.map(b=>({...b,markets:b.markets.map(m=>({...m,outcomes:m.outcomes.map((o,i)=>({...o,name:i?'India Women':'South Africa W'}))}))}))}));
+ const s=createOddsTab({enabled:true,key:'test',now:()=>at,fetchImpl:async()=>Response.json(rows)});
+ const list=[women,men,{...women,id:'wrong-start',time:'2026-12-21T08:16:00Z'}];
+ const out=await s.read(()=>list,true);
+ assert.deepEqual(out.matches.find(m=>m.id==='women').runners?.map(r=>[r.name,r.back]),[['South Africa Women',1.8],['India Women',2.05]]);
+ assert.ok(out.matches.filter(m=>m.id!=='women').every(m=>m.runners===null));
+ const collision=await s.read(()=>[women,{...women,id:'alias-collision',teams:[{n:'South Africa W'},{n:'India W'}]}]);
+ assert.ok(collision.matches.every(m=>m.runners===null));
+});

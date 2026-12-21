@@ -2,7 +2,7 @@ import {isSuperOverPhase,marketClosed} from './market-close.mjs';
 import {makeExchangeOdds} from './exchange-odds.mjs';
 
 const URL=key=>'https://api.the-odds-api.com/v4/sports/'+key+'/odds?bookmakers=betfair_ex_uk&markets=h2h&oddsFormat=decimal';
-const MIN=300_000, MAX=12, FRESH=60_000, AUTO_INTERVAL=1800_000, AUTO_MAX=6, DAY=86400_000;
+const MIN=300_000, MAX=12, FRESH=60_000, AUTO_INTERVAL=1800_000, AUTO_MAX=6, AUTO_BATCH=3, DAY=86400_000;
 const competitions=[
   [/^big bash league(?:\s|$)/i,'cricket_big_bash'],
   [/^(?:indian premier league|ipl)(?:\s|$)/i,'cricket_ipl'],
@@ -64,7 +64,7 @@ export function createOddsTab({enabled=false,key,now=Date.now,fetchImpl=fetch}={
           }).sort((a,b)=>(lastByKey.get(cricketOddsKey(a))??0)-(lastByKey.get(cricketOddsKey(b))??0)||
               Number(!!b.started)-Number(!!a.started)||a.time.localeCompare(b.time));
         }
-        const slots=[...new Set(candidates.map(cricketOddsKey))].slice(0,Math.min(MAX-count,automatic?1:MAX));
+        const slots=[...new Set(candidates.map(cricketOddsKey))].slice(0,Math.min(MAX-count,automatic?Math.min(AUTO_BATCH,AUTO_MAX-automaticCount):MAX));
         if(slots.length){
           last=at;count+=slots.length;
           if(automatic){lastAuto=at;automaticCount+=slots.length;}

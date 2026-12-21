@@ -1,5 +1,9 @@
 const FRESH=60_000, LIMIT=1024*1024;
-const norm=v=>typeof v==='string'?v.normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' '):'';
+const label=v=>typeof v==='string'?v.normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' '):'';
+// Normalize only known national women's suffixes. Do not remove gender,
+// fold unrelated club names, or change the exact kickoff requirement.
+const womenNation=/^(afghanistan|australia|bangladesh|canada|england|india|ireland|kuwait|namibia|nepal|netherlands|new zealand|oman|pakistan|scotland|south africa|sri lanka|uganda|united arab emirates|united states|usa|west indies|zimbabwe) (?:women|w)$/;
+const norm=v=>label(v).replace(womenNation,'$1 women');
 function stamp(value,utcDefault=false){
   if(typeof value!=='string')return NaN;
   if(utcDefault&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?$/.test(value))value+='Z';
