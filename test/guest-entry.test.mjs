@@ -732,3 +732,33 @@ test('Advanced Match Centre keeps the original team cards without a separate des
  assert.match(fixture,/class="mc-duel"[^]*?Alpha[^]*?class="mc-rates"[^]*?Back 1\.8[^]*?class="mc-vs"[^]*?Beta/);
  assert.doesNotMatch(fixture,/mc-market-grid|mc-compact/);
 });
+
+test('Match TV has a dedicated dock, with full view only when a player exists',()=>{
+ const {context}=openApp('?demo=1',null,()=>new Promise(()=>{}));
+ const markup=vm.runInNewContext(`
+   CUR={id:'test-tv',title:'TV check',tvVideoId:'abcdefghijk',status:'Upcoming',league:'BBL',
+     teams:[{n:'Adelaide'},{n:'Sydney'}],inn:0,sc:[{b:0}],batFirst:0,markets:[]};
+   st.tv=true; const on=match();
+   delete CUR.tvVideoId; const empty=match();
+   st.tv=false; [on,empty,match()];
+ `,context);
+ assert.match(markup[0],/match-tv-dock[^]*?tvbox[^]*?youtube-nocookie\.com\/embed\/abcdefghijk\?playsinline=1[^]*?Full view[^]*?match-tv-details/);
+ assert.doesNotMatch(markup[1],/Full view|match-tv-dock is-playing/);
+ assert.doesNotMatch(markup[2],/Full view|<iframe/);
+});
+
+test('Full view keeps the same player if native fullscreen is blocked and restores the inline control',async()=>{
+ const {context}=openApp('?demo=1',null,()=>new Promise(()=>{}));
+ const [open,closed]=await vm.runInNewContext(`(async()=>{
+   const classes=new Set(), player={};
+   const button={textContent:'Full view',attrs:{},setAttribute(k,v){this.attrs[k]=v;},closest(){return box;}};
+   const box={classList:{add:k=>classes.add(k),remove:k=>classes.delete(k)},
+     querySelector:selector=>selector==='iframe'?player:button,requestFullscreen:async()=>{throw Error('not supported');}};
+   await tvFullView(button);
+   const active=[classes.has('is-theater'),button.attrs['aria-pressed'],activeTvBox===box];
+   await tvFullView(button);
+   return [active,[classes.has('is-theater'),button.attrs['aria-pressed'],activeTvBox===null]];
+ })()`,context);
+ assert.equal(JSON.stringify(open),'[true,"true",true]');
+ assert.equal(JSON.stringify(closed),'[false,"false",true]');
+});
