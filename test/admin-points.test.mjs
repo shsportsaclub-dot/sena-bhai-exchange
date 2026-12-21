@@ -56,8 +56,8 @@ test('noncash point budgets and account privacy are enforced by the server', asy
     await delay(450);await stop();
     const file=join(d,'state.json'), data=JSON.parse(await readFile(file,'utf8'));
     data.bets=[
-      {id:'one-a',uid:'player1',mid:'match-a',stake:12,rate:1.9,st:'win'},
-      {id:'two-a',uid:'player2',mid:'match-a',stake:23,rate:2.1,st:'loss'},
+      {id:'one-a',uid:'player1',mid:'match-a',stake:12,rate:1.9,st:'win',at:2000},
+      {id:'two-a',uid:'player2',mid:'match-a',stake:23,rate:2.1,st:'loss',at:1000},
       {id:'one-b',uid:'player1',mid:'match-b',stake:34,st:'void'}
     ];
     await writeFile(file,JSON.stringify(data));
@@ -65,8 +65,8 @@ test('noncash point budgets and account privacy are enforced by the server', asy
     assert.deepEqual((await call('/api/admin/bets?mid=match-a',a)).bets.map(x=>[x.uid,x.stake]),[['player1',12]]);
     assert.deepEqual((await call('/api/admin/bets?mid=match-a',b)).bets.map(x=>x.uid),['player2']);
     const page=await call('/api/admin/bets?mid=match-a&limit=1',s);
-    assert.equal(page.bets[0].uid,'player2');
-    assert.deepEqual((await call('/api/admin/bets?mid=match-a&before='+page.nextBefore,s)).bets.map(x=>x.uid),['player1']);
+    assert.equal(page.bets[0].uid,'player1');
+    assert.deepEqual((await call('/api/admin/bets?mid=match-a&before='+page.nextBefore,s)).bets.map(x=>x.uid),['player2']);
     await call('/api/admin/bets?mid=match-a&before=two-a',a,null,400);
     await call('/api/admin/bets?mid=match-a&uid=player2',a,null,404);
     await call('/api/admin/bets?mid=match-a',u,null,403);

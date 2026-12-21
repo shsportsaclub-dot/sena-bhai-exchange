@@ -224,7 +224,7 @@ test('match record filtering clears the previous results and requests the exact 
     if(path==='/api/admin/users')return response({users:[{id:'player1',role:'user',name:'Player One'}],budget:0});
     if(path==='/api/matches')return response({matches:[match],source:'live'});
     if(path==='/api/match?id=match1')return response({match});
-    if(path.includes('uid=player1'))return response({bets:[{uid:'player1',stake:30}],nextBefore:'p1-before'});
+    if(path.includes('uid=player1'))return response({bets:[{uid:'player1',stake:30,at:Date.UTC(2026,11,21,6,31,9)}],nextBefore:'p1-before'});
     return response({bets:[{uid:'player1',stake:30},{uid:'player2',stake:40}]});
   });
   const tick=()=>new Promise(resolve=>setImmediate(resolve));
@@ -237,7 +237,10 @@ test('match record filtering clears the previous results and requests the exact 
   assert.match(get('#view').innerHTML,/Player One/);
   assert.match(get('#view').innerHTML,/player1<\/b>/);
   assert.ok(requested.includes('/api/admin/bets?mid=match1&limit=50&uid=player1'));
+  assert.match(get('#view').innerHTML,/S.No. 1/);
+  assert.match(get('#view').innerHTML,/12:01:09 pm IST/i);
   await context.S.loadReview(true);
+  assert.match(get('#view').innerHTML,/S.No. 1[\s\S]*S.No. 2/);
   assert.ok(requested.includes('/api/admin/bets?mid=match1&limit=50&uid=player1&before=p1-before'));
   context.S.filterReview(''); await tick();
   assert.match(get('#view').innerHTML,/player2<\/b>/);

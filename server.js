@@ -345,12 +345,22 @@ R['GET /api/admin/bets'] = admin((me, b) => {
   const visible = x => (!mid || x.mid === mid) && (!uid || x.uid === uid)
     && (me.role === 'super' || ownPlayer(me, db.users[x.uid]));
   const limit = Math.min(100, Math.max(1, Math.trunc(Number(b.limit)) || 50));
-  const index = b.before ? db.bets.findIndex(x => x.id === b.before && visible(x)) : db.bets.length;
-  if (index < 0) return [400, { error: 'History changed; refresh to start again' }];
-  const found = [];
-  for (let i = index - 1; i >= 0 && found.length <= limit; i--) {
-    const x = db.bets[i];
-    if (visible(x)) found.push(x);
+  let found;
+  if (mid) {
+    // Use actual placement time; keep reverse insertion order for ties or missing timestamps.
+    const placedAt = x => Number.isFinite(x.at) ? x.at : -Infinity;
+    const sorted = db.bets.filter(visible).reverse().sort((a, b) => placedAt(b) - placedAt(a));
+    const start = b.before ? sorted.findIndex(x => x.id === b.before) + 1 : 0;
+    if (b.before && !start) return [400, { error: 'History changed; refresh to start again' }];
+    found = sorted.slice(start, start + limit + 1);
+  } else {
+    const index = b.before ? db.bets.findIndex(x => x.id === b.before && visible(x)) : db.bets.length;
+    if (index < 0) return [400, { error: 'History changed; refresh to start again' }];
+    found = [];
+    for (let i = index - 1; i >= 0 && found.length <= limit; i--) {
+      const x = db.bets[i];
+      if (visible(x)) found.push(x);
+    }
   }
   const bets = found.slice(0, limit).map(({id,uid,mid,match,mkName,runner,kind,type,rate,line,stake,risk,at,st}) => ({id,uid,mid,match,mkName,runner,kind,type,rate,line,stake,risk,at,st}));
   return [200, { bets, nextBefore: found.length > limit ? bets.at(-1).id : null }];

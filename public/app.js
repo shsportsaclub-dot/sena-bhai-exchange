@@ -539,6 +539,8 @@ function reviewLivePanel(m) {
     <p class="sub">${esc(detail.status || '')}${current?.error ? ' · Updates unavailable' : ''}</p></section>
     <div id="review-rates" tabindex="-1">${reviewOdds(current?.error ? null : current?.detail)}</div>`;
 }
+const reviewClock = new Intl.DateTimeFormat('en-IN', { timeZone:'Asia/Kolkata', day:'2-digit', month:'short', year:'numeric', hour:'numeric', minute:'2-digit', second:'2-digit', hour12:true });
+const reviewTime = at => Number.isFinite(at) && Math.abs(at) <= 8.64e15 ? reviewClock.format(at) + ' IST' : 'Time not recorded';
 function reviewV() {
   if (!management()) return '';
   const scope = ME.role === 'super' ? 'All players' : 'Your players only';
@@ -560,7 +562,7 @@ function reviewV() {
     </nav>
     <div id="review-live">${reviewLivePanel(m)}</div>
     <section id="review-records" tabindex="-1" aria-label="User records">
-    <h2>Recorded demo-point bets</h2>
+    <h2>Recorded demo-point bets</h2><p class="sub">Newest first · placement time in IST</p>
     <form class="form review-filter" onsubmit="event.preventDefault();S.filterReview(this.elements.userId.value)">
       <label for="review-user-id">User ID</label>
       <input id="review-user-id" name="userId" placeholder="Enter a User ID" autocomplete="off" autocapitalize="none" maxlength="40" value="${esc(review.uid || '')}" list="review-users">
@@ -570,13 +572,13 @@ function reviewV() {
       <button class="mini-btn" type="button" onclick="S.loadReview()" ${review.busy?'disabled':''}>Refresh records</button></div>
     </form>
     ${review.error ? `<p role="alert" class="err">${esc(review.error)}</p>` : ''}
-    <div aria-live="polite">${review.bets.length ? review.bets.map(b => {
+    <div aria-live="polite">${review.bets.length ? review.bets.map((b, i) => {
       const price = b.type === 'fancy' ? (b.line == null ? '—' : 'Line ' + b.line) :
         b.rate == null ? '—' : b.type === 'bm' ? 'Rate ' + b.rate + ' / 100' : 'Odds ' + b.rate;
-      return `<article class="form ledger-row"><b>${esc(b.uid)}</b> · ${showPoint(b.stake)} demo points
+      return `<article class="form ledger-row numbered-record"><span class="row-number">S.No. ${i + 1}</span><b>${esc(b.uid)}</b> · ${showPoint(b.stake)} demo points
         <div>${esc(b.mkName)} · ${esc(String(b.kind || '').toUpperCase())} ${esc(b.runner)}</div>
         <div>${esc(price)} · ${esc(b.st || 'Open')}</div>
-        <small class="sub">${Number.isFinite(b.at) ? esc(ledgerTime(b.at)) : ''}</small></article>`;
+        <small class="sub">${esc(reviewTime(b.at))}</small></article>`;
     }).join('') : review.busy ? 'Loading records…' : review.error ? '' : 'No recorded bets for this match.'}</div>
     ${review.nextBefore ? `<button class="mini-btn" type="button" onclick="S.loadReview(true)" ${review.busy?'disabled':''}>Load older records</button>` : ''}</section>`;
 }
