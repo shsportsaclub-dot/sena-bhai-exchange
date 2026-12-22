@@ -313,12 +313,14 @@ function whatsAppCheck(j){
     $('#view').innerHTML=`<div class="login wa-verify"><img src="logo.png?art=seena-exchange-v3" alt=""><h2>WhatsApp number needed</h2><p>Your WhatsApp number is not registered yet. Ask ${who} to add your WhatsApp number to your ID, then log in again.</p>${back}</div>`;
     $('#wa-back').onclick=()=>boot();return;
   }
-  const url=typeof j.waUrl==='string'&&/^https:\/\/wa\.me\/[1-9]\d{7,14}\?text=[^\s]+$/.test(j.waUrl)?j.waUrl:null;
-  $('#view').innerHTML=`<div class="login wa-verify"><img src="logo.png?art=seena-exchange-v3" alt=""><h2>Verify on WhatsApp</h2>
-    <p class="sub">One-time check for this phone. Sena Bhai opens after ${who} approves it.</p>
+  const okUrl=v=>typeof v==='string'&&/^https:\/\/wa\.me\/[1-9]\d{7,14}\?text=[^\s]+$/.test(v)?v:null;
+  const url=okUrl(j.waUrl),alt=j.auto?okUrl(j.waUrlApprover):null;
+  $('#view').innerHTML=`<div class="login wa-verify${j.auto?' wa-auto':''}"><img src="logo.png?art=seena-exchange-v3" alt=""><h2>Verify on WhatsApp</h2>
+    <p class="sub">${j.auto?'One-time check for this phone. Sena Bhai approves it by itself as soon as your WhatsApp message arrives.':`One-time check for this phone. Sena Bhai opens after ${who} approves it.`}</p>
     <div class="wa-code" aria-label="Your code">${esc(String(j.code).replace(/(\d{3})(\d{3})/,'$1 $2'))}</div>
     ${url?`<a class="wa-send-code" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Send code on WhatsApp</a>`:`<p class="err">${who} has not added a WhatsApp number yet. Tell them this code.</p>`}
-    <ol class="wa-steps"><li>Tap <b>Send code on WhatsApp</b>. WhatsApp opens from your number ${esc(j.from||'')} with the code typed in.</li><li>Press <b>Send</b> in WhatsApp.</li><li>Wait here. This page opens by itself when ${who} enters the code.</li></ol>
+    <ol class="wa-steps"><li>Tap <b>Send code on WhatsApp</b>. WhatsApp opens ${j.auto?'the Sena Bhai WhatsApp chat ':''}from your number ${esc(j.from||'')} with the code typed in.</li><li>Press <b>Send</b> in WhatsApp${j.auto?'. Send it from that same number, without changing the code.':'.'}</li><li>${j.auto?'Come back here. This page opens by itself within a few seconds.':`Wait here. This page opens by itself when ${who} enters the code.`}</li></ol>
+    ${alt?`<p class="sub wa-alt">Not opening after a minute? <a href="${esc(alt)}" target="_blank" rel="noopener noreferrer">Send the code to ${who} instead</a>.</p>`:''}
     <p id="wa-wait" class="sub" role="status">Waiting for approval…</p>${back}</div>`;
   $('#wa-back').onclick=()=>{clearTimeout(waPoll);boot();};
   const ticket=j.ticket,until=j.expiresAt;
@@ -326,7 +328,7 @@ function whatsAppCheck(j){
     if(!$('#wa-wait'))return;
     try{
       const r=await api('/api/whatsapp-check',{ticket,device:deviceId()},false);
-      if(r.token){TOKEN=r.token;const m=await api('/api/me',undefined,false);ls.set('tok',TOKEN);ME=m.me;SET=m.settings;HELPLINE=safeHelpline(m.helplineUrl);setIdleClock(m);start();toast('WhatsApp verified. This phone stays verified. Sign in again with your ID and password.');return;}
+      if(r.token){TOKEN=r.token;const m=await api('/api/me',undefined,false);ls.set('tok',TOKEN);ME=m.me;SET=m.settings;HELPLINE=safeHelpline(m.helplineUrl);setIdleClock(m);start();toast('WhatsApp verified. This phone stays verified; next time only your ID and password are needed.');return;}
       const left=Math.max(0,Math.round((until-Date.now())/1000));
       $('#wa-wait').textContent='Waiting for approval… code valid for '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0');
     }catch(e){if($('#wa-wait')){$('#wa-wait').textContent=e.message;$('#wa-wait').className='err';}if(e.status&&e.status!==503)return;}
@@ -355,7 +357,7 @@ function exitGuest() {
   if (new URLSearchParams(location.search).get('demo') === '1') { location.assign(location.pathname); return; }
   boot();
 }
-function logout(notice = '') { paintTechTicker([]); HELPLINE=null; CHAT.stop(); clearTimeout(waPoll); WAREQ = { requests: [], myWhatsApp: '' }; BOTCFG = null; stopPointNotices(); $('#wal').open = false; resetArcade(); sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; PW_LATER = false; pendingGrants.clear(); ledger={entries:[],accounts:[]};ledgerSeq++; NEWCRED = null; BETS = []; BETS_PAGE={}; betsRequest++; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; accountsError = ''; review = { match: null, bets: [] }; reviewFeed = null; reviewSeq++; TOKEN = null; ME = null; ls.set('tok', null); $('#sport-drawer').open = false; $('#sport-drawer').hidden = $('#mc-theme').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
+function logout(notice = '') { paintTechTicker([]); HELPLINE=null; CHAT.stop(); clearTimeout(waPoll); WAREQ = { requests: [], myWhatsApp: '' }; BOTCFG = null; CLOUD = null; stopPointNotices(); $('#wal').open = false; resetArcade(); sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; PW_LATER = false; pendingGrants.clear(); ledger={entries:[],accounts:[]};ledgerSeq++; NEWCRED = null; BETS = []; BETS_PAGE={}; betsRequest++; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; accountsError = ''; review = { match: null, bets: [] }; reviewFeed = null; reviewSeq++; TOKEN = null; ME = null; ls.set('tok', null); $('#sport-drawer').open = false; $('#sport-drawer').hidden = $('#mc-theme').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
 function start() {
   if($('#profile-photo-status'))$('#profile-photo-status').textContent='';
   $('#account-signout').textContent = 'Logout';
@@ -1710,7 +1712,7 @@ async function admin() {
     const data = await api('/api/admin/users');
     if (epoch !== sessionEpoch || request !== accountsRequest || !management()) return;
     ADM = data;
-    await Promise.all([loadWaLogins(), BOTCFG ? null : loadBot()]);
+    await Promise.all([loadWaLogins(), BOTCFG ? null : loadBot(), loadCloud()]);
     if (request !== accountsRequest || epoch !== sessionEpoch || st.tab !== 'admin') return;
     render();
   } catch (e) {
@@ -1776,20 +1778,21 @@ function focusCredential(){
   card?.focus?.({preventScroll:true});card?.scrollIntoView?.({block:'start'});
 }
 /* ---------- WhatsApp login requests, Super Admin's own number, chat bot editor ---------- */
-let WAREQ = { requests: [], myWhatsApp: '' }, BOTCFG = null, botLang = 'en';
+let WAREQ = { requests: [], myWhatsApp: '' }, BOTCFG = null, botLang = 'en', CLOUD = null;
+async function loadCloud(){ if(ME?.role!=='super'){CLOUD=null;return false;} try{const j=await api('/api/admin/whatsapp-cloud');const changed=JSON.stringify(j)!==JSON.stringify(CLOUD);CLOUD=j;return changed;}catch{return false;} }
 async function loadWaLogins(){
   try{const j=await api('/api/admin/whatsapp-logins');const changed=JSON.stringify(j.requests)!==JSON.stringify(WAREQ.requests);WAREQ=j;return changed;}catch{return false;}
 }
 async function loadBot(){ try{BOTCFG=await api('/api/admin/bot');}catch{BOTCFG=null;} }
-setInterval(async()=>{ if(!management()||st.tab!=='admin'||document.hidden||ME?.helplineLocked)return; const typing=document.activeElement?.closest?.('#wa-logins,#bot-editor'); if(await loadWaLogins()&&!typing)render(); },6000);
+setInterval(async()=>{ if(!management()||st.tab!=='admin'||document.hidden||ME?.helplineLocked)return; const typing=document.activeElement?.closest?.('#wa-logins,#bot-editor,#wa-cloud'); const [a,b]=await Promise.all([loadWaLogins(),loadCloud()]); if((a||b)&&!typing)render(); },6000);
 function waLoginsV(){
   const rows=WAREQ.requests||[];
   const mine=ME.role==='super'?`<div class="form" id="my-whatsapp"><label for="my-wa">My WhatsApp number (Admins send their login code here)</label><div class="two"><input id="my-wa" type="tel" value="${esc(WAREQ.myWhatsApp||'')}" placeholder="10 digits or + country code"><button class="mini-btn" type="button" onclick="S.adm.myWhatsApp(this)">Save</button></div></div>`:'';
   return `<section class="form wa-logins" id="wa-logins" aria-labelledby="wa-logins-title"><h3 id="wa-logins-title">WhatsApp login requests ${rows.length?`<em class="wa-badge">${rows.length}</em>`:''}</h3>
-    <p class="sub">When someone logs in on a new phone, their code arrives in your WhatsApp. Check the message came from the number shown, type the code and approve.</p>
+    <p class="sub">${WAREQ.auto?'Codes sent to the Sena Bhai WhatsApp number are approved automatically. If someone sends the code to you instead, check it came from the number shown, type the code and approve.':'When someone logs in on a new phone, their code arrives in your WhatsApp. Check the message came from the number shown, type the code and approve.'}</p>
     ${rows.length?rows.map(r=>`<div class="wa-login-row" data-wa-request="${esc(r.id)}"><b>${esc(r.name)}</b> <span class="sub">${esc(r.uid)} · ${r.role==='admin'?'Admin':'Player'} · from ${esc(r.mobile)} · ${esc(new Date(r.at).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'}))}</span>
       <div class="two"><input inputmode="numeric" maxlength="7" placeholder="6-digit code" aria-label="Code from WhatsApp for ${esc(r.name)}" id="wa-code-${esc(r.id)}"><span><button class="mini-btn" type="button" onclick="S.adm.waLogin(this,'${esc(r.id)}','approve')">Approve</button> <button class="mini-btn red" type="button" onclick="S.adm.waLogin(this,'${esc(r.id)}','decline')">Decline</button></span></div></div>`).join(''):'<p class="sub">No login is waiting.</p>'}
-  </section>${mine}`;
+  </section>${mine}${cloudV()}`;
 }
 S.adm.waLogin=async(button,id,action)=>{
   const code=$('#wa-code-'+id)?.value||'';
@@ -1801,6 +1804,32 @@ S.adm.waLogin=async(button,id,action)=>{
 S.adm.myWhatsApp=async button=>{
   button.disabled=true;
   try{const j=await api('/api/admin/my-whatsapp',{mobile:$('#my-wa').value});ME=j.me;await loadWaLogins();render();toast('WhatsApp number saved');}
+  catch(e){toast(e.message);button.disabled=false;}
+};
+const fmtTime=t=>t?new Date(t).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}):'not yet';
+function cloudV(){
+  if(ME?.role!=='super'||!CLOUD)return '';
+  const c=CLOUD,ready=!!(c.number&&c.hasSecret);
+  const copy=(id,v,label)=>`<label>${label}</label><div class="two"><input id="${id}" readonly value="${esc(v)}"><button class="mini-btn" type="button" onclick="S.adm.copy('${id}')">Copy</button></div>`;
+  return `<details class="form wa-cloud" id="wa-cloud" ${c.enabled?'':'open'}><summary><b>⚡ Automatic WhatsApp approval</b> · ${c.active?'<span class="ok">On</span>':'Off'}</summary>
+    <p class="sub">Free, receive-only WhatsApp Cloud API from Meta. People send their login code to the Sena Bhai WhatsApp number and the login opens by itself when the code comes from their registered number. Sena Bhai never sends WhatsApp messages, so Meta charges nothing. Manual approval above keeps working.</p>
+    <ol class="wa-steps"><li>In Meta for Developers, open your app → <b>WhatsApp → Configuration</b>, paste the Callback URL and Verify token below, press <b>Verify and save</b>, then subscribe to <b>messages</b>.</li><li>Fill the business number, Phone number ID (<b>WhatsApp → API Setup</b>) and App Secret (<b>App settings → Basic</b>) here and save.</li><li>Switch on. If Meta asks for a Privacy Policy URL, use the one below.</li></ol>
+    ${copy('wc-url',c.callbackUrl,'Callback URL')}${copy('wc-token',c.verifyToken,'Verify token')}${copy('wc-privacy',c.callbackUrl.replace(/\/api\/whatsapp\/webhook$/,'/privacy.html'),'Privacy Policy URL')}
+    <label for="wc-number">Sena Bhai WhatsApp business number</label><input id="wc-number" type="tel" value="${esc(c.number)}" placeholder="+91 and 10 digits">
+    <label for="wc-pnid">Phone number ID</label><input id="wc-pnid" inputmode="numeric" value="${esc(c.phoneNumberId)}" placeholder="Long number from WhatsApp → API Setup">
+    <label for="wc-secret">App Secret ${c.hasSecret?'<span class="ok">saved ✓</span>':''}</label><input id="wc-secret" type="password" autocomplete="off" placeholder="${c.hasSecret?'Saved. Type only to replace it':'32 letters and numbers'}">
+    <label class="check"><input type="checkbox" id="wc-on" ${c.enabled?'checked':''} ${ready||c.enabled?'':'disabled'}> Approve logins automatically</label>
+    <button type="button" class="btn" onclick="S.adm.cloudSave(this)">Save</button>
+    <ul class="wc-status" aria-label="Status"><li>Meta check (Verify and save): ${c.verifiedAt?'<span class="ok">done ✓ '+esc(fmtTime(c.verifiedAt))+'</span>':'not yet'}</li><li>Last WhatsApp message received: ${esc(fmtTime(c.lastEventAt))}</li><li>Logins approved automatically: ${Number(c.stats?.approved||0)}</li>${c.lastProblem?`<li class="err">${esc(c.lastProblem.text)} (${esc(fmtTime(c.lastProblem.at))})</li>`:''}</ul>
+  </details>`;
+}
+S.adm.copy=id=>{const el=$('#'+id);if(!el)return;el.select?.();(navigator.clipboard?.writeText(el.value)||Promise.reject()).then(()=>toast('Copied'),()=>{try{document.execCommand('copy');toast('Copied');}catch{toast('Select and copy it');}});};
+S.adm.cloudSave=async button=>{
+  const b={number:$('#wc-number').value.trim(),phoneNumberId:$('#wc-pnid').value.trim(),enabled:$('#wc-on').checked};
+  const secret=$('#wc-secret').value.trim();if(secret)b.appSecret=secret;
+  if(!CLOUD.enabled&&!b.enabled&&b.number&&(CLOUD.hasSecret||secret))b.enabled=true;
+  button.disabled=true;
+  try{CLOUD=await api('/api/admin/whatsapp-cloud',b);await loadWaLogins();render();toast(CLOUD.active?'Saved. Automatic WhatsApp approval is on.':'Saved');}
   catch(e){toast(e.message);button.disabled=false;}
 };
 function botEditorV(){
