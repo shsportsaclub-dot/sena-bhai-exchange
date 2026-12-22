@@ -103,7 +103,6 @@ function save() {
 
 /* ---------- accounts ---------- */
 const hashPw = (pw, salt) => crypto.scryptSync(String(pw), salt, 32).toString('hex');
-const SESSION_IDLE_MS = 60 * 60 * 1000;
 const sign = (id, issuedAt = Date.now(), activeAt = Date.now(), device = null) => { const p = Buffer.from(JSON.stringify({ id, t: issuedAt, a: activeAt, v: db.users[id]?.pwVersion ?? 0, ...(device ? { d: device } : {}) })).toString('base64url'); return p + '.' + crypto.createHmac('sha256', db.secret).update(p).digest('base64url'); };
 function session(req) {
   const tok = (req.headers.authorization || '').replace(/^Bearer /, ''); const [p, s] = tok.split('.'); if (!p || !s) return null;
@@ -112,11 +111,10 @@ function session(req) {
   if (!o || !Number.isSafeInteger(o.t) || typeof o.id !== 'string' || !Object.hasOwn(db.users, o.id)) return null;
   const lastActive = o.a ?? o.t, now = Date.now();
   const u = db.users[o.id];
-  // Admin and Super Admin stay signed in on their device until Logout (or a password change, block or delete).
-  const staff = u?.role === 'admin' || u?.role === 'super';
-  if (!Number.isSafeInteger(lastActive) || lastActive < o.t || lastActive > now + 30000 || (!staff && now >= lastActive + SESSION_IDLE_MS)) return null;
+  // Everyone stays signed in on their device until Logout (or a password change, block or delete).
+  if (!Number.isSafeInteger(lastActive) || lastActive < o.t || lastActive > now + 30000) return null;
   if (!u || u.blocked || u.deletedAt || (o.v ?? 0) !== (u.pwVersion ?? 0) || (u.pwAt && o.t < u.pwAt)) return null;
-  return { u, issuedAt: o.t, expiresAt: staff ? null : lastActive + SESSION_IDLE_MS, d: typeof o.d === 'string' ? o.d : null };
+  return { u, issuedAt: o.t, expiresAt: null, d: typeof o.d === 'string' ? o.d : null };
 }
 const who = req => session(req)?.u ?? null;
 const today = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);   // India day
@@ -350,14 +348,15 @@ R['POST /api/chat/send'] = async (req,b) => {
   if(db.chats){const prior=JSON.parse(before);if(prior)db.chats[b.room]=prior;else delete db.chats[b.room];}
   return [503,{error:'Storage unavailable; message not sent'}];
 };
-const chatBotFor=manager=>botFor(db,[manager?.id,Object.values(db.users).find(u=>u.role==='super'&&!u.deletedAt)?.id]);
+// With the WhatsApp login check off, the bot does not answer questions about WhatsApp login codes.
+const chatBotFor=manager=>{const s=botFor(db,[manager?.id,Object.values(db.users).find(u=>u.role==='super'&&!u.deletedAt)?.id]);return !Array.isArray(s?.faq)?s:{...s,faq:s.faq.filter(f=>f.id!=='whatsapp')};};
 function chatNoteForPlayers(managerId,text){
   for(const x of Object.values(db.users))if(x.role==='user'&&!x.deletedAt&&x.by===managerId)systemNote(db,x,text,Date.now(),()=>crypto.randomUUID());
 }
 R['POST /api/session/activity'] = (req) => {
   const current = session(req); if (!current) return [401, { error: 'Please log in again' }];
   const now = Date.now();
-  return [200, { token: sign(current.u.id, current.issuedAt, now, current.d), expiresAt: current.expiresAt===null ? null : now + SESSION_IDLE_MS, serverNow: now }];
+  return [200, { token: sign(current.u.id, current.issuedAt, now, current.d), expiresAt: null, serverNow: now }];
 };
 R['POST /api/password'] = (req, b) => {
   const current = session(req), u = current?.u; if (!u) return [401, { error: 'Login' }];
@@ -738,9 +737,11 @@ R['POST /api/admin/bot'] = admin(async (me,b) => {
   if(before)db.bot[me.id]=before;else delete db.bot[me.id];
   return [503,{error:'Storage unavailable; bot settings not saved'}];
 });
-// Compatible response for any old client; no pending OTP requests can be approved.
-R['GET /api/admin/whatsapp-logins'] = admin(me => [200, {requests:[], enabled:false, myWhatsApp:me.mobile||''}]);
+// Compatibility endpoints reject all obsolete pending approvals.
+R['GET /api/admin/whatsapp-logins'] = admin(me => [200, {requests:[], enabled:false, auto:false, myWhatsApp:me.mobile||''}]);
 R['POST /api/admin/whatsapp-login'] = admin(() => [410, {error:'WhatsApp login approval has been removed.'}]);
+R['GET /api/admin/whatsapp-cloud'] = admin(me => me.role==='super'?[410,{error:'WhatsApp login approval has been removed.'}]:[403,{error:'Super Admin only'}]);
+R['POST /api/admin/whatsapp-cloud'] = R['GET /api/admin/whatsapp-cloud'];
 R['POST /api/admin/my-whatsapp'] = admin(async (me, b) => {
   if (me.role !== 'super') return [403, { error: 'Super Admin only' }];
   const mobile = normalizeMobile(b.mobile);
@@ -993,6 +994,7 @@ http.createServer(async (req, res) => {
   if (key === 'GET /api/web-version') return send(200, { revision: webRelease.revision });
   if (ownerResetInFlight && u.pathname.startsWith('/api/') && key !== 'POST /api/owner-setup') return send(503, { error: 'Owner setup in progress; retry shortly' });
   if (storageFailed && req.method === 'POST' && u.pathname.startsWith('/api/') && !['/api/owner-setup','/api/login','/api/session/activity'].includes(u.pathname)) return send(503,{error:'Primary storage unavailable; changes are disabled'});
+  if (u.pathname === '/api/whatsapp/webhook') return send(410, {error:'WhatsApp login approval has been removed.'});
   if (R[key]) {
     if (/login|setup/.test(key) && req.method === 'POST' && limited('l' + ip, 20, 6e5)) return send(429, { error: 'Too many tries, wait 10 minutes' });
     let body = Object.fromEntries(u.searchParams);

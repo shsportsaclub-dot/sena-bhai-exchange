@@ -1,4 +1,5 @@
-// WhatsApp sign-in check for Admin and Player logins (free, no WhatsApp API needed).
+// WhatsApp sign-in check for Admin and Player logins (free). Automatic approval through the
+// WhatsApp Cloud API webhook lives in whatsapp-cloud.mjs; without it, the approver confirms by hand.
 // After the password, a device that is not yet verified gets a one-time code. The person taps
 // "Send code on WhatsApp", which opens WhatsApp from their own number to their approver
 // (a Player's Admin, an Admin's Super Admin) with the code typed in. The approver checks the
@@ -49,10 +50,15 @@ export function startRequest(db, u, dev, deps, now = Date.now()) {
     deps.onNewRequest?.(u, now);
   }
   const text = 'Sena Bhai login code: ' + r.code + '\nLogin ID: ' + u.id + '\nPlease approve my login.';
+  const link = m => validMobile(m) ? 'https://wa.me/' + m.slice(1) + '?text=' + encodeURIComponent(text) : null;
+  // With automatic approval on, the code goes to the site's WhatsApp business number and is
+  // approved as soon as it arrives from the registered number. The approver link stays as fallback.
+  const auto = deps.autoNumber?.() || null;
   return [200, {
     needsWhatsApp: true, ticket: r.ticket, code: r.code, expiresAt: r.exp, approver: who,
-    from: masked(u.mobile),
-    waUrl: validMobile(ap.mobile) ? 'https://wa.me/' + ap.mobile.slice(1) + '?text=' + encodeURIComponent(text) : null
+    from: masked(u.mobile), auto: !!auto,
+    waUrl: auto ? link(auto) : link(ap.mobile),
+    waUrlApprover: auto ? link(ap.mobile) : null
   }];
 }
 /** The login screen asks whether its request was approved. Returns the account once approved. */

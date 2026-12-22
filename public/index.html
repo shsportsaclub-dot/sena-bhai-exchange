@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<script>try{var t=localStorage.getItem('sb_match_theme');document.documentElement.setAttribute('data-match-theme',t==='day'?'day':'night')}catch(e){}</script>
+<script>try{if(new URL(location.href).searchParams.has('sena_wake')){var u=new URL(location.href);u.searchParams.delete('sena_wake');history.replaceState(history.state,'',u.href)}}catch(e){}
+try{var t=localStorage.getItem('sb_match_theme');document.documentElement.setAttribute('data-match-theme',t==='day'?'day':'night')}catch(e){}</script>
 <style>
 /* Opening screen: the Seena Bhai Exchange logo flashes in on every open, then the site shows.
    The logo is inside this page, so the very first thing painted is the logo screen (no dark gap while a picture loads). */

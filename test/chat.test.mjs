@@ -107,7 +107,7 @@ test('chat rooms, helpline cycle and permanent Admin sign-in', async () => {
     assert.equal(new URL((await call('/api/me', k)).helplineUrl).pathname, '/919123456780');
     assert.match((await call('/api/chat/room?id=ravi~kiran', k)).msgs.at(-1).text, /Helpline WhatsApp number updated/);
 
-    // Admin and Super Admin stay signed in past the 1-hour idle limit, and after a restart; Players do not.
+    // Everyone stays signed in past the old 1-hour idle limit, and after a restart, until Logout.
     const old = Date.now() - 3 * 3600e3;
     const forge = (id, secret, pwVersion = 0) => { const p = Buffer.from(JSON.stringify({ id, t: old, a: old, v: pwVersion })).toString('base64url'); return p + '.' + crypto.createHmac('sha256', secret).update(p).digest('base64url'); };
     await stop(); app = start(); await ready();
@@ -115,11 +115,11 @@ test('chat rooms, helpline cycle and permanent Admin sign-in', async () => {
     assert.equal(saved.chats['ravi~kiran'].msgs.filter(m => !m.sys && !m.bot).length, 2, 'messages kept after a restart');
     assert.equal((await call('/api/me', forge('ravi', saved.secret))).me.id, 'ravi');
     assert.equal((await call('/api/me', forge('owner1', saved.secret))).expiresAt, null);
-    await call('/api/me', forge('kiran', saved.secret), undefined, 401);
+    assert.equal((await call('/api/me', forge('kiran', saved.secret))).me.id, 'kiran', 'Players stay signed in too');
     assert.equal((await call('/api/me', a)).me.id, 'ravi', 'same device token works after restart');
     const act = await call('/api/session/activity', a, {});
     assert.equal(act.expiresAt, null);
-    assert.ok(Number.isFinite((await call('/api/session/activity', k, {})).expiresAt));
+    assert.equal((await call('/api/session/activity', k, {})).expiresAt, null);
     // Blocking still ends an Admin session at once.
     await call('/api/admin/block', s, { id: 'ravi', blocked: true });
     await call('/api/me', a, undefined, 401);
