@@ -350,6 +350,7 @@ async function loadList() {
     SOURCE = j.source || 'live';
   } catch { if (SOURCE && SOURCE !== 'unavailable' && !(st.tab === 'review' && !review.match)) return; SOURCE = 'unavailable'; }
   if (st.tab === 'home' || st.tab==='odds' || (st.tab === 'review' && !review.match)) render();
+  try{const again=typeof sessionStorage!=='undefined'&&sessionStorage.getItem('sb_reopen');if(again&&ME?.role==='user'&&st.tab==='home'){sessionStorage.removeItem('sb_reopen');if(LIST.some(m=>m.id===again))open(again);}}catch{}
   const picker = ME?.role === 'super' && document.getElementById?.('tv-match');
   if (picker) {
     const chosen = picker.value;
@@ -2647,7 +2648,7 @@ if(loadedWebRevision && validWebRevision(loadedWebRevision)){
   let checking=false, reloading=false, startedAt=0;
   function safeToReloadWeb(){
     const el=document.activeElement;
-    if(document.hidden || slip || pendingWrites || st.tab!=='home' || location.hash ||
+    if(document.hidden || slip || pendingWrites || !(st.tab==='home'||st.tab==='match'&&ME?.role==='user') || location.hash ||
       $('#owner-setup') || $('#sport-drawer')?.open || $('#wal')?.open ||
       el?.matches?.('input,textarea,select,[contenteditable="true"]')) return false;
     if(ME && (!TOKEN || management() || touching)) return false;
@@ -2665,7 +2666,8 @@ if(loadedWebRevision && validWebRevision(loadedWebRevision)){
       if(!response.ok)return;
       const {revision}=await response.json();
       const url=nextWebUrl({current:loadedWebRevision,next:revision,href:location.href,safe:safeToReloadWeb(),guest:GUEST});
-      if(url){reloading=true;location.replace(url);}
+      // a player watching a match gets the new edition too, and comes back to the same match
+      if(url){reloading=true;try{if(st.tab==='match'&&st.mid)sessionStorage.setItem('sb_reopen',st.mid);}catch{}location.replace(url);}
     }catch{ /* Keep the current view usable offline. */ }
     finally{checking=false;}
   }
