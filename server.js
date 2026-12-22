@@ -267,6 +267,7 @@ async function runProviderAudit(){
   console.info('SENA_ODDS_SAMPLE '+JSON.stringify({fixtureId:candidate.id,verifiedPair:!!row?.runners,checkedAt:out.checkedAt,retryAt:out.retryAt,requests:marketOddsTab.diagnostics()}));
 }
 let sportbexSampled=false;
+const fancyLogAt=new Map();
 const watching = new Map();   // match id -> last time someone opened it
 async function loop() {
   await refreshList();
@@ -617,6 +618,7 @@ R['GET /api/match'] = async (req, b) => {
   const u=who(req);if(!isMatchVisible(db,u,id))return [404,{error:'Match not found'}];
   const mine=u?db.bets.filter(x=>x.uid===u.id&&x.mid===m.id):[];
   const fancy=u?await fancyFor(matches.get(m.id)||m):null;
+  if(u&&Date.now()-(fancyLogAt.get(m.id)||0)>60e3){fancyLogAt.set(m.id,Date.now());console.info('SENA_FANCY_VIEW '+JSON.stringify({id:m.id,role:u.role,state:fancy?.state??'none',lines:fancy?.rows?.length??0,bookmaker:fancy?.bookmaker?.length??0}));}
   const shown=view(matches.get(m.id)||m,true,u?cached.get(m.id):null,u);
   if(fancy){const {rawBook,...pub}=fancy;shown.fancy=pub;const extra=exchangeMarkets(fancy);if(extra.length){shown.markets=[...(shown.markets||[]),...extra];if(u?.role==='user'&&shown.marketState?.status==='OPEN'&&!shown.rateSuspended)shown.exchangeExtrasOpen=true;}}
   if(u?.role==='super')shown.fancyDeclare=fancyDeclareList(m.id);
@@ -1122,7 +1124,8 @@ R['GET /api/admin/bets'] = admin((me, b) => {
   const visible = x => (!mid || x.mid === mid) && (!uid || x.uid === uid)
     && (me.role === 'super' || ownPlayer(me, db.users[x.uid]));
   const summary=mid?summarizeMatchPlacements(mid,visible):null;
-  if(mid&&b.summaryOnly==='1')return [200,{bets:[],nextBefore:null,summary}];
+  const fancyDeclare=mid&&me.role==='super'?fancyDeclareList(mid):undefined;
+  if(mid&&b.summaryOnly==='1')return [200,{bets:[],nextBefore:null,summary,fancyDeclare}];
   const limit = Math.min(100, Math.max(1, Math.trunc(Number(b.limit)) || 50));
   let found;
   if (mid) {

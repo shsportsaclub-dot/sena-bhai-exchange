@@ -76,7 +76,8 @@ const journal = () => ({ journal: { started: true, ended: false, checkedAt: Date
     const a = await own.newPage(); a.on('dialog', d => d.accept());
     await a.goto(B + '/'); await a.waitForSelector('#tabs:not([hidden])', { timeout: 20000 });
     await a.waitForSelector('#splash', { state: 'detached', timeout: 8000 }).catch(() => {});
-    await a.evaluate(id => S.open(id), MID);
+    await a.evaluate(() => S.go('review')); await wait(1500);
+    await a.evaluate(id => S.reviewMatch(id), MID);
     await a.waitForSelector('.fancy-declare .fd-row', { timeout: 20000 }).catch(async e => { await a.screenshot({ path: OUT + '/12-fancy-declare.jpg', type: 'jpeg', quality: 60, fullPage: true }); console.log('VIEW', (await a.$eval('#view', x => x.innerText).catch(() => 'no view')).slice(0, 900).replace(/\s+/g, ' ')); console.log('CUR', await a.evaluate(() => JSON.stringify({ role: typeof ME !== 'undefined' && ME?.role, fd: typeof CUR !== 'undefined' && CUR?.fancyDeclare, tab: typeof st !== 'undefined' && st.tab }))); throw e; });
     const lines = await a.$$eval('.fancy-declare .fd-row', l => l.map(e => e.innerText.replace(/\s+/g, ' ')));
     ok(lines.length === 2 && /6 over runs MLR 1 open · 1,?000 pts/.test(lines.join('|')), 'Super Admin sees each Fancy line with open points: ' + JSON.stringify(lines));

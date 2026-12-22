@@ -1500,6 +1500,9 @@ S.openOddsControls=id=>{
   if(!management()||st.tab!=='odds'||!LIST.some(m=>m.id===id&&!m.demo))return;
   go('review');reviewMatch(id);
 };
+// Super Admin: declare each Fancy line's final runs (or void it) from the match review; open points settle at once
+function reviewFancyDeclare(m){const list=review.fancyDeclare;if(ME?.role!=='super'||!Array.isArray(list)||!list.length)return '';
+  return `<section class="mk fancy-declare" id="fancy-declare" aria-label="Declare Fancy results"><div class="mkh">Declare Fancy results<small>Open points settle when you declare</small></div>${list.map(g=>`<div class="fd-row"><div class="n">${esc(g.name)}<small>${g.open} open · ${fmt(g.points)} pts${g.settled?' · '+g.settled+' settled':''}</small></div>${g.result?`<b class="fd-done">${g.result.void?'Void':'Runs '+g.result.runs}</b>`:`<input class="fd-runs" inputmode="numeric" placeholder="Runs" aria-label="Final runs for ${esc(g.name)}" data-fd="${esc(g.key)}"><button type="button" class="mini-btn" onclick="S.fancyDeclare('${esc(m.id)}','${esc(g.key)}',false)">Declare</button><button type="button" class="mini-btn" onclick="S.fancyDeclare('${esc(m.id)}','${esc(g.key)}',true)">Void</button>`}</div>`).join('')}</section>`;}
 function reviewMatch(id) {
   if (!management() || st.tab !== 'review') return;
   const match = LIST.find(m => m.id === id && !m.demo);
@@ -1536,7 +1539,7 @@ async function loadReview(more = false) {
     if (more && current.nextBefore) params.set('before', current.nextBefore);
     const j = await api('/api/admin/bets?' + params);
     if (seq !== reviewSeq || epoch !== sessionEpoch || !management()) return;
-    review = { ...current, bets: more ? [...current.bets, ...j.bets] : j.bets, nextBefore: j.nextBefore, summary:j.summary, busy: false, error: '' };
+    review = { ...current, bets: more ? [...current.bets, ...j.bets] : j.bets, nextBefore: j.nextBefore, summary:j.summary, fancyDeclare:j.fancyDeclare??null, busy: false, error: '' };
   } catch (e) {
     if (seq !== reviewSeq || epoch !== sessionEpoch || !management()) return;
     review = { ...current, busy: false, error: e.message };
@@ -1738,6 +1741,7 @@ function reviewV() {
       <button type="button" class="mini-btn" onclick="S.jumpReview('review-placement-totals')">Points placed</button>
       ${ME.role==='admin'?'<button type="button" class="mini-btn" onclick="S.jumpReview(\'review-records\')">User records</button>':''}
     </nav>
+    ${reviewFancyDeclare(m)}
     <div id="review-live">${reviewLivePanel(m)}</div>
     ${ME.role==='admin'?`<section id="review-records" tabindex="-1" aria-label="User records">
     <h2>Recorded placements</h2><p class="sub">Newest first · placement time in IST</p>
@@ -2280,7 +2284,7 @@ S.fancyDeclare = async (mid, key, isVoid) => {
   const input=[...document.querySelectorAll('.fd-runs')].find(e=>e.dataset.fd===key), runs=input?.value?.trim()??'';
   if(!isVoid&&!/^\d{1,4}$/.test(runs))return toast('Enter the final runs');
   if(!confirm(isVoid?'Void this Fancy line? All open points on it are returned.':'Declare '+runs+' runs for this line? Open points settle now.'))return;
-  try{await api('/api/admin/fancy-result',isVoid?{mid,key,void:true}:{mid,key,runs:Number(runs)});toast(isVoid?'Line voided':'Result declared');await loadMatch();}catch(e){toast(e.message);}
+  try{await api('/api/admin/fancy-result',isVoid?{mid,key,void:true}:{mid,key,runs:Number(runs)});toast(isVoid?'Line voided':'Result declared');if(st.tab==='review')await loadReview();else await loadMatch();}catch(e){toast(e.message);}
 };
 S.adm.pwLater = () => { PW_LATER = true; render(); };
 S.adm.pwNow = () => { go('board'); $('#op')?.focus(); };
