@@ -80,7 +80,10 @@ const journal = () => ({ journal: { started: true, ended: false, checkedAt: f.ch
     ok(/Akshay Yadav \* 3 \(6\)/.test(t.replace(/\*/, ' * ').replace(/\s+/g, ' ')) || /Akshay Yadav\s*\*\s*3\s*\(6\)/.test(t), 'striker marked with * and runs (balls)');
     ok(/4s 0 · 6s 0 · SR 50\.00/.test(t), 'striker 4s, 6s and strike rate');
     ok(/Daniel Smith\s*3\/0\s*\(1\)/.test(t), 'bowler runs/wickets (overs)');
-    ok(/0,0,1,0,1lb,1 \(3-0\) \| 1,wd,wk,0,0,0,0 \(5-1\)/.test(t), 'last two overs with the score after each');
+    // Overs live in the one scoreboard strip (ball timeline) since the strip redesign; the panel keeps batters and bowler.
+    await p.waitForSelector('.ball-timeline', { timeout: 10000 }).catch(() => {});
+    const strip = await p.$eval('.ball-timeline', e => e.innerText.replace(/\s+/g, ' ')).catch(() => '');
+    ok(/Over 1[\s\S]*\(3-0\)[\s\S]*Over 2[\s\S]*\(5-1\)/.test(strip) && !/\(3-0\)|\(5-1\)/.test(t), 'last two overs with the score after each, in the scoreboard strip: ' + strip);
     ok(/No live rates/.test(await p.$eval('#match-odds-status', e => e.innerText)), 'no exchange rate: says No live rates, not Suspended');
     await wait(500); await p.screenshot({ path: OUT + '/01-score-panel-night.jpg', type: 'jpeg', quality: 72 });
 
@@ -101,7 +104,8 @@ const journal = () => ({ journal: { started: true, ended: false, checkedAt: f.ch
     t = await panel(); ok(/4s 1/.test(t), 'panel adds the four to the batter: ' + t);
     await event('6', 'six', '04-six.jpg', 'new six: BALL RUNNING, then SIX!');
     await event('wk', 'out', '05-out.jpg', 'wicket: BALL RUNNING, then OUT · WICKET');
-    t = await panel(); ok(/Nopphon Senamontree/.test(t) && /wk/.test(t), 'new batter in, wicket in the over: ' + t);
+    t = await panel(); const strip2 = await p.$eval('.ball-timeline', e => e.innerText.replace(/\s+/g, ' ')).catch(() => '');
+    ok(/Nopphon Senamontree/.test(t) && /Over 3[\s\S]*\bW\b/.test(strip2), 'new batter in, wicket in the over: ' + t + ' / ' + strip2);
     await p.waitForSelector('.ball-event-banner', { state: 'detached', timeout: 20000 }).catch(() => {});
     f.code = 'review';
     await p.waitForSelector('.ball-event-banner.ev-review', { timeout: 15000 });
