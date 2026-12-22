@@ -85,7 +85,9 @@ export function createChat({ api, esc, toast, me, active, onUnread }) {
       // A Player has one chat (with their Admin): open it straight away.
       if (!managerMode() && !S.open && mine()) { S.open = mine().id; const r = mine(); S.room = { id: r.id, peer: r.peer, online: r.peer.online, whatsapp: r.whatsapp }; if (active()) { paint(); loadRoom(); return; } }
     } catch (e) { if (seq === S.seq) S.error = e.message; }
-    if (active()) paint();
+    // With a room open, refresh only its messages and header: rebuilding the whole room would
+    // replace the message box and close the phone keyboard mid-typing.
+    if (active()) { if (S.open) paintRoom(undefined, true); else paint(); }
   }
   async function loadRoom(quiet = false) {
     const id = S.open; if (!id || !me()) return;
