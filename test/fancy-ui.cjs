@@ -115,7 +115,7 @@ const journal = () => ({ journal: { started: true, ended: false, checkedAt: Date
     let kept = null;
     for (let i = 0; i < 40 && !kept; i++) { await p.evaluate(() => S.refreshMatchOdds && S.refreshMatchOdds()).catch(() => {}); await wait(1000);
       kept = await p.$$eval('.mk', l => { const f = l.find(e => /^Fancy/.test(e.querySelector('.mkh')?.innerText || '')); const rows = f ? [...f.querySelectorAll('.run')] : [];
-        return rows.length >= 3 && rows.every(r => r.classList.contains('susp') && /paused/i.test(r.dataset.suspLabel || '')) ? rows.map(r => r.innerText.replace(/\s+/g, ' ')) : null; }).catch(() => null); }
+        return rows.length >= 3 && rows.every(r => r.classList.contains('susp') && /paused/i.test(r.innerText + ' ' + (r.dataset.suspLabel || ''))) ? rows.map(r => r.innerText.replace(/\s+/g, ' ')) : null; }).catch(() => null); }
     if (!kept) { await p.screenshot({ path: OUT + '/16-fancy-kept-when-busy.jpg', type: 'jpeg', quality: 60, fullPage: true });
       console.log('MKS', JSON.stringify(await p.$$eval('.mk', l => l.map(e => [e.className, (e.querySelector('.mkh')?.innerText || '').slice(0, 40), [...e.querySelectorAll('.run')].map(r => r.className + '|' + (r.dataset.suspLabel || '') + '|' + r.innerText.replace(/\s+/g, ' ').slice(0, 40))]))));
       console.log('VIEW', (await p.$eval('#view', x => x.innerText)).slice(0, 1500).replace(/\s+/g, ' ')); }

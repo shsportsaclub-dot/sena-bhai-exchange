@@ -200,7 +200,7 @@ function view(m, full, quote=null, actor=null) {
   }
   const mk=shownMarket?[shownMarket]:[];
   o.marketState=state;
-  if(held){o.susp=true;o.heldOdds=true;if(state.status!=='SUSPENDED')o.marketState={status:'SUSPENDED',reason:'EXCHANGE_SUSPENDED',label:book.status==='SUSPENDED'?'Ball running':'Rates paused'};}
+  if(held){o.susp=true;o.heldOdds=true;if(state.status!=='SUSPENDED')o.marketState={status:'SUSPENDED',reason:'EXCHANGE_SUSPENDED',label:book.status==='SUSPENDED'&&Date.now()-book.at<30e3?'Ball running':'Rates paused'};}
   if(state.status==='SUSPENDED')o.susp=true;
   if(m.resultSource)o.resultSource=m.resultSource;
   if(feed.isTestFormat(m.fmt))o.testInnings=m.testInnings??[];
