@@ -20,7 +20,8 @@ let over = 0, ball = 0, legal = 0;
 function push(t, opts = {}) {
   const wide = t === 'wd', lb = t === '1lb', wk = t === 'wk', runs = wide || lb ? 1 : wk ? 0 : +t;
   if (!wide) { ball++; legal++; }
-  const id = '2.' + over + '.' + (wide ? ball + 1 : ball) + (opts.re ? '.2' : '');
+  const prev = f.balls.at(-1), again = !wide && prev?.wide && prev.over === over && prev.ball === ball;
+  const id = '2.' + over + '.' + (wide ? ball + 1 : ball) + (again || opts.re ? '.2' : '');
   const row = { id, inning: 2, over, ball: wide ? ball + 1 : ball, runs, bruns: lb || wide ? 0 : runs, wide, noball: false, wicket: wk, four: runs === 4, six: runs === 6, batsman: striker, bowler, team: AWAY };
   if (lb) row.xtype = 'lb'; if (wk) { row.out = striker; row.kind = 'caught'; }
   f.balls.push(row); return row;

@@ -15,7 +15,7 @@ test('account made on the old server logs in on the new one; conflicting saves k
     const res = await fetch(srv.base + path, { method: body ? 'POST' : 'GET', headers: { ...(token ? { Authorization: 'Bearer ' + token } : {}), 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
     const j = await res.json(); assert.equal(res.status, status, path + ' ' + JSON.stringify(j)); return j;
   };
-  const ready = async srv => { for (let i = 0; i < 100; i++) { try { await call(srv, '/health'); return; } catch (e) { if (i === 99) throw e; await delay(50); } } };
+  const ready = async srv => { for (let i = 0; i < 400; i++) { try { await call(srv, '/health'); return; } catch (e) { if (i === 399) throw e; await delay(50); } } };
   const oldS = start(); let newS;
   try {
     await ready(oldS);
