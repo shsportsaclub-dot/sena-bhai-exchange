@@ -47,6 +47,14 @@ test('WhatsApp check per device, Super Admin never locked out, and the bot menu 
     const wa = new URL(first.waUrl); assert.equal(wa.pathname, '/919111122222'); assert.match(wa.searchParams.get('text'), new RegExp(first.code));
     assert.equal((await call('/api/whatsapp-check', null, { ticket: first.ticket, device: dev })).pending, true);
     await call('/api/whatsapp-check', null, { ticket: first.ticket, device: 'other-phone-00000001' }, 404);
+    const staffNotices=await call('/api/chat/rooms',s);
+    assert.equal(staffNotices.rooms.find(r=>r.id==='owner1~ravi').unread,1);
+    assert.match(staffNotices.rooms.find(r=>r.id==='owner1~ravi').last.text,/login request/i);
+    await call('/api/login',null,{id:'ravi',password:'SecurePass123',device:dev});
+    const loginChat=await call('/api/chat/room?id=owner1~ravi',s);
+    const notices=loginChat.msgs.filter(m=>m.request?.kind==='login');
+    assert.equal(notices.length,1,'same pending request creates only one bot notification');
+    assert.ok(!JSON.stringify(notices).includes(first.code),'security code stays out of the chat notification');
     const reqs = (await call('/api/admin/whatsapp-logins', s)).requests;
     assert.equal(reqs.length, 1); assert.equal(reqs[0].uid, 'ravi'); assert.equal(reqs[0].mobile, '+919876543210'); assert.ok(!JSON.stringify(reqs).includes(first.code), 'approver must type the code, not read it');
     await call('/api/admin/whatsapp-login', s, { id: reqs[0].id, action: 'approve', code: '000000' }, 400);
@@ -66,10 +74,23 @@ test('WhatsApp check per device, Super Admin never locked out, and the bot menu 
     const kd = 'kiran-phone-00000001';
     const kq = await call('/api/login', null, { id: 'kiran', password: 'Player123', device: kd });
     assert.equal(new URL(kq.waUrl).pathname, '/919876543210', 'Player’s code goes to their Admin');
+    const adminRooms=await call('/api/chat/rooms',a);
+    assert.equal(adminRooms.rooms.find(r=>r.id==='ravi~kiran').unread,1);
+    assert.ok(!(await call('/api/chat/rooms',s)).rooms.some(r=>r.id==='ravi~kiran'));
+    const alert=(await call('/api/chat/room?id=ravi~kiran',a)).msgs.at(-1);
+    assert.equal(alert.request.kind,'login');
+    assert.ok(!JSON.stringify(alert).includes(kq.code));
     const kr = (await call('/api/admin/whatsapp-logins', a)).requests.find(r => r.uid === 'kiran');
     await call('/api/admin/whatsapp-login', a, { id: kr.id, action: 'approve', code: kq.code });
     const k = (await call('/api/whatsapp-check', null, { ticket: kq.ticket, device: kd })).token;
     assert.ok(k);
+    const remembered=await call('/api/login',null,{id:'kiran',password:'Player123',device:kd});
+    assert.ok(remembered.token);
+    assert.equal(remembered.needsWhatsApp,undefined);
+    const newPhone=await call('/api/login',null,{id:'kiran',password:'Player123',device:'kiran-another-phone-002'});
+    assert.equal(newPhone.needsWhatsApp,true);
+    assert.equal(newPhone.token,undefined);
+
 
     // The bot: Hi in Telugu opens the menu; Refills asks for points and hands the request to the Admin.
     const room = 'ravi~kiran';

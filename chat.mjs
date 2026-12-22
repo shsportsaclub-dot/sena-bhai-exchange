@@ -113,6 +113,18 @@ export function systemNote(db, member, text, now = Date.now(), newId = () => Mat
   if (room.msgs.length > CHAT_KEEP) room.msgs.splice(0, room.msgs.length - CHAT_KEEP);
   return msg;
 }
+/** Records a new-device login request without the code, password, or ticket. */
+export function loginChatNotice(db, member, now = Date.now(), newId = () => Math.random().toString(36).slice(2)) {
+  const manager = chatManager(db, member);
+  if (!manager) return null;
+  const room = store(db, roomId(manager, member));
+  const msg = { id: newId(), from: '~bot', bot: true, member: member.id, lang: 'en',
+    text: 'New device login request. Verify the registered WhatsApp sender and code before approving.',
+    request: { kind: 'login' }, at: Math.max(now, (room.msgs.at(-1)?.at || 0) + 1) };
+  room.msgs.push(msg);
+  if (room.msgs.length > CHAT_KEEP) room.msgs.splice(0, room.msgs.length - CHAT_KEEP);
+  return msg;
+}
 /** Removes the rooms of a deleted account. */
 export function dropRooms(db, accountId) {
   if (!db.chats) return;

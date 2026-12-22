@@ -7,7 +7,7 @@ import { createBlackjack, DEAL_POINTS } from './blackjack-demo.mjs';
 import { nextWebUrl, validWebRevision } from './web-update.mjs';
 import {scoreMetrics,selectCompactPrices,formatCompactPrice} from './compact-score.mjs';
 import {pointReceipt, matchPointScenarios, matchOutcomePreview} from './points-receipt.mjs';
-import { createChat } from './chat.mjs';
+import { createChat, createChatAlert } from './chat.mjs';
 const $ = s => document.querySelector(s), fmt = n => Math.round(n || 0).toLocaleString('en-IN');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pendingGrants = new Map();
@@ -55,7 +55,11 @@ async function api(p, body, autoLogout = true) {
   } finally { if(body) pendingWrites--; }
 }
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('on'), 2600); }
-const CHAT = createChat({ api, esc, toast, me: () => (GUEST ? null : ME), active: () => st.tab === 'chat' && !!ME && !GUEST, onUnread: () => { if (ME && !GUEST) nav(); } });
+const CHAT_ALERT=createChatAlert();
+for(const event of ['pointerdown','keydown'])document.addEventListener?.(event,CHAT_ALERT.unlock,{passive:true,capture:true});
+const CHAT = createChat({ api, esc, toast, me: () => (GUEST ? null : ME), active: () => st.tab === 'chat' && !!ME && !GUEST,
+  onUnread: (count,previous) => { if (ME && !GUEST) {nav();if(management())CHAT_ALERT.notify(count,previous);} }
+});
 window.S = { chat: CHAT.actions, go, open, openSport, sideOpenMatch, sideToggle, toggleMatchTheme, pageFixtures, closeProfile, profileGo, openHomeQuote, claimTv, tvFullView, showVirtual: () => { st.virtual = true; render(); }, wtHow: open => { st.wtHow = !!open; }, slipOpen, slipClose, place, setStake, addStake, logout, exitGuest, arcadeAction, sport, filterSports, reviewMatch, reviewBack, loadReview, filterReview, jumpReview, loadOdds, setMatchSuspension, setVisibility, refreshMatchOdds, adm: {} };
 
 /* ---------- idle session ---------- */
@@ -322,7 +326,7 @@ function whatsAppCheck(j){
     if(!$('#wa-wait'))return;
     try{
       const r=await api('/api/whatsapp-check',{ticket,device:deviceId()},false);
-      if(r.token){TOKEN=r.token;const m=await api('/api/me',undefined,false);ls.set('tok',TOKEN);ME=m.me;SET=m.settings;HELPLINE=safeHelpline(m.helplineUrl);setIdleClock(m);start();toast('WhatsApp verified. This phone stays verified until Logout.');return;}
+      if(r.token){TOKEN=r.token;const m=await api('/api/me',undefined,false);ls.set('tok',TOKEN);ME=m.me;SET=m.settings;HELPLINE=safeHelpline(m.helplineUrl);setIdleClock(m);start();toast('WhatsApp verified. This phone stays verified. Sign in again with your ID and password.');return;}
       const left=Math.max(0,Math.round((until-Date.now())/1000));
       $('#wa-wait').textContent='Waiting for approval… code valid for '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0');
     }catch(e){if($('#wa-wait')){$('#wa-wait').textContent=e.message;$('#wa-wait').className='err';}if(e.status&&e.status!==503)return;}
@@ -338,6 +342,7 @@ function showGuest() {
   $('#sport-drawer').hidden = $('#mc-theme').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = false;
   $('#account-signout').textContent = 'Back to Login';
   $('#account-signout').onclick = exitGuest;
+  $('#account-forget-device').hidden = true;
   render();
   void loadList();
 }
@@ -354,7 +359,9 @@ function logout(notice = '') { paintTechTicker([]); HELPLINE=null; CHAT.stop(); 
 function start() {
   if($('#profile-photo-status'))$('#profile-photo-status').textContent='';
   $('#account-signout').textContent = 'Logout';
-  $('#account-signout').onclick = () => { ls.set('dev', null); logout(); }; // Logout ends this phone's WhatsApp check too
+  $('#account-signout').onclick = () => logout();
+  $('#account-forget-device').hidden = ME?.role === 'super';
+  $('#account-forget-device').onclick = () => { ls.set('dev', null); logout(); };
   $('#manage-accounts').onclick = () => {
     if (ME?.role !== 'super' && ME?.role !== 'admin') return;
     $('#wal').open = false;

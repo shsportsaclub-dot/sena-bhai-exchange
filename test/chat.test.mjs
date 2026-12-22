@@ -125,3 +125,14 @@ test('chat rooms, helpline cycle and permanent Admin sign-in', async () => {
     await call('/api/me', a, undefined, 401);
   } finally { await stop(); await rm(d, { recursive: true, force: true }); }
 });
+
+test('chat alert plays a short original chime and vibration only for new unread messages',async()=>{
+ const {createChatAlert}=await import('../public/chat.mjs');
+ const calls=[]; const param={setValueAtTime(){},exponentialRampToValueAtTime(){}};
+ const ctx={state:'running',currentTime:1,destination:{},createGain:()=>({gain:param,connect(){}}),
+   createOscillator:()=>({frequency:param,connect(){},start(){calls.push('tone')},stop(){}})};
+ const alert=createChatAlert({makeAudio:()=>ctx,vibrate:()=>calls.push('vibrate'),visible:()=>true});
+ alert.unlock();
+ alert.notify(1,0); alert.notify(1,1); alert.notify(0,1);
+ assert.deepEqual(calls,['vibrate','tone','tone']);
+});

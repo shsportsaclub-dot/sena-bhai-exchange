@@ -23,7 +23,7 @@ import { createWebRelease } from './web-release.mjs';
 import { retainedPlacements,historyDates } from './history-retention.mjs';
 import { createPointNotices,normalizeMobile } from './point-notices.mjs';
 import {createPlacementFence,technicalSettlementNotice} from './placement-suspension.mjs';
-import {chatList,readRoom,sendMessage,systemNote,unreadTotal,dropRooms,openRoom,addBotMessages,roomBot} from './chat.mjs';
+import {chatList,readRoom,sendMessage,systemNote,loginChatNotice,unreadTotal,dropRooms,openRoom,addBotMessages,roomBot} from './chat.mjs';
 import {botFor,botReply,menuOptions,cleanFaq,DEFAULT_FAQ,LANGS} from './chat-bot.mjs';
 import {deviceHash,deviceOk,needsCheck,startRequest,checkRequest,requestsFor,decide} from './whatsapp-login.mjs';
 const WA_LOGIN = process.env.SENA_WHATSAPP_LOGIN !== '0'; // Admin and Player logins need a WhatsApp check per device
@@ -305,7 +305,7 @@ R['POST /api/login'] = (req, b) => {
   if (needsCheck(u, WA_LOGIN) && !deviceOk(u, h)) { const out = startRequest(db, u, b.device, waDeps); save(); return out; }
   daily(u); return [200, { token: sign(u.id, Date.now(), Date.now(), h), me: pub(u) }];
 };
-const waDeps = { helplineNumber, helplineLocked };
+const waDeps = { helplineNumber, helplineLocked, onNewRequest:(u, now)=>loginChatNotice(db,u,now,()=>crypto.randomUUID()) };
 // Polled by the login screen while the approver checks the WhatsApp message. Not named "login" so polling is not rate limited as a password try.
 R['POST /api/whatsapp-check'] = async (req, b) => {
   const [code, out] = checkRequest(db, b.ticket, b.device);

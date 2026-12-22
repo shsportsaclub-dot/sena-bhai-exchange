@@ -3,7 +3,7 @@
 // "Send code on WhatsApp", which opens WhatsApp from their own number to their approver
 // (a Player's Admin, an Admin's Super Admin) with the code typed in. The approver checks the
 // sender is the registered number, types the code in Sena Bhai and approves. Only then does the
-// device get a session. The device stays verified until Logout or a change of the registered number.
+// device get a session. Normal logout preserves the device choice. Forget this device or a changed registered number requires a new check.
 // The Super Admin is never asked, so the owner cannot be locked out.
 import crypto from 'node:crypto';
 export const REQUEST_TTL = 15 * 60_000, MAX_TRIES = 3, MAX_DEVICES = 10;
@@ -46,6 +46,7 @@ export function startRequest(db, u, dev, deps, now = Date.now()) {
     if (mine.length >= 3) db.waLogins = db.waLogins.filter(x => x !== mine[0]);
     r = { ticket: crypto.randomBytes(24).toString('base64url'), id: crypto.randomBytes(6).toString('hex'), uid: u.id, h, m: u.mobile, code: String(crypto.randomInt(100000, 1000000)), at: now, exp: now + REQUEST_TTL, tries: 0, state: 'pending' };
     db.waLogins.push(r);
+    deps.onNewRequest?.(u, now);
   }
   const text = 'Sena Bhai login code: ' + r.code + '\nLogin ID: ' + u.id + '\nPlease approve my login.';
   return [200, {
