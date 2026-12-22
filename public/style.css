@@ -824,3 +824,7 @@ html[data-match-theme=day] .wa-options button,html[data-match-theme=day] .wa-qui
 .cashout.none{background:#6b3fa0;opacity:.85;cursor:default}
 .cashout.up{background:#16a34a}.cashout.down{background:#dc2626}.cashout.even{background:#6b3fa0}
 .cashout:disabled{filter:grayscale(.5);opacity:.6;cursor:default}
+/* The ball event word sits on the ball-by-ball strip (dimmed under it), never over the score */
+.timeline-wrap{position:relative}
+.timeline-wrap:has(.ball-event-banner) .ball-timeline{opacity:.35;filter:grayscale(.6)}
+.timeline-wrap .ball-event-banner span{font-size:clamp(15px,3.2vw,22px);letter-spacing:.08em}

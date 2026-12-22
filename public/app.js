@@ -972,12 +972,13 @@ function sbar(m,showTeamNames=false) {
   const sides=m.teams.map((team,index)=>{
     // the same Back and Lay as the Match Odds table, from the same verified quote, shown in full
     const heldRow=!live&&m.heldOdds?m.mo?.run?.find(r=>r.n===team.n):null;
-    const quote=live?mcQuote(m,team.n,now):heldRow?[{label:'Back',style:'bk',price:heldRow.b[0]},{label:'Lay',style:'ly',price:heldRow.l[0]}]:null;
+    // during a ball the same prices stay under the logos, greyed
+    const quote=live?mcQuote(m.susp?{...m,susp:false}:m,team.n,now):heldRow?[{label:'Back',style:'bk',price:heldRow.b[0]},{label:'Lay',style:'ly',price:heldRow.l[0]}]:null;
     const label=team.n, code=teamCode(team);
     return `<div class="compact-side" aria-label="${esc(label)}">${index===current?'<span class="score-batting-dot" role="img" aria-label="Batting now" title="Batting now"></span>':''}
       ${mcLogo(mcKey(label),team,m)}
       <strong class="compact-team-code" title="${esc(label)}">${esc(code)}</strong>
-      ${quote?`<span class="mc-rates score-pair-quote${heldRow?' held':''}">${quote.map(q=>`<span class="${q.style}" aria-label="${q.label} ${q.price}">${q.label==='Back'?'B':'L'} ${q.price}</span>`).join('')}</span>`:''}${!quote&&!GUEST&&!isClosed(m)?(m.marketState?.status==='SUSPENDED'?'<small class="score-no-price susp-px" aria-label="Odds suspended">SUSPENDED</small>':'<small class="score-no-price" aria-label="Odds unavailable">—</small>'):''}</div>`;
+      ${quote?`<span class="mc-rates score-pair-quote${heldRow||m.susp?' held':''}">${quote.map(q=>`<span class="${q.style}" aria-label="${q.label} ${q.price}">${q.label==='Back'?'B':'L'} ${q.price}</span>`).join('')}</span>`:''}${!quote&&!GUEST&&!isClosed(m)?(m.marketState?.status==='SUSPENDED'?'<small class="score-no-price susp-px" aria-label="Odds suspended">SUSPENDED</small>':'<small class="score-no-price" aria-label="Odds unavailable">—</small>'):''}</div>`;
   });
   const {crr,projection,chase,comparison}=scoreMetrics(m);
   const scoreText=r=>Number.isSafeInteger(r?.r)&&Number.isSafeInteger(r?.w)?`${r.r}-${r.w}`:'—';
@@ -988,7 +989,7 @@ function sbar(m,showTeamNames=false) {
   const same=comparison&&[0,1].includes(m.batFirst)?`<div class="same-ball-scores"><small>At ${ov(comparison.second.b)} overs</small><span>${esc(m.teams[m.batFirst].s||m.teams[m.batFirst].n)} <b>${scoreText(comparison.first)}</b></span><span>${esc(m.teams[1-m.batFirst].s||m.teams[1-m.batFirst].n)} <b>${scoreText(comparison.second)}</b></span></div>`:'';
   return `<div class="sbar compact-score" id="sb">
     ${sides[0]}<div class="compact-mid"><small>${esc((m.fmt||'').toUpperCase())}${current!==-1?' · '+esc(m.teams[current].s||'Batting'):''}</small>
-      <div class="big">${underway?scoreText(s):'VS'}</div>${underway&&Number.isSafeInteger(s?.b)?`<small>${ov(s.b)} ov</small>`:''}${runrates}${left}${estimate}</div>${sides[1]}${same}${scoreBannerHTML(m)}</div>`;
+      <div class="big">${underway?scoreText(s):'VS'}</div>${underway&&Number.isSafeInteger(s?.b)?`<small>${ov(s.b)} ov</small>`:''}${runrates}${left}${estimate}</div>${sides[1]}${same}</div>`;
 }
 // Batters and bowler now; delivery history stays in the single scoreboard ticker.
 function creasePanel(m){
@@ -1205,7 +1206,7 @@ function match() {
   // Super Admin: declare each Fancy line's final runs (or void it); open points on that line settle at once
   const fancyDeclareBox=mm=>{const list=mm.fancyDeclare;if(!Array.isArray(list)||!list.length)return '';
     return `<div class="mk fancy-declare"><div class="mkh">Declare Fancy results<small>Super Admin</small></div>${list.map(g=>`<div class="fd-row"><div class="n">${esc(g.name)}<small>${g.open} open · ${fmt(g.points)} pts${g.settled?' · '+g.settled+' settled':''}</small></div>${g.result?`<b class="fd-done">${g.result.void?'Void':'Runs '+g.result.runs}</b>`:`<input class="fd-runs" inputmode="numeric" placeholder="Runs" aria-label="Final runs for ${esc(g.name)}" data-fd="${esc(g.key)}"><button type="button" class="mini-btn" onclick="S.fancyDeclare('${esc(mm.id)}','${esc(g.key)}',false)">Declare</button><button type="button" class="mini-btn" onclick="S.fancyDeclare('${esc(mm.id)}','${esc(g.key)}',true)">Void</button>`}</div>`).join('')}</div>`;};
-  let h = `<button class="back" onclick="S.go('home')">‹ ${esc(m.league)}</button><div class="mtitle">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</div>` + upcomingScheduleMeta(m) + (/\btest\b/i.test(m.fmt)?'<div class="card score-test-board">'+esc(line(m)||'Innings scores unavailable')+scoreBannerHTML(m)+'</div>':sbar(m,true)) + ballTimelineV(m) + creasePanel(m) + `<div class="status">${esc(m.status)}</div>`;
+  let h = `<button class="back" onclick="S.go('home')">‹ ${esc(m.league)}</button><div class="mtitle">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</div>` + upcomingScheduleMeta(m) + (/\btest\b/i.test(m.fmt)?'<div class="card score-test-board">'+esc(line(m)||'Innings scores unavailable')+scoreBannerHTML(m)+'</div>':sbar(m,true)) + (/\btest\b/i.test(m.fmt)?ballTimelineV(m):'<div class="timeline-wrap">'+ballTimelineV(m)+scoreBannerHTML(m)+'</div>') + creasePanel(m) + `<div class="status">${esc(m.status)}</div>`;
   h+=matchOddsStatus(m);
   if(ME?.role==='user'&&!isClosed(m)){
     const rows=matchOutcomePreview(MINE.filter(b=>b.mid===m.id),m.teams.map(t=>t.n));
