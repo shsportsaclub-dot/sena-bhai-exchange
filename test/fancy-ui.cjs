@@ -42,12 +42,11 @@ const journal = () => ({ journal: { started: true, ended: false, checkedAt: Date
     await p.goto(B + '/'); await p.waitForSelector('#tabs:not([hidden])', { timeout: 20000 });
     await p.waitForSelector('#splash', { state: 'detached', timeout: 8000 }).catch(() => {});
     await p.evaluate(id => S.open(id), MID);
-    await p.waitForSelector('.fancy-view .run', { timeout: 30000 });
-    const rows = await p.$$eval('.fancy-view .run', l => l.map(e => e.innerText.replace(/\s+/g, ' ').trim()));
+    await p.waitForSelector('.fancy-pick .run', { timeout: 30000 });
+    const rows = await p.$$eval('.fancy-pick .run', l => l.map(e => e.innerText.replace(/\s+/g, ' ').trim()));
     ok(rows.length === 4 && /6 over runs MLR 48 100 49 100/.test(rows[0]) && /10 over runs MLR 79 110 79 90/.test(rows[1]), 'fancy lines with NO and YES and their rates: ' + JSON.stringify(rows));
-    ok(/Ball Running/.test(rows[2]) && (await p.$$eval('.fancy-view .run', l => l[2].classList.contains('susp'))), 'a line that is not open shows its state: ' + rows[2]);
-    await p.waitForFunction(() => /1\.27/.test(document.body.innerText), null, { timeout: 20000 }).catch(() => {});
-    ok(!(await p.$('.fancy-view')) && await p.$('.fancy-pick'), 'a player can pick the Fancy lines (not view only)');
+    ok(/Ball Running/.test(rows[2]) && (await p.$$eval('.fancy-pick .run', l => l[2].classList.contains('susp'))), 'a line that is not open shows its state: ' + rows[2]);
+        ok(!(await p.$('.fancy-view')) && await p.$('.fancy-pick'), 'a player can pick the Fancy lines (not view only)');
     const bm = await p.$$eval('.mk', l => l.filter(e => /Bookmaker/.test(e.querySelector('.mkh')?.innerText || '')).map(e => e.innerText.replace(/\s+/g, ' ')));
     ok(bm.length === 1 && /Melbourne Renegades 45 48/.test(bm[0]) && /Sydney Sixers 190 210/.test(bm[0]), 'Bookmaker rows with back and lay per 100: ' + bm);
     // YES on 6 over runs at 49 (rate 100) through the bet slip
