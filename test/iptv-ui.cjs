@@ -124,6 +124,12 @@ const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); console.log('ok 
     ok((await call('/api/watch-options?id=x%3Afootball%3A704501', u)).play[0].name === 'Club Sports TV', 'the default channel is the one playing');
     await p.waitForTimeout(500); await p.screenshot({ path: OUT + '/12-live-match-default-channel.png' });
     await a.click('.iptv-default.on'); await a.waitForSelector('.iptv-default.on', { state: 'detached' });
+    // the picker in step 5 sets it too
+    await a.selectOption('#iptv-default', club.id); await a.click('#iptv-default-set');
+    await a.waitForSelector('.iptv-default.on[data-id="' + club.id + '"]');
+    ok(/Now: <b>Club Sports TV<\/b>/.test(await a.innerHTML('#iptv-default-note')), 'step 5 picker sets the default');
+    await (await a.$('#iptv-default-note')).scrollIntoViewIfNeeded(); await a.screenshot({ path: OUT + '/13-admin-default-picker.png' });
+    await a.click('text=Turn off default'); await a.waitForSelector('.iptv-default.on', { state: 'detached' });
     ok((await call('/api/watch-options?id=x%3Afootball%3A704501', u)).play[0]?.name !== 'Club Sports TV', 'turning the default off takes it off live matches');
     console.log('pictures in', OUT);
   } finally { await browser?.close(); srv.kill(); fake.close(); }
