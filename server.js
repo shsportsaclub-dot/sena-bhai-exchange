@@ -566,6 +566,15 @@ R['POST /api/admin/iptv/channel'] = superOnly((me,b) => {
   if(b.isDefault===true)db.iptv.defaultChannelId=id;
   save();return [200,{channel:{id,name,isDefault:db.iptv.defaultChannelId===id}}];
 });
+// Default live channel: set with {channel:id}, clear with {channel:''}. Only the Super Admin's own saved channels, never a test one.
+R['POST /api/admin/iptv/default'] = superOnly((me,b) => {
+  db.iptv ??= {channels:{},links:{}};db.iptv.channels??={};
+  const id=String(b.channel??b.id??'');
+  if(!id){delete db.iptv.defaultChannelId;save();return [200,{ok:true,defaultChannelId:null}];}
+  const ch=Object.hasOwn(db.iptv.channels,id)?channelById(db,id):null;
+  if(!ch||ch.test)return [404,{error:'Choose one of your own saved channels. Test channels cannot be the default.'}];
+  db.iptv.defaultChannelId=id;save();return [200,{ok:true,defaultChannelId:id}];
+});
 R['POST /api/admin/iptv/import'] = superOnly(async (me,b) => {
   if(b.authorized!==true)return [400,{error:'Confirm that this site has the right to show these channels'}];
   let text=typeof b.text==='string'?b.text.slice(0,1024*1024):'';
