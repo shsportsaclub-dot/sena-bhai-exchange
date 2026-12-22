@@ -470,6 +470,7 @@ R['GET /api/iptv-match'] = (req, b) => {
 // Live TV, filled in automatically: approved channel / admin video for this match, official YouTube lives of the sport's own
 // channels, free-TV playlist channels run by their own broadcaster (health-checked), official broadcaster links, demo feed last.
 const watchGuide = createWatchGuide({ env: process.env });
+setTimeout(()=>watchGuide.freeChannels(),5000).unref();   // build the Free sports TV list soon after start
 const sportsFeed = createSportsFeed({ ...(process.env.SENA_SPORTS_BASE ? { base: process.env.SENA_SPORTS_BASE } : {}), ...(+process.env.SENA_SPORTS_TTL_MS >= 200 ? { ttlMs: +process.env.SENA_SPORTS_TTL_MS } : {}) });
 // Side menu: every sport with its competitions and matches (live first). Other sports are score view and Live TV only.
 R['GET /api/sports'] = async (req) => {
@@ -516,14 +517,14 @@ function linkedChannel(mid){
   return ch&&!ch.test?[{name:ch.name,kind:'own',type:'hls',url:ch.url,channel:ch.id}]:[];
 }
 // Channel list and one channel's stream, for signed-in users and the Super Admin.
-R['GET /api/iptv/channels'] = (req) => who(req) ? [200,{channels:channelList(db)}] : [401,{error:'Sign in first'}];
+R['GET /api/iptv/channels'] = (req) => who(req) ? [200,{channels:channelList(db,watchGuide.freeChannels())}] : [401,{error:'Sign in first'}];
 R['GET /api/iptv/channel'] = (req,b) => {
   if(!who(req))return [401,{error:'Sign in first'}];
-  const ch=channelById(db,String(b.id||''));
-  return ch?[200,{channel:{id:ch.id,name:ch.name,group:ch.group,url:ch.url,test:!!ch.test,note:ch.note||''}}]:[404,{error:'Channel not found'}];
+  const ch=channelById(db,String(b.id||''),watchGuide.freeChannels());
+  return ch?[200,{channel:{id:ch.id,name:ch.name,group:ch.group,url:ch.url,test:!!ch.test,free:!!ch.free,note:ch.note||''}}]:[404,{error:'Channel not found'}];
 };
 const superOnly = fn => (req,b) => admin((me,body,r) => me.role==='super' ? fn(me,body,r) : [403,{error:'Super Admin only'}])(req,b);
-R['GET /api/admin/iptv'] = superOnly(() => [200,{channels:channelList(db),links:db.iptv?.links||{},own:Object.values(db.iptv?.channels||{}).map(c=>({id:c.id,name:c.name,group:c.group||'',url:c.url,at:c.at}))}]);
+R['GET /api/admin/iptv'] = superOnly(() => [200,{channels:channelList(db,watchGuide.freeChannels()),links:db.iptv?.links||{},own:Object.values(db.iptv?.channels||{}).map(c=>({id:c.id,name:c.name,group:c.group||'',url:c.url,at:c.at}))}]);
 R['POST /api/admin/iptv/channel'] = superOnly((me,b) => {
   db.iptv ??= {channels:{},links:{}};db.iptv.channels??={};db.iptv.links??={};
   if(b.remove){const id=String(b.id||'');if(!db.iptv.channels[id])return [404,{error:'Channel not found'}];delete db.iptv.channels[id];for(const [k,v] of Object.entries(db.iptv.links))if(v===id)delete db.iptv.links[k];save();return [200,{ok:true}];}
@@ -1182,7 +1183,7 @@ http.createServer(async (req, res) => {
     try { const [c, o] = await R[key](req, body, res); if(!res.destroyed)return send(c, o); } catch (e) { console.error(e); return send(500, { error: 'Server error' }); }
   }
   if (u.pathname.startsWith('/api/')) return send(404, { error: 'Not found' });
-  if (u.pathname === '/health') return send(200, { ok: true, source: feed.source, matches: matches.size, marketOddsEnabled: marketOddsTab.configured, sportbex: !!(db.sportbex&&sportbexBase(db.sportbex.base)) });
+  if (u.pathname === '/health') return send(200, { ok: true, source: feed.source, matches: matches.size, freeSportsTv: watchGuide.free.list.map(c=>c.name), freeSportsTvChecked: watchGuide.free.checked, marketOddsEnabled: marketOddsTab.configured, sportbex: !!(db.sportbex&&sportbexBase(db.sportbex.base)) });
   let f = path.normalize(path.join(DIR, 'public', u.pathname === '/' ? 'index.html' : u.pathname));
   if (!f.startsWith(path.join(DIR, 'public'))) { res.writeHead(403); return res.end(); }
   fs.readFile(f, (e, d) => { if (e) return webRelease.shell(req,res);

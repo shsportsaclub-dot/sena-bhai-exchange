@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 // IP TV channels for Sena Bhai's Live TV.
 // - Test channels: public test streams that their owners publish for player testing. They are not matches and always
 //   carry a TEST CHANNEL label. They show the player working before any licensed channel is added.
@@ -89,13 +90,19 @@ export async function fetchPlaylist(url, fetchImpl = fetch, limit = 1024 * 1024)
 
 // Channel list for viewers: test channels first, then the channels the Super Admin added. The stream links stay on the
 // server until a channel is opened.
-export function channelList(db) {
+// Free sports TV (from the public playlist, checked to play) gets a stable id from its link.
+export const freeId = url => 'f' + createHash('sha1').update(String(url)).digest('hex').slice(0, 10);
+const freeRows = free => (free || []).map(c => ({ id: freeId(c.url), name: c.name, group: 'Free sports TV', logo: c.logo || '', url: c.url, free: true, note: 'Official free channel delivered by its own broadcaster. Not a match.' }));
+export function channelList(db, free = []) {
   const own = Object.values(db.iptv?.channels || {}).map(c => ({ id: c.id, name: c.name, group: c.group || 'Licensed channels', logo: c.logo || '', test: false }));
-  return [...TEST_CHANNELS.map(({ id, name, group, test, note }) => ({ id, name, group, test, note, logo: '' })), ...own];
+  return [...TEST_CHANNELS.map(({ id, name, group, test, note }) => ({ id, name, group, test, note, logo: '' })), ...own,
+    ...freeRows(free).map(({ id, name, group, logo, free: f }) => ({ id, name, group, logo, free: f, test: false }))];
 }
-export function channelById(db, id) {
+export function channelById(db, id, free = []) {
   const t = TEST_CHANNELS.find(c => c.id === id);
   if (t) return t;
+  const f = freeRows(free).find(c => c.id === id);
+  if (f) return f;
   const c = db.iptv?.channels?.[id];
   return c ? { id: c.id, name: c.name, group: c.group || 'Licensed channels', url: c.url, test: false } : null;
 }
