@@ -139,8 +139,7 @@ const journal = () => ({ journal: { started: true, ended: false, checkedAt: f.ch
     await a.waitForFunction(() => /Not connected/.test(document.querySelector('#sportbex')?.textContent || ''), null, { timeout: 15000 });
     ok(await a.$eval('#sportbex-key', e => e.type === 'password'), 'Super Admin sees the Sportbex field first; the key is typed hidden');
     ok(await a.$eval('#sportbex-base', e => e.value === 'https://trial-api.sportbex.com'), 'Sportbex address is filled in for the trial');
-    await a.$eval('#sportbex', e => e.scrollIntoView({ block: 'start' }));
-    await a.$eval('#odds-key', e => e.scrollIntoView({ block: 'center' })); await wait(300);
+    await a.$eval('#sportbex', e => e.scrollIntoView({ block: 'start' })); await wait(300);
     await a.screenshot({ path: OUT + '/08-super-admin-odds-key.jpg', type: 'jpeg', quality: 72 });
     await own.close();
     console.log('pictures in ' + OUT);
