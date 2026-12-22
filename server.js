@@ -18,6 +18,7 @@ import {controlFor,setSuspension,freshMatchMarket,verifiedSelection,isMatchVisib
 import { marketClosed, resultKnown } from './market-close.mjs';
 import { createOddsTab } from './odds-tab.mjs';
 import { createSportbexHub, sportbexBase, SPORTBEX_TRIAL } from './sportbex-feed.mjs';
+import { createOddsPapiFeed, createFancyOddsFeed } from './odds-providers.mjs';
 import { createOddsPlan } from './odds-plan.mjs';
 import {probeOddsCatalog} from './odds-provider-audit.mjs';
 import {exchangeTime,usageHeaders,exchangeTeamKey} from './exchange-odds.mjs';
@@ -45,7 +46,14 @@ const oddsPlan = createOddsPlan();
 let sbHub=null, sbHubFor='';
 const sportbex = () => { const c=db.sportbex; if(!c||!sportbexBase(c.base))return null; const id=c.base+'|'+(c.key||'');
   if(id!==sbHubFor){sbHub=createSportbexHub({base:c.base,key:c.key||''});sbHubFor=id;} return sbHub; };
-const marketOddsTab = createOddsTab({ enabled:true, key:oddsKey, plan:oddsPlan, sportbex });
+// More odds companies, each with its own key saved by the Super Admin: they stand in when Sportbex is at its daily limit.
+const PROVIDERS = { oddspapi: { name:'OddsPapi', make:createOddsPapiFeed }, fancyodds: { name:'Fancy Odds', make:createFancyOddsFeed } };
+const providerFeeds = new Map();
+const providerFeed = id => { const k=db.providers?.[id]?.key; if(!k||!PROVIDERS[id])return null; const hit=providerFeeds.get(id);
+  if(hit?.key===k)return hit.feed; const f=PROVIDERS[id].make({key:k}); providerFeeds.set(id,{key:k,feed:f}); return f; };
+const oddspapi = () => providerFeed('oddspapi'), fancyodds = () => providerFeed('fancyodds');
+let lastFancySource = null;
+const marketOddsTab = createOddsTab({ enabled:true, key:oddsKey, plan:oddsPlan, sportbex, oddspapi });
 
 // Other sports: match-winner points on the same verified exchange prices (own daily budget), paused after each score change.
 const sportOdds = createSportOdds({ enabled:true, key:oddsKey, plan:oddsPlan, sportbex });
@@ -940,9 +948,13 @@ function exchangeSelection(f,input){
 }
 // Fancy / Session lines from Sportbex for a cricket match
 async function fancyFor(m){
-  const hub=sportbex();if(!hub?.configured||!m||marketClosed(m)||feed.isTestFormat(m.fmt))return null;
+  const hub=sportbex(),fo=fancyodds();if(!(hub?.configured||fo)||!m||marketClosed(m)||feed.isTestFormat(m.fmt))return null;
   const names=(m.teams||[]).map(t=>t?.n).filter(Boolean);
-  let f;try{f=await hub.feed('cricket').fancy(names,m.time);}catch{f={state:'error',rows:[]};}
+  let f={state:'off',rows:[]};
+  if(hub?.configured){try{f=await hub.feed('cricket').fancy(names,m.time);f.source='sportbex';}catch{f={state:'error',rows:[]};}}
+  // Sportbex could not give lines (daily limit, no such match): ask Fancy Odds, when its key is saved
+  if(fo&&f.state!=='ok'){const g=await fo.fancy(names).catch(()=>({state:'error',rows:[]}));if(g.state==='ok')f=g;else if(f.state==='off')f=g;}
+  if(f.state==='ok')lastFancySource=f.source||'sportbex';
   const keep=(db.fancyLast||={}),now=Date.now();
   if(f.state==='ok'&&f.rows.length){
     // Remember the last good lines (kept with the saved data, so a restart still has them); saved at most once a minute
@@ -963,6 +975,25 @@ async function sportbexSample(){
   const fancy=[];for(const m of live.slice(0,6)){const f=await fancyFor(m);if(f)fancy.push({id:m.id,state:f.state,lines:f.rows.length,first:f.rows.slice(0,2).map(r=>[r.n,r.no,r.yes,r.susp]),bookmaker:f.bookmaker?.map(r=>[r.n,r.back,r.lay,r.susp]),rawBook:f.rawBook});}
   console.info('SENA_SPORTBEX_SAMPLE '+JSON.stringify({live:live.length,priced,fancy,engines:marketOddsTab.diagnostics().map(d=>({sportKey:d.sportKey,state:d.state,httpStatus:d.httpStatus}))}));
 }
+// Extra odds companies (Super Admin): save or remove a key; the key is never shown again, only its last 4 characters
+const providersInfo = () => {
+  const sb=sportbex(), plan=oddsPlan.status();
+  const list=[{id:'sportbex',name:'Sportbex',on:!!sb?.configured,gives:'Match Odds, Fancy, Bookmaker',state:!sb?.configured?'off':sb.cooling?.()?'daily limit reached':'ok'},
+    {id:'theoddsapi',name:'The Odds API',on:!!oddsKey(),gives:'Match Odds',state:!oddsKey()?'off':plan.remaining===0?'monthly credits used up':'ok',remaining:plan.remaining}];
+  for(const [id,p] of Object.entries(PROVIDERS)){const c=db.providers?.[id],f=providerFeed(id),i=f?.info?.()||{};
+    list.push({id,name:p.name,on:!!c?.key,ending:c?.key?c.key.slice(-4):'',savedAt:c?.savedAt??null,gives:id==='oddspapi'?'Match Odds':'Fancy, Bookmaker',
+      state:!c?.key?'off':i.coolingUntil?'limit reached':c.check&&!c.check.ok?'key not accepted yet ('+(c.check.status??'no answer')+')':'ok',lastStatus:i.lastStatus??null,calls:i.calls??0});}
+  return {providers:list,matchOdds:marketOddsTab.active(),fancy:lastFancySource};
+};
+R['GET /api/admin/odds-providers'] = superOnly(() => [200, providersInfo()]);
+R['POST /api/admin/odds-providers'] = superOnly(async (me, b) => {
+  const id=typeof b.id==='string'?b.id:'';if(!PROVIDERS[id])return [400,{error:'Unknown odds company'}];
+  if (b.remove === true) { if(db.providers)delete db.providers[id]; providerFeeds.delete(id); return await flush() ? [200, providersInfo()] : [503, {error:'Storage unavailable; not removed'}]; }
+  const key=typeof b.key==='string'?b.key.trim():'';if(!/^[\x21-\x7e]{8,200}$/.test(key))return [400,{error:'Paste the whole API key'}];
+  const check=await PROVIDERS[id].make({key}).check().catch(()=>({ok:false,status:null}));
+  db.providers??={};db.providers[id]={key,savedAt:Date.now(),check:{ok:!!check.ok,status:check.status??null,at:Date.now()}};providerFeeds.delete(id);
+  return await flush() ? [200, providersInfo()] : [503, {error:'Storage unavailable; not saved'}];
+});
 R['POST /api/admin/sportbex'] = superOnly(async (me, b) => {
   if (b.remove === true) { delete db.sportbex; return await flush() ? [200, sportbexInfo()] : [503, {error:'Storage unavailable; not removed'}]; }
   const base = sportbexBase(typeof b.base === 'string' && b.base.trim() ? b.base : SPORTBEX_TRIAL), key = typeof b.key === 'string' ? b.key.trim() : '';

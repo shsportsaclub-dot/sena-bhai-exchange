@@ -167,3 +167,15 @@ test('while Sportbex waits out its daily limit, the saved Odds API key gives Mat
  cooling=false;at+=20_000;await service.read(()=>[fixture],true);
  assert.equal(sbCalls,1,'Sportbex is asked again once its wait is over');
 });
+test('OddsPapi stands in when Sportbex waits and there is no Odds API key; 5 minutes apart, 8 a day',async()=>{
+ const {createOddsTab}=await import('../odds-tab.mjs');
+ let at=Date.parse(start),calls=0;
+ const hub={configured:true,cooling:()=>true,feed:()=>({respond:async()=>new Response('[]',{status:429}),alignTime:(n,t)=>t})};
+ const op={configured:true,respond:async()=>{calls++;return Response.json(market(at).map(e=>({...e,sport_key:'oddspapi_cricket'})));}};
+ const service=createOddsTab({enabled:true,key:'',sportbex:hub,oddspapi:op,now:()=>at,fetchImpl:async()=>{throw Error('The Odds API must not be asked');}});
+ const j=await service.read(()=>[fixture],true);
+ assert.equal(calls,1);assert.equal(j.matches[0].runners[0].back,1.8);assert.equal(service.active(),'oddspapi');
+ at+=60_000;await service.read(()=>[fixture],true);assert.equal(calls,1);
+ for(let i=0;i<10;i++){at+=300_000;await service.read(()=>[fixture],true);}
+ assert.equal(calls,8);
+});
