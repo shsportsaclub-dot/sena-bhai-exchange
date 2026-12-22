@@ -1,0 +1,123 @@
+// Phone check of the live score: batters and bowler panel (batting side LEFT with the green light, bowling side RIGHT,
+// last two overs with the score after each) and the ball animations (BALL RUNNING, FOUR, SIX, OUT, REVIEW).
+// The score feed is answered locally in the shape of the live Philippines v Thailand feed; nothing goes to the network.
+// Needs: CHROMIUM_PATH. Run: node test/score-panel-ui.cjs [picture folder]
+const { chromium, devices } = require('playwright');
+const { spawn } = require('child_process'); const fs = require('fs'); const os = require('os'); const path = require('path'); const http = require('http'); const crypto = require('crypto');
+const OUT = process.argv[2] || fs.mkdtempSync(path.join(os.tmpdir(), 'score-panel-shots-'));
+const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); console.log('ok -', m); };
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const TIME = new Date(Date.now() - 5400e3).toISOString().slice(0, 19);
+const MID = 'phi-thai-check', HOME = 'Philippines', AWAY = 'Thailand';
+const f = { r: 5, w: 1, b: 12, code: '', checked: () => Date.now(), balls: [] };
+const ov = b => Math.floor(b / 6) + '.' + b % 6;
+const bats = { 'Yodsak Saranonnakkun': { r: 0, b: 0, f: 0, x: 0 }, 'Akshay Yadav': { r: 3, b: 6, f: 0, x: 0 } };
+let striker = 'Akshay Yadav', other = 'Yodsak Saranonnakkun', bowler = 'Daniel Smith';
+const bowl = { 'Kulwinderjeet Singh': { o: 2, r: 3, w: 1 }, 'Daniel Smith': { o: 1, r: 3, w: 0 } };
+// innings 2 so far: 0,0,1,0,1lb,1 | 1,wd,wk,0,0,0,0
+const seed = [['0'], ['0'], ['1'], ['0'], ['1lb'], ['1'], ['1'], ['wd'], ['wk'], ['0'], ['0'], ['0'], ['0']];
+let over = 0, ball = 0, legal = 0;
+function push(t, opts = {}) {
+  const wide = t === 'wd', lb = t === '1lb', wk = t === 'wk', runs = wide || lb ? 1 : wk ? 0 : +t;
+  if (!wide) { ball++; legal++; }
+  const id = '2.' + over + '.' + (wide ? ball + 1 : ball) + (opts.re ? '.2' : '');
+  const row = { id, inning: 2, over, ball: wide ? ball + 1 : ball, runs, bruns: lb || wide ? 0 : runs, wide, noball: false, wicket: wk, four: runs === 4, six: runs === 6, batsman: striker, bowler, team: AWAY };
+  if (lb) row.xtype = 'lb'; if (wk) { row.out = striker; row.kind = 'caught'; }
+  f.balls.push(row); return row;
+}
+for (const [t] of seed) { push(t); if (ball === 6) { over++; ball = 0; } }
+f.balls.forEach((b, i) => { const r = f.balls.slice(0, i + 1).reduce((a, x) => a + x.runs, 0), w = f.balls.slice(0, i + 1).filter(x => x.wicket).length; b.score = r + '/' + w; });
+function deliver(t) {
+  const row = push(t); const runs = row.runs;
+  f.r += runs; if (row.wicket) f.w++; if (!row.wide) f.b++;
+  row.score = f.r + '/' + f.w;
+  const s = bats[striker]; if (!row.wide && !row.xtype) { s.r += runs; s.b++; if (runs === 4) s.f++; if (runs === 6) s.x++; }
+  const bw = bowl[bowler]; bw.r += runs; if (row.wicket) bw.w++; bw.o = Math.floor(bw.o) + (row.wide ? (bw.o % 1) : Math.round((bw.o % 1) * 10 + 1) / 10);
+  if (row.wicket) { bats['Nopphon Senamontree'] = { r: 0, b: 0, f: 0, x: 0 }; delete bats[striker]; striker = 'Nopphon Senamontree'; }
+  if (runs % 2 === 1 && !row.wide) [striker, other] = [other, striker];
+  if (ball === 6) { over++; ball = 0; [striker, other] = [other, striker]; }
+}
+const card = () => [{ inning: HOME + ' Inning 1', totals: { r: 122, w: 9, o: 20 }, batting: [], bowling: [] },
+  { inning: AWAY + ' Inning 2', totals: { r: f.r, w: f.w, o: ov(f.b) },
+    batting: [{ batsman: { name: 'Phiriyapong Suanchuai' }, r: 0, b: 3, '4s': 0, '6s': 0, 'dismissal-text': 'c Isorena b Singh' },
+      ...Object.entries(bats).map(([name, s]) => ({ batsman: { name }, r: s.r, b: s.b, '4s': s.f, '6s': s.x, sr: s.b ? +(s.r * 100 / s.b).toFixed(2) : 0, 'dismissal-text': 'not out', ...(name === other ? { strike: 'N' } : {}) }))],
+    bowling: Object.entries(bowl).map(([name, b]) => ({ bowler: { name }, o: b.o, r: b.r, w: b.w })) }];
+const list = () => ({ matches: [{ id: MID, type: 't20', series: 'Philippines tour of Thailand 2026', teams: [{ name: HOME, short: 'PHI' }, { name: AWAY, short: 'THAI' }], started: true, ended: false, dateTimeGMT: TIME,
+  status: `${AWAY} need ${123 - f.r} runs in ${120 - f.b} balls`, score: [{ inning: HOME + ' Inning 1', r: 122, w: 9, o: 20 }, { inning: AWAY + ' Inning 2', r: f.r, w: f.w, o: ov(f.b) }] }] });
+const journal = () => ({ journal: { started: true, ended: false, checkedAt: f.checked(), balls: [{ id: '1.19.6', inning: 1, over: 19, ball: 6, runs: 0, wicket: true, out: 'H', score: '122/9' }, ...f.balls],
+  status: list().matches[0].status, sc: { status: list().matches[0].status, live: { state: 'live', code: f.code, text: f.code, target: 123 }, scorecard: card() } } });
+
+(async () => {
+  fs.mkdirSync(OUT, { recursive: true });
+  const up = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'application/json' }); r.end(JSON.stringify(q.url.startsWith('/api/live') ? list() : journal())); });
+  await new Promise(r => up.listen(0, '127.0.0.1', r));
+  const port = 18000 + Math.floor(Math.random() * 9000), B = 'http://127.0.0.1:' + port, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sbpanel-'));
+  const salt = 'ui-test-salt', password = 'TestOnly123', hash = crypto.scryptSync(password, salt, 32).toString('hex'), created = Date.now() - 86400e3;
+  const users = { owner1: { id: 'owner1', name: 'Owner', role: 'super', salt, hash, pts: 0, won: 0, lost: 0, n: 0, created },
+    admin1: { id: 'admin1', name: 'Admin One', role: 'admin', by: 'owner1', salt, hash, pts: 0, won: 0, lost: 0, n: 0, created },
+    ravi: { id: 'ravi', name: 'Ravi', role: 'user', by: 'admin1', salt, hash, pts: 5000, won: 0, lost: 0, n: 0, created } };
+  fs.writeFileSync(path.join(dir, 'sb.json'), JSON.stringify({ secret: 'ui-test-only', users, bets: [] }));
+  const srv = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), stdio: 'ignore', env: { ...process.env, SENA_WHATSAPP_LOGIN: '0', PORT: String(port), DATA_FILE: path.join(dir, 'sb.json'), DATABASE_URL: '',
+    FEED_URL: 'http://127.0.0.1:' + up.address().port, SENA_ODDS_TAB_ENABLED: '0', SENA_FEED_POLL_MS: '1000', SENA_SPORTS_BASE: 'http://127.0.0.1:1', IPTV_PLAYLISTS: 'https://127.0.0.1:1/none.m3u', WATCH_GUIDE_WAIT_MS: '300' } });
+  let browser;
+  try {
+    for (let i = 0; i < 100; i++) { try { await fetch(B + '/health'); break; } catch { await wait(100); } }
+    const token = (await (await fetch(B + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: 'ravi', password }) })).json()).token;
+    browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+    const phone = await browser.newContext({ ...devices['iPhone 13'], hasTouch: true });
+    await phone.route(/espncdn|youtube|googlevideo|jsdelivr|unpkg|yorker99/, r => r.abort());
+    await phone.addInitScript(t => { try { localStorage.setItem('sb_tok', t); } catch {} }, token);
+    const p = await phone.newPage();
+    await p.goto(B + '/'); await p.waitForSelector('#tabs:not([hidden])', { timeout: 20000 });
+    await p.waitForSelector('#splash', { state: 'detached', timeout: 8000 }).catch(() => {});
+    await p.evaluate(id => S.open(id), MID);
+    await p.waitForSelector('.crease-panel', { timeout: 20000 });
+    const panel = () => p.$eval('.crease-panel', e => e.innerText.replace(/\s+/g, ' ').replace(/ ?, ?/g, ','));
+    let t = await panel();
+    ok(/THAI\s*Batting/.test(t) && /PHI\s*Bowling/.test(t), 'batting side THAI on the left, bowling side PHI on the right: ' + t);
+    const box = await p.$eval('.crease-bat', e => e.getBoundingClientRect().left) < await p.$eval('.crease-bowl', e => e.getBoundingClientRect().left);
+    ok(box && await p.$('.crease-bat .bat-light'), 'green light on the batting side, left of the bowling side');
+    ok(/Akshay Yadav \* 3 \(6\)/.test(t.replace(/\*/, ' * ').replace(/\s+/g, ' ')) || /Akshay Yadav\s*\*\s*3\s*\(6\)/.test(t), 'striker marked with * and runs (balls)');
+    ok(/4s 0 · 6s 0 · SR 50\.00/.test(t), 'striker 4s, 6s and strike rate');
+    ok(/Daniel Smith\s*3\/0\s*\(1\)/.test(t), 'bowler runs/wickets (overs)');
+    ok(/0,0,1,0,1lb,1 \(3-0\) \| 1,wd,wk,0,0,0,0 \(5-1\)/.test(t), 'last two overs with the score after each');
+    ok(/No live rates/.test(await p.$eval('#match-odds-status', e => e.innerText)), 'no exchange rate: says No live rates, not Suspended');
+    await wait(500); await p.screenshot({ path: OUT + '/01-score-panel-night.jpg', type: 'jpeg', quality: 72 });
+
+    f.code = 'in_play';
+    await p.waitForSelector('.ball-event-banner.ev-running', { timeout: 15000 });
+    ok(true, 'feed says ball in play: BALL RUNNING shows'); await wait(200);
+    await p.screenshot({ path: OUT + '/02-ball-running.jpg', type: 'jpeg', quality: 72 });
+    f.code = '';
+    const event = async (tk, cls, file, msg) => {
+      await p.waitForSelector('.ball-event-banner', { state: 'detached', timeout: 20000 }).catch(() => {});
+      deliver(tk);
+      await p.waitForSelector('.ball-event-banner.ev-running', { timeout: 20000 });
+      await p.waitForSelector('.ball-event-banner.ev-' + cls, { timeout: 8000 });
+      ok(true, msg); await wait(250);
+      await p.screenshot({ path: OUT + '/' + file, type: 'jpeg', quality: 72 });
+    };
+    await event('4', 'four', '03-four.jpg', 'new four: BALL RUNNING, then FOUR!');
+    t = await panel(); ok(/4s 1/.test(t), 'panel adds the four to the batter: ' + t);
+    await event('6', 'six', '04-six.jpg', 'new six: BALL RUNNING, then SIX!');
+    await event('wk', 'out', '05-out.jpg', 'wicket: BALL RUNNING, then OUT · WICKET');
+    t = await panel(); ok(/Nopphon Senamontree/.test(t) && /wk/.test(t), 'new batter in, wicket in the over: ' + t);
+    await p.waitForSelector('.ball-event-banner', { state: 'detached', timeout: 20000 }).catch(() => {});
+    f.code = 'review';
+    await p.waitForSelector('.ball-event-banner.ev-review', { timeout: 15000 });
+    await p.waitForSelector('#match-odds-status[data-suspend-reason="REVIEW"]', { timeout: 15000 });
+    ok(true, 'feed says review: THIRD UMPIRE · REVIEW and Match Odds suspended for Review'); await wait(250);
+    await p.screenshot({ path: OUT + '/06-review.jpg', type: 'jpeg', quality: 72 });
+    f.code = '';
+
+    const day = await phone.newPage();
+    await day.addInitScript(() => { try { localStorage.setItem('sb_match_theme', 'day'); } catch {} });
+    await day.goto(B + '/'); await day.waitForSelector('#tabs:not([hidden])', { timeout: 20000 });
+    await day.waitForSelector('#splash', { state: 'detached', timeout: 8000 }).catch(() => {});
+    await day.evaluate(id => S.open(id), MID); await day.waitForSelector('.crease-panel', { timeout: 20000 });
+    ok(await day.evaluate(() => document.documentElement.dataset.matchTheme === 'day'), 'score panel in Day mode');
+    await wait(500); await day.screenshot({ path: OUT + '/07-score-panel-day.jpg', type: 'jpeg', quality: 72 });
+    await phone.close();
+    console.log('pictures in ' + OUT);
+  } finally { await browser?.close(); srv.kill(); up.close(); }
+})().catch(e => { console.error(e); process.exit(1); });

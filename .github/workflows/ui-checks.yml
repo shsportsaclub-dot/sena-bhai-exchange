@@ -10,6 +10,9 @@ on:
       - 'point-notices.mjs'
       - 'placement-suspension.mjs'
       - 'test/market-suspension-ui.cjs'
+      - 'test/score-panel-ui.cjs'
+      - 'score-ball-events.mjs'
+      - 'odds-tab.mjs'
       - '.github/workflows/ui-checks.yml'
   workflow_dispatch:
 permissions:
@@ -33,12 +36,16 @@ jobs:
           npx playwright install ffmpeg
       - name: Phone check with pictures and video
         run: NODE_PATH="$RUNNER_TEMP/pw/node_modules" CHROMIUM_PATH="$(command -v google-chrome)" node test/market-suspension-ui.cjs "$RUNNER_TEMP/shots"
-      - name: Print pictures and video into the log (compressed)
+      - name: Phone check of the score panel and ball animations
+        if: success() || failure()
+        run: NODE_PATH="$RUNNER_TEMP/pw/node_modules" CHROMIUM_PATH="$(command -v google-chrome)" node test/score-panel-ui.cjs "$RUNNER_TEMP/shots/panel"
+      - name: Print pictures into the log (compressed)
         if: always()
         run: |
           [ -d "$RUNNER_TEMP/shots" ] || exit 0
-          for f in "$RUNNER_TEMP"/shots/*.webm; do [ -f "$f" ] && ffmpeg -loglevel error -y -i "$f" -vf scale=390:-2 -c:v libx264 -crf 30 -preset veryfast -pix_fmt yuv420p "${f%.webm}.mp4" && rm "$f"; done
-          echo "=====SHOTS-BEGIN====="; tar czf - -C "$RUNNER_TEMP/shots" . | base64 -w 4000; echo "=====SHOTS-END====="
+          rm -f "$RUNNER_TEMP"/shots/*.webm
+          [ -d "$RUNNER_TEMP/shots/panel" ] || exit 0
+          echo "=====SHOTS-BEGIN====="; tar czf - -C "$RUNNER_TEMP/shots/panel" . | base64 -w 4000; echo "=====SHOTS-END====="
       - uses: actions/upload-artifact@v4
         if: always()
         with:

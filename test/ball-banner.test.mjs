@@ -31,12 +31,51 @@ test('only explicit score-feed phases drive Ball Running and Review, never marke
  assert.equal(m.scorePhase.code,'running');
  overlay.observeBallEvents(m,{checkedAt:399,status:'Third Umpire Review'},400);
  assert.equal(m.scorePhase.code,'review');
- overlay.observeBallEvents(m,{checkedAt:100,status:'Ball Running'},20_000);
+ overlay.observeBallEvents(m,{checkedAt:100,status:'Ball Running'},30_000);
  assert.equal(m.scorePhase,null);
  overlay.observeBallEvents(m,{status:'Innings break'},500);
  assert.equal(m.scorePhase,null);
  overlay.observeBallEvents(m,{status:'Ball Running',ended:true},600);
  assert.equal(m.scorePhase,null);
+});
+
+test('the score feed ball-state code drives Ball Running and Review (live Philippines v Thailand shape)',()=>{
+ const m={started:true};
+ overlay.observeBallEvents(m,{checkedAt:990,sc:{live:{state:'live',code:'in_play',text:'Ball in play'}}},1000);
+ assert.equal(m.scorePhase.code,'running');
+ overlay.observeBallEvents(m,{checkedAt:1990,sc:{live:{state:'live',code:'review',text:'Review'}}},2000);
+ assert.equal(m.scorePhase.code,'review');
+ assert.equal(m.scorePhase.label,'THIRD UMPIRE · REVIEW');
+ for(const code of ['wicket','innings_break','drinks','strategic_timeout','']){
+  overlay.observeBallEvents(m,{checkedAt:2990,sc:{live:{state:'live',code,text:code}}},3000);
+  assert.equal(m.scorePhase,null,code);
+ }
+ overlay.observeBallEvents(m,{checkedAt:1000,sc:{live:{state:'live',code:'in_play'}}},27_000);
+ assert.equal(m.scorePhase,null,'an old ball state is not shown');
+});
+
+test('a re-bowled delivery after a wide is the newest ball, not the wide',()=>{
+ const m={started:true};
+ const r=(id,ball,extra={})=>({id,inning:2,over:2,ball,runs:0,...extra});
+ overlay.observeBallEvents(m,{balls:[r('2.2.5',5),r('2.2.6',6,{wide:true,runs:1})]},100);
+ overlay.observeBallEvents(m,{balls:[r('2.2.6.2',6,{runs:4,four:true}),r('2.2.5',5),r('2.2.6',6,{wide:true,runs:1})]},200);
+ assert.equal(m.scoreEvent.code,'four');
+ assert.equal(m.scoreEvent.id,'2.2.6.2');
+});
+
+test('last two overs read like 0,2,0,4,wd,wk,6 (13-1) | 0,0,0,1,2,0 (14-1)',()=>{
+ const B=(id,over,ball,f,score)=>({id,inning:2,over,ball,...f,score});
+ const balls=[
+  B('2.1.1',1,1,{runs:0},'0/0'),B('2.1.2',1,2,{runs:2},'2/0'),B('2.1.3',1,3,{runs:0},'2/0'),B('2.1.4',1,4,{runs:4,four:true},'6/0'),
+  B('2.1.5',1,5,{runs:1,wide:true},'7/0'),B('2.1.5.2',1,5,{runs:0,wicket:true,out:'A'},'7/1'),B('2.1.6',1,6,{runs:6,six:true},'13/1'),
+  B('2.2.3',2,3,{runs:0},'13/1'),B('2.2.1',2,1,{runs:0},'13/1'),B('2.2.2',2,2,{runs:0},'13/1'),B('2.2.4',2,4,{runs:1},'14/1'),B('2.2.5',2,5,{runs:2},'16/1'),B('2.2.6',2,6,{runs:0},'16/1'),
+  {id:'1.19.6',inning:1,over:19,ball:6,runs:0,score:'122/9'}];
+ const got=overlay.recentOvers(balls,2,2);
+ assert.equal(got.map(g=>g.balls.join(',')+' ('+g.score+')').join(' | '),'0,2,0,4,wd,wk,6 (13-1) | 0,0,0,1,2,0 (16-1)');
+ assert.deepEqual(got.map(g=>g.over),[2,3]);
+ assert.equal(overlay.recentOvers(balls,1,2)[0].balls.join(),'0');
+ assert.deepEqual(overlay.recentOvers(balls,3,2),[]);
+ assert.equal(overlay.recentOvers([{id:'x',inning:1,over:0,ball:1,runs:1,xtype:'lb',score:'1/0'},{id:'y',inning:1,over:0,ball:2,runs:5,wide:true,score:'6/0'},{id:'z',inning:1,over:0,ball:2,noball:true,runs:5,bruns:4,score:'11/0'}],1)[0].balls.join(),'1lb,5wd,4nb');
 });
 
 test('the front end accepts the scoreboard event without exposing a market control',()=>{

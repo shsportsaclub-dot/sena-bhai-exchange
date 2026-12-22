@@ -856,7 +856,7 @@ test('user match always explains missing Odds above FanCode and places verified 
  CUR.oddsAvailable=CUR.pointsMarketEnabled=true;CUR.oddsExpiresAt=Date.now()+30000;
  CUR.markets=[{key:'mo',type:'odds',name:'Match Odds',run:[{n:'A',b:[1.67],l:[1.68]},{n:'B',b:[2.5],l:[2.54]}]}];
  [before,match()]`,context);
- assert.match(missing,/id="match-odds-status"[\s\S]*No fresh Back\/Lay rates[\s\S]*Refresh match odds[\s\S]*FanCode/);
+ assert.match(missing,/id="match-odds-status"[\s\S]*No live Back\/Lay rate[\s\S]*Refresh match odds[\s\S]*FanCode/);
  assert.match(fresh,/Match Odds[\s\S]*data-quote-choice[\s\S]*FanCode/);
  assert.doesNotMatch(missing,/data-quote-choice/);
 });

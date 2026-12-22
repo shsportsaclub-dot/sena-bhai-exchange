@@ -16,7 +16,7 @@ const render=(fields,guest=false)=>{
 test('paused Match Odds use one quiet placeholder below each name and no fake grid',()=>{
  for(const fields of [{},{susp:true},{susp:true,rateSuspended:true}]){
   const html=render(fields);
-  assert.match(html,/Match Odds · Suspended/);
+  assert.match(html,fields.susp?/Match Odds · Suspended/:/Match Odds · No live rates/);
   for(const name of ['Team A','Team B']) assert.match(html,new RegExp(name+'</strong>\\s*<small class="score-no-price"[^>]*>—'));
   assert.doesNotMatch(html,/<table|slipOpen/);
  }
