@@ -204,6 +204,7 @@ test('noncash point budgets and account privacy are enforced by the server', asy
     await call('/api/mybets?limit=50&filter=settled&before=history-0',u,null,400);
     const mobileAccount={id:'alert-user',name:'Notice Player',password:'SecurePass123',mobile:'98765 43210'};
     await call('/api/admin/create',b,{...mobileAccount,mobile:'invalid'},400);
+    await call('/api/admin/create',b,{...mobileAccount,mobile:'+91987654321'},400);
     assert.equal((await call('/api/admin/create',b,mobileAccount)).user.mobile,'+919876543210');
     const alertUser=await login('alert-user');
     assert.equal((await call('/api/me',alertUser)).me.mobile,'+919876543210');
@@ -226,7 +227,8 @@ test('noncash point budgets and account privacy are enforced by the server', asy
     await call('/api/admin/whatsapp-helpline',s,{id:'admin2',mobile:''});
     assert.equal((await call('/api/me',alertUser)).helplineUrl,null);
     await call('/api/admin/whatsapp-helpline',s,{id:'admin2',mobile:'+447700900122'});
-    await call('/api/admin/account-mobile',s,{id:'admin1',mobile:'9876501234'});
+    await call('/api/admin/account-mobile',s,{id:'admin1',mobile:'+91987650123'},400);
+    assert.equal((await call('/api/admin/account-mobile',s,{id:'admin1',mobile:'9876501234'})).user.mobile,'+919876501234');
     assert.equal(new URL((await call('/api/me',u)).helplineUrl).pathname,'/919876501234');
     await call('/api/admin/whatsapp-status',a,{id:'admin2',action:'suspend'},403);
     await call('/api/admin/whatsapp-status',s,{id:'admin2',action:'suspend'});

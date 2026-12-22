@@ -959,3 +959,22 @@ test('an account list request started before deletion cannot restore a deleted r
   })()`,context);
   assert.equal(vm.runInNewContext('ADM.users.length',context),0);
 });
+
+test('Create Account shows the Indian country code by default in both staff panels',()=>{
+  const {context}=openApp('?demo=1',null,()=>new Promise(()=>{}));
+  const views=vm.runInNewContext(`
+    GUEST=false; ADM={users:[]}; ME={role:'super',id:'owner'};
+    const ownerView=adminV(); ME={role:'admin',id:'manager'};
+    [ownerView,adminV()]
+  `,context);
+  for(const html of views)assert.match(html,/<input id="mobile-number"[^>]*value="\+91"/);
+});
+test('Edit mobile prefills +91 for an account without a number',async()=>{
+  const {context}=openApp('?demo=1',null,()=>new Promise(()=>{}));
+  await vm.runInNewContext(`
+    GUEST=false;ME={role:'admin',id:'manager'}; ADM={users:[{id:'player',name:'Player'}]};
+    let prefilled;globalThis.prompt=(message,value)=>{prefilled=value;return null};
+    S.adm.mobile({},'player')
+  `,context);
+  assert.equal(vm.runInNewContext('prefilled',context),'+91');
+});
