@@ -207,7 +207,10 @@ export function createChat({ api, esc, toast, me, active, onUnread }) {
     room.style.setProperty('--wa-h', Math.max(320, window.innerHeight - top - bottom) + 'px');
   }
   function scrollEnd(force) { const box = el('wa-msgs'); if (!box) return; if (force || box.scrollHeight - box.scrollTop - box.clientHeight < 140) box.scrollTop = box.scrollHeight; }
-  function paint() { const host = el('wa-host'); if (!host) return; host.innerHTML = S.open ? roomMarkup() : listMarkup(); mounted(true); }
+  // Repaint only when something changed: the list refreshes every few seconds, and replacing
+  // identical rows would swallow a tap that lands mid-repaint.
+  const painted = new WeakMap();
+  function paint(force = false) { const host = el('wa-host'); if (!host) return; const html = S.open ? roomMarkup() : listMarkup(); if (!force && painted.get(host) === html && host.childElementCount) return; host.innerHTML = html; painted.set(host, html); mounted(true); }
   function paintRoom(force, head) {
     if (!el('wa-room') || el('wa-room').dataset.room !== S.open) return paint();
     const box = el('wa-msgs'); const near = box.scrollHeight - box.scrollTop - box.clientHeight < 160; box.innerHTML = msgsMarkup();
