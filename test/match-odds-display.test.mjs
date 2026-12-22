@@ -2,31 +2,34 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
+import {scoreMetrics,selectCompactPrices,formatCompactPrice} from '../public/compact-score.mjs';
 
 const src=readFileSync(new URL('../public/app.js',import.meta.url),'utf8');
 const part=(from,to)=>src.slice(src.indexOf(from),src.indexOf(to));
 const fixture={id:'fixture-1',fmt:'T20',teams:[{n:'Team A'},{n:'Team B'}],oddsSource:'exchange',markets:[]};
 const render=(fields,guest=false)=>{
  const ctx=vm.createContext({CUR:{...fixture,...fields},GUEST:guest,ME:guest?null:{role:'user',pts:0},st:{tv:false},MINE:[],matchOddsRefresh:null,oddsChangeNoticeId:null,
-  esc:s=>String(s??'').replaceAll('<','&lt;'),fmt:String,isResult:()=>false,line:()=>'',scoreBannerHTML:()=>'',sbar:()=>'',ballTimelineV:()=>'',matchOutcomePreview:()=>[],teamOutcomePanel:()=>'',matchReceipts:()=>'',matchTvDock:()=>''});
+  esc:s=>String(s??'').replaceAll('<','&lt;'),fmt:String,isResult:()=>false,line:()=>'',scoreBannerHTML:()=>'',mcLogo:()=>'',mcKey:s=>s,scoreMetrics,selectCompactPrices,formatCompactPrice,ballTimelineV:()=>'',matchOutcomePreview:()=>[],teamOutcomePanel:()=>'',matchReceipts:()=>'',matchTvDock:()=>''});
  vm.runInContext('const isClosed=m=>!!(m?.ended||m?.marketClosed);',ctx);
- return vm.runInContext(part('const freshExchange =','function mcQuote(')+part('function matchOddsStatus(','async function refreshMatchOdds(')+part('function reviewOdds(','function teamOutcomePanel(')+part('function match()','const pointSign =')+'\nmatch()',ctx);
+ return vm.runInContext(part('const freshExchange =','function mcTeamPair(')+part('function sbar(','function px(')+part('function matchOddsStatus(','async function refreshMatchOdds(')+part('function reviewOdds(','function teamOutcomePanel(')+part('function match()','const pointSign =')+'\nmatch()',ctx);
 };
-test('missing or suspended Match Odds keep both named Back/Lay rows visible as non-interactive dashes',()=>{
- for(const fields of [{},{susp:true},{susp:true,rateSuspended:true},{fmt:'Test'}]){
+test('paused Match Odds use one quiet placeholder below each name and no fake grid',()=>{
+ for(const fields of [{},{susp:true},{susp:true,rateSuspended:true}]){
   const html=render(fields);
-  assert.match(html,/Match Odds[\s\S]*Suspended[\s\S]*Back[\s\S]*Lay/);
-  for(const row of ['Team A','Team B']) assert.match(html,new RegExp(row+'</th><td class="bk">—</td><td class="ly">—</td>'));
-  assert.doesNotMatch(html,/slipOpen/);
+  assert.match(html,/Match Odds · Suspended/);
+  for(const name of ['Team A','Team B']) assert.match(html,new RegExp(name+'</strong>\\s*<small class="score-no-price"[^>]*>—'));
+  assert.doesNotMatch(html,/<table|slipOpen/);
  }
+ assert.doesNotMatch(render({fmt:'Test'}),/<table|slipOpen/);
 });
-test('verified quotes on a management suspension are read only; expired values never display',()=>{
+test('during a management suspension, only the exact teams’ verified compact prices are visible',()=>{
  const now=Date.now(),q={susp:true,rateSuspended:true,oddsAvailable:true,oddsExpiresAt:now+50000,
-  marketOdds:{runners:[{name:'Team A',back:1.81,lay:1.85},{name:'Team B',back:2.05,lay:2.09}]}};
- assert.match(render(q),/Team A<\/th><td class="bk">1\.81<\/td><td class="ly">1\.85/);
- assert.doesNotMatch(render(q),/slipOpen/);
- assert.doesNotMatch(render({...q,oddsExpiresAt:now-1}),/1\.81/);
- assert.doesNotMatch(render(q,true),/1\.81/);
+  marketOdds:{updatedAt:now,expiresAt:now+50000,runners:[{name:'Team A',back:1.81,lay:1.85},{name:'Team B',back:2.05,lay:2.09}]}};
+ const html=render(q);
+ assert.match(html,/Team A<\/strong>[\s\S]*?>Back 81<[\s\S]*?Team B<\/strong>[\s\S]*?>Lay 1\.09</);
+ assert.doesNotMatch(html,/<table|slipOpen/);
+ assert.doesNotMatch(render({...q,oddsExpiresAt:now-1}),/Back 81|Lay 1\.09/);
+ assert.doesNotMatch(render(q,true),/Back 81|Lay 1\.09/);
 });
 test('finished matches stay closed and do not show the suspended panel',()=>{
  const html=render({ended:true,susp:true});

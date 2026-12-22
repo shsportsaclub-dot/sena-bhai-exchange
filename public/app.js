@@ -895,7 +895,7 @@ function arcadeV() {
   <div class="guest-actions arcade-controls">${button('deal',`Deal · ${DEAL_POINTS} points`,playing||empty)}${button('hit','Hit',!playing)}${button('stand','Stand',!playing)}${button('reset','Reset to 1,000')}</div>
   <p class="sub">Dealer stands on 17. Demo wins pay 1:1. No splitting or doubling down.</p></section>`;
 }
-function sbar(m) {
+function sbar(m,showTeamNames=false) {
   const s=m.sc?.[m.inn], underway=!!(m.started||s?.b>0);
   const inactive=/\b(?:innings break|rain delay|stumps|lunch|tea break|match suspended)\b/i.test(m.status??'');
   const current=underway&&!isClosed(m)&&!inactive&&[0,1].includes(m.batFirst)&&[0,1].includes(m.inn)?(m.inn===0?m.batFirst:1-m.batFirst):-1;
@@ -905,6 +905,7 @@ function sbar(m) {
     const label=team.n;
     return `<div class="compact-side" aria-label="${esc(label)}">${index===current?'<span class="score-batting-dot" role="img" aria-label="Batting now" title="Batting now"></span>':''}
       ${mcLogo(mcKey(label),team,m)}
+      ${showTeamNames?`<strong class="compact-team-name">${esc(label)}</strong>`:""}
       ${compactMarketBadge(quote)}${!quote&&!GUEST&&!isClosed(m)?'<small class="score-no-price" aria-label="Odds unavailable">—</small>':''}</div>`;
   });
   const {crr,projection,chase,comparison}=scoreMetrics(m);
@@ -1025,17 +1026,10 @@ function matchOddsStatus(m){
   const cooling=Number.isFinite(state?.retryAt)&&state.retryAt>Date.now();
   const note=scoreOnly?'Test Match · Score view only.':GUEST?'Sign in to check live rates.':
     m.rateSuspended?'Placement is suspended by management.':m.susp?'Placement is temporarily suspended.':
-    state?.message||'No fresh Back/Lay rates for this match. Points placement is paused.';
+    state?.message||'No fresh Back/Lay rates. Points placement is paused.';
   const when=cooling?'<small class="sub"> Next refresh '+esc(mcDate(state.retryAt,{hour:'numeric',minute:'2-digit'}))+' IST.</small>':'';
-  const quotes=!GUEST&&!scoreOnly&&fresh&&m.rateSuspended?m.marketOdds?.runners:[];
-  const price=n=>Number.isFinite(n)&&n>1?esc(n):'—';
-  const rows=m.teams.map(t=>{
-    const matching=Array.isArray(quotes)?quotes.filter(r=>r?.name===t.n):[];
-    const q=matching.length===1?matching[0]:null;
-    return `<tr><th scope="row">${esc(t.n)}</th><td class="bk">${price(q?.back)}</td><td class="ly">${price(q?.lay)}</td></tr>`;
-  }).join('');
-  return `<section class="card match-odds-status" id="match-odds-status" aria-label="Match odds status"><b>Match Odds · Suspended</b><p role="status">${esc(note)}${when}</p>
-    <table class="review-odds" aria-label="Read-only Back and Lay"><thead><tr><th scope="col">Team</th><th scope="col">Back</th><th scope="col">Lay</th></tr></thead><tbody>${rows}</tbody></table>
+  return `<section class="match-odds-status" id="match-odds-status" aria-label="Match odds status">
+    <div class="match-odds-copy"><b>Match Odds · Suspended</b><p role="status">${esc(note)}${when}</p></div>
     ${!scoreOnly&&!fresh&&!GUEST&&ME?.role==='user'&&!state?.uncovered?`<button type="button" class="mini-btn" onclick="S.refreshMatchOdds()" ${cooling||state?.busy?'disabled':''}>${state?.busy?'Checking odds…':'Refresh match odds'}</button>`:''}</section>`;
 }
 async function refreshMatchOdds(){
@@ -1063,7 +1057,7 @@ async function refreshMatchOdds(){
 }
 function match() {
   const m = CUR; if (!m) return `<button class="back" onclick="S.go('home')">‹ Back</button><div class="card empty">Loading match…</div>`;
-  let h = `<button class="back" onclick="S.go('home')">‹ ${esc(m.league)}</button><div class="mtitle">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</div>` + (/\btest\b/i.test(m.fmt)?'<div class="card score-test-board">'+esc(line(m)||'Innings scores unavailable')+scoreBannerHTML(m)+'</div>':sbar(m)) + `<div class="status">${esc(m.status)}</div>`;
+  let h = `<button class="back" onclick="S.go('home')">‹ ${esc(m.league)}</button><div class="mtitle">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</div>` + (/\btest\b/i.test(m.fmt)?'<div class="card score-test-board">'+esc(line(m)||'Innings scores unavailable')+scoreBannerHTML(m)+'</div>':sbar(m,true)) + `<div class="status">${esc(m.status)}</div>`;
   h+=matchOddsStatus(m)+ballTimelineV(m);
   if(ME?.role==='user'&&!isClosed(m)){
     const rows=matchOutcomePreview(MINE.filter(b=>b.mid===m.id),m.teams.map(t=>t.n));
