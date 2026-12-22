@@ -142,6 +142,7 @@ export function createSportbexFeed({base,key='',sport='cricket',ahead=sport==='c
     return hits.length===1?String(hits[0].eventId):null;
   }
   const fancyCache=new Map(); // event id -> {at, answer}
+  const lastLines=new Map();  // event|line -> last open prices, shown greyed while the line is suspended
   async function fancy(names,time){
     if(sport!=='cricket'||!root)return {state:'off',rows:[]};
     const at=now();
@@ -150,6 +151,14 @@ export function createSportbexFeed({base,key='',sport='cricket',ahead=sport==='c
     const hit=fancyCache.get(id);if(hit&&at-hit.at<FANCY_TTL)return hit.answer;
     let answer;
     try{const raw=await get('/api/betfair/fancy-bookmaker-odds/'+encodeURIComponent(id));const rows=sportbexFancy(raw),bookmaker=sportbexBookmaker(raw);
+      // During a ball the feed zeroes the prices of suspended lines: keep showing the last ones (greyed, locked) for 5 minutes
+      for(const r of rows){const k=id+'|'+r.key,last=lastLines.get(k);
+        if(r.no!=null||r.yes!=null){if(!r.susp)lastLines.set(k,{no:r.no,yes:r.yes,noRate:r.noRate,yesRate:r.yesRate,at});}
+        else if(r.susp&&last&&at-last.at<300_000)Object.assign(r,{no:last.no,yes:last.yes,noRate:last.noRate,yesRate:last.yesRate,held:true});}
+      for(const r of bookmaker){const k=id+'|bm|'+r.n,last=lastLines.get(k);
+        if(r.back!=null&&r.lay!=null){if(!r.susp)lastLines.set(k,{back:r.back,lay:r.lay,at});}
+        else if(r.susp&&last&&at-last.at<300_000)Object.assign(r,{back:last.back,lay:last.lay,held:true});}
+      for(const [k,v] of lastLines)if(at-v.at>600_000)lastLines.delete(k);
       const b0=(Array.isArray(raw?.bookmaker)?raw.bookmaker:[])[0];
       answer={state:rows.length?'ok':'empty',rows,bookmaker,rawBook:b0&&typeof b0==='object'?{b1:b0.b1,l1:b0.l1,s:b0.s,nat:b0.nat}:null,at};}
     catch(e){answer={state:'error',httpStatus:e?.status??null,rows:[],at};}

@@ -1,7 +1,7 @@
 import { accountMessage,whatsAppNumber,whatsAppWelcome } from './account-welcome.mjs';
 import { teamLogoSource, originalTeamDP } from './approved-team-logos.mjs';
 // Sena Bhai · Free Points Exchange (browser). Points only — no money, no buying, no transfers.
-import { ov, pointPlacementCheck, pointsQuote } from './rates.mjs';
+import { ov, pointPlacementCheck, pointsQuote, cashoutValue } from './rates.mjs';
 import { createGuestSlots, GUEST_SYMBOLS, SPIN_POINTS, MATCH_POINTS } from './guest-slots.mjs';
 import { createBlackjack, DEAL_POINTS } from './blackjack-demo.mjs';
 import { nextWebUrl, validWebRevision } from './web-update.mjs';
@@ -972,12 +972,13 @@ function sbar(m,showTeamNames=false) {
   const sides=m.teams.map((team,index)=>{
     // the same Back and Lay as the Match Odds table, from the same verified quote, shown in full
     const heldRow=!live&&m.heldOdds?m.mo?.run?.find(r=>r.n===team.n):null;
-    const quote=live?mcQuote(m,team.n,now):heldRow?[{label:'Back',style:'bk',price:heldRow.b[0]},{label:'Lay',style:'ly',price:heldRow.l[0]}]:null;
+    // during a ball the same prices stay under the logos, greyed
+    const quote=live?mcQuote(m.susp?{...m,susp:false}:m,team.n,now):heldRow?[{label:'Back',style:'bk',price:heldRow.b[0]},{label:'Lay',style:'ly',price:heldRow.l[0]}]:null;
     const label=team.n, code=teamCode(team);
     return `<div class="compact-side" aria-label="${esc(label)}">${index===current?'<span class="score-batting-dot" role="img" aria-label="Batting now" title="Batting now"></span>':''}
       ${mcLogo(mcKey(label),team,m)}
       <strong class="compact-team-code" title="${esc(label)}">${esc(code)}</strong>
-      ${quote?`<span class="mc-rates score-pair-quote${heldRow?' held':''}">${quote.map(q=>`<span class="${q.style}" aria-label="${q.label} ${q.price}">${q.label==='Back'?'B':'L'} ${q.price}</span>`).join('')}</span>`:''}${!quote&&!GUEST&&!isClosed(m)?(m.marketState?.status==='SUSPENDED'?'<small class="score-no-price susp-px" aria-label="Odds suspended">SUSPENDED</small>':'<small class="score-no-price" aria-label="Odds unavailable">—</small>'):''}</div>`;
+      ${quote?`<span class="mc-rates score-pair-quote${heldRow||m.susp?' held':''}">${quote.map(q=>`<span class="${q.style}" aria-label="${q.label} ${q.price}">${q.label==='Back'?'B':'L'} ${q.price}</span>`).join('')}</span>`:''}${!quote&&!GUEST&&!isClosed(m)?(m.marketState?.status==='SUSPENDED'?'<small class="score-no-price susp-px" aria-label="Odds suspended">SUSPENDED</small>':'<small class="score-no-price" aria-label="Odds unavailable">—</small>'):''}</div>`;
   });
   const {crr,projection,chase,comparison}=scoreMetrics(m);
   const scoreText=r=>Number.isSafeInteger(r?.r)&&Number.isSafeInteger(r?.w)?`${r.r}-${r.w}`:'—';
@@ -988,7 +989,7 @@ function sbar(m,showTeamNames=false) {
   const same=comparison&&[0,1].includes(m.batFirst)?`<div class="same-ball-scores"><small>At ${ov(comparison.second.b)} overs</small><span>${esc(m.teams[m.batFirst].s||m.teams[m.batFirst].n)} <b>${scoreText(comparison.first)}</b></span><span>${esc(m.teams[1-m.batFirst].s||m.teams[1-m.batFirst].n)} <b>${scoreText(comparison.second)}</b></span></div>`:'';
   return `<div class="sbar compact-score" id="sb">
     ${sides[0]}<div class="compact-mid"><small>${esc((m.fmt||'').toUpperCase())}${current!==-1?' · '+esc(m.teams[current].s||'Batting'):''}</small>
-      <div class="big">${underway?scoreText(s):'VS'}</div>${underway&&Number.isSafeInteger(s?.b)?`<small>${ov(s.b)} ov</small>`:''}${runrates}${left}${estimate}</div>${sides[1]}${same}${scoreBannerHTML(m)}</div>`;
+      <div class="big">${underway?scoreText(s):'VS'}</div>${underway&&Number.isSafeInteger(s?.b)?`<small>${ov(s.b)} ov</small>`:''}${runrates}${left}${estimate}</div>${sides[1]}${same}</div>`;
 }
 // Batters and bowler now; delivery history stays in the single scoreboard ticker.
 function creasePanel(m){
@@ -1205,7 +1206,7 @@ function match() {
   // Super Admin: declare each Fancy line's final runs (or void it); open points on that line settle at once
   const fancyDeclareBox=mm=>{const list=mm.fancyDeclare;if(!Array.isArray(list)||!list.length)return '';
     return `<div class="mk fancy-declare"><div class="mkh">Declare Fancy results<small>Super Admin</small></div>${list.map(g=>`<div class="fd-row"><div class="n">${esc(g.name)}<small>${g.open} open · ${fmt(g.points)} pts${g.settled?' · '+g.settled+' settled':''}</small></div>${g.result?`<b class="fd-done">${g.result.void?'Void':'Runs '+g.result.runs}</b>`:`<input class="fd-runs" inputmode="numeric" placeholder="Runs" aria-label="Final runs for ${esc(g.name)}" data-fd="${esc(g.key)}"><button type="button" class="mini-btn" onclick="S.fancyDeclare('${esc(mm.id)}','${esc(g.key)}',false)">Declare</button><button type="button" class="mini-btn" onclick="S.fancyDeclare('${esc(mm.id)}','${esc(g.key)}',true)">Void</button>`}</div>`).join('')}</div>`;};
-  let h = `<button class="back" onclick="S.go('home')">‹ ${esc(m.league)}</button><div class="mtitle">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</div>` + upcomingScheduleMeta(m) + (/\btest\b/i.test(m.fmt)?'<div class="card score-test-board">'+esc(line(m)||'Innings scores unavailable')+scoreBannerHTML(m)+'</div>':sbar(m,true)) + ballTimelineV(m) + creasePanel(m) + `<div class="status">${esc(m.status)}</div>`;
+  let h = `<button class="back" onclick="S.go('home')">‹ ${esc(m.league)}</button><div class="mtitle">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</div>` + upcomingScheduleMeta(m) + (/\btest\b/i.test(m.fmt)?'<div class="card score-test-board">'+esc(line(m)||'Innings scores unavailable')+scoreBannerHTML(m)+'</div>':sbar(m,true)) + (/\btest\b/i.test(m.fmt)?ballTimelineV(m):'<div class="timeline-wrap">'+ballTimelineV(m)+scoreBannerHTML(m)+'</div>') + creasePanel(m) + `<div class="status">${esc(m.status)}</div>`;
   h+=matchOddsStatus(m);
   if(ME?.role==='user'&&!isClosed(m)){
     const rows=matchOutcomePreview(MINE.filter(b=>b.mid===m.id),m.teams.map(t=>t.n));
@@ -1247,6 +1248,12 @@ function match() {
   if (m.oddsSource==='exchange'&&(GUEST||!mayPick(m)&&!lockedMarkets)) return view(h+(GUEST&&freshExchange(m)&&!m.susp?reviewOdds(m,'exchange'):'')+fancyBox(m)+fancyDeclareBox(m));
 
   h += m.oddsSource==='exchange'?'<p class="sub">Verified market rates · points only</p>':'<p class="sub" aria-label="Demo odds">Demo odds</p>';
+  // Cash out on each Match Odds / Bookmaker header: purple with no bet, green when it locks a profit, red when it locks a loss
+  const cashoutButton = mk => { if (GUEST || ME?.role !== 'user' || !['mo','sbbm'].includes(mk.key)) return '';
+    const cv = cashoutValue(MINE, mk.key, m.teams.map(t => t.n), n => mk.run.find(r => r.n === n)?.l?.[0]);
+    if (!cv) return `<button type="button" class="cashout none" disabled>Cashout</button>`;
+    const tone = cv.value > 0 ? 'up' : cv.value < 0 ? 'down' : 'even';
+    return `<button type="button" class="cashout ${tone}" ${m.susp ? 'disabled' : ''} onclick="S.cashout('${esc(m.id)}','${mk.key}',${cv.value})">Cashout ${cv.value > 0 ? '+' : cv.value < 0 ? '−' : ''}${fmt(Math.abs(cv.value))}</button>`; };
   const suspLabel = String(m.marketState?.status === 'SUSPENDED' && m.marketState?.label ? m.marketState.label : 'Suspended').toUpperCase();
   for (const mk of m.markets ?? []) {
     const off = m.susp;
@@ -1256,7 +1263,7 @@ function match() {
     const vol = n => !Number.isFinite(n) ? '' : n >= 1e5 ? (n / 1e5).toFixed(1) + 'L' : n >= 1000 ? (n / 1000).toFixed(1) + 'K' : String(Math.round(n));
     const lvl = (r, kind, i) => (kind === 'back' ? r.depth?.b : r.depth?.l)?.[i] ?? null;
     const depthCell = (r, kind, i) => { const x = lvl(r, kind, i); return `<span class="px ${kind === 'back' ? 'bk' : 'ly'} dim depth-cell" aria-hidden="true"><b>${x ? x[0] : ''}</b><small>${x ? vol(x[1]) : ''}</small></span>`; };
-    h += `<div class="mk"><div class="mkh">${mk.name}<small>${mk.type === 'bm' ? 'Rate per 100 points' : 'Back / Lay'}</small></div><div class="mkhd ${d ? 'd' : ''}"><span></span>${d ? '<span></span><span></span>' : ''}<span class="hb">BACK</span><span class="hl">LAY</span>${d ? '<span></span><span></span>' : ''}</div>`;
+    h += `<div class="mk"><div class="mkh">${mk.name}<span class="mkh-right">${cashoutButton(mk)}<small>${mk.type === 'bm' ? 'Rate per 100 · ' : ''}Min 1 · Max 5,00,000</small></span></div><div class="mkhd ${d ? 'd' : ''}"><span></span>${d ? '<span></span><span></span>' : ''}<span class="hb">BACK</span><span class="hl">LAY</span>${d ? '<span></span><span></span>' : ''}</div>`;
     mk.run.forEach((r, ri) => { const has = MINE.some(b => !b.st && b.mk === mk.key), pl = plOf(mk.key, r.n);
       h += `<div class="run ${d ? 'd' : ''} ${off || r.susp ? 'susp' : ''}"${off || r.susp ? ` data-susp-label="${esc(suspLabel)}"` : ''}><div><div class="n">${esc(r.n)}</div>${has ? `<div class="pnl ${pl >= 0 ? 'pos' : 'neg'}">${pl >= 0 ? '+' : ''}${fmt(pl)}</div>` : ''}<div class="draft-outcome" data-draft-market="${esc(mk.key)}" data-draft-runner="${esc(r.n)}">${draftOutcomeBadge(mk.key,r.n)}</div></div>` + (depth ? depthCell(r, 'back', 2) + depthCell(r, 'back', 1) : d ? px(mk, ri, 'back', r.b[2], '', 2) + px(mk, ri, 'back', r.b[1], '', 1) : '') + px(mk, ri, 'back', r.b[0], depth ? vol(lvl(r, 'back', 0)?.[1]) : undefined) + px(mk, ri, 'lay', r.l[0], depth ? vol(lvl(r, 'lay', 0)?.[1]) : undefined) + (depth ? depthCell(r, 'lay', 1) + depthCell(r, 'lay', 2) : d ? px(mk, ri, 'lay', r.l[1], '', 1) + px(mk, ri, 'lay', r.l[2], '', 2) : '') + `</div>`; });
     h += '</div>';
@@ -2295,6 +2302,11 @@ S.fancyDeclare = async (mid, key, isVoid) => {
   if(!isVoid&&!/^\d{1,4}$/.test(runs))return toast('Enter the final runs');
   if(!confirm(isVoid?'Void this Fancy line? All open points on it are returned.':'Declare '+runs+' runs for this line? Open points settle now.'))return;
   try{await api('/api/admin/fancy-result',isVoid?{mid,key,void:true}:{mid,key,runs:Number(runs)});toast(isVoid?'Line voided':'Result declared');if(st.tab==='review')await loadReview();else await loadMatch();}catch(e){toast(e.message);}
+};
+S.cashout = async (mid, mk, value) => {
+  if (!confirm('Cash out now for ' + (value > 0 ? '+' : value < 0 ? '−' : '') + fmt(Math.abs(value)) + ' pts? Your open bets on this market close at this result.')) return;
+  try { const j = await api('/api/cashout', { mid, mk, value }); ME = j.me; toast('Cashed out ' + (j.value >= 0 ? '+' : '−') + fmt(Math.abs(j.value)) + ' pts'); await loadMatch(); }
+  catch (e) { toast(e.message); await loadMatch(); }
 };
 S.adm.pwLater = () => { PW_LATER = true; render(); };
 S.adm.pwNow = () => { go('board'); $('#op')?.focus(); };

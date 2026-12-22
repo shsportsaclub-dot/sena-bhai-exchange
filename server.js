@@ -5,7 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import {matchOutcomePreview} from './public/points-receipt.mjs';
-import { matchAmountUsed, pointPlacementCheck, settleOutcome, settleExchangeFancy, ov } from './public/rates.mjs';
+import { matchAmountUsed, pointPlacementCheck, settleOutcome, settleExchangeFancy, cashoutValue, ov } from './public/rates.mjs';
 import { matches, refreshList, refreshDetail, demoStep } from './feed.mjs';
 import * as feed from './feed.mjs';
 import { accountLedger,reconcileWallet } from './ledger.mjs';
@@ -633,7 +633,7 @@ R['GET /api/match'] = async (req, b) => {
   const u=who(req);if(!isMatchVisible(db,u,id))return [404,{error:'Match not found'}];
   const mine=u?db.bets.filter(x=>x.uid===u.id&&x.mid===m.id):[];
   const fancy=u?await fancyFor(matches.get(m.id)||m):null;
-  if(u&&Date.now()-(fancyLogAt.get(m.id)||0)>60e3){fancyLogAt.set(m.id,Date.now());console.info('SENA_FANCY_VIEW '+JSON.stringify({id:m.id,role:u.role,state:fancy?.state??'none',lines:fancy?.rows?.length??0,bookmaker:fancy?.bookmaker?.length??0}));}
+  if(u&&Date.now()-(fancyLogAt.get(m.id)||0)>20e3){fancyLogAt.set(m.id,Date.now());const bk=exchangeBookFor(matches.get(m.id)||m);console.info('SENA_FANCY_VIEW '+JSON.stringify({id:m.id,role:u.role,state:fancy?.state??'none',lines:fancy?.rows?.length??0,suspLines:fancy?.rows?.filter(r=>r.susp).length??0,bookmaker:fancy?.bookmaker?.length??0,book:bk?{status:bk.status,ageS:Math.round((Date.now()-bk.at)/1e3),openAgoS:bk.openAt?Math.round((Date.now()-bk.openAt)/1e3):null,levels:bk.runners.map(r=>r.back.length)}:null}));}
   const shown=view(matches.get(m.id)||m,true,u?cached.get(m.id):null,u);
   if(fancy){const {rawBook,...pub}=fancy;shown.fancy=pub;const extra=exchangeMarkets(fancy);if(extra.length){shown.markets=[...(shown.markets||[]),...extra];if(u?.role==='user'&&shown.marketState?.status==='OPEN'&&!shown.rateSuspended)shown.exchangeExtrasOpen=true;}}
   if(u?.role==='super')shown.fancyDeclare=fancyDeclareList(m.id);
@@ -685,6 +685,36 @@ R['POST /api/bet'] = async (req, b) => {
     if(!await flush())return [503,{error:'Storage unavailable; placement was not confirmed. Refresh before retrying.'}];
     return [200, { bet, me: pub(u), used:matchAmountUsed(db.bets,u.id,m.id) }];
   }finally{placementFence.end(ticket);}
+};
+// Cash out Match Odds or Bookmaker now at the live lay price: the player's open bets on that market close at one equal result.
+R['POST /api/cashout'] = async (req, b) => {
+  const u=who(req);if(!u)return [401,{error:'Login'}];
+  if(u.role!=='user')return [403,{error:'Player account required'}];
+  const id=typeof b.mid==='string'?b.mid:'', mk=b.mk==='mo'||b.mk==='sbbm'?b.mk:null;
+  const m=matches.get(id);if(!m||!mk||!isMatchVisible(db,u,id))return [404,{error:'Match not found'}];
+  const paused=[409,{error:'Market suspended. Cash out reopens with the market.',code:'MARKET_SUSPENDED'}];
+  if(marketClosed(m)||controlFor(db,u,id).suspended||marketState(m,controlFor(db,u,id)).status==='SUSPENDED')return paused;
+  if(ownerResetInFlight||storageFailed)return [503,{error:'Storage unavailable'}];
+  let layOf;
+  if(mk==='mo'){
+    const bk=exchangeBookFor(m);if(bk&&bk.status!=='OPEN'&&Date.now()-bk.at<30e3)return paused;
+    const q=(await cachedQuotes(u)).get(id), market=freshMatchMarket(m,q);if(!market)return paused;
+    layOf=n=>market.run.find(r=>r.n===n)?.l?.[0];
+  }else{
+    const f=await fancyFor(m),rows=f?.bookmaker||[];if(rows.length!==2||rows.some(r=>r.susp))return paused;
+    layOf=n=>rows.find(r=>r.n===n)?.lay;
+  }
+  const mine=db.bets.filter(x=>x.uid===u.id&&x.mid===id);
+  const cv=cashoutValue(mine,mk,(m.teams||[]).map(t=>t.n),layOf);
+  if(!cv)return [409,{error:'No open bets to cash out on this market'}];
+  if(typeof b.value!=='number'||b.value!==cv.value)return [409,{code:'ODDS_CHANGED',error:'Cash out value changed to '+cv.value+' pts. Check and try again.',value:cv.value}];
+  const open=mine.filter(x=>cv.bets.includes(x.id)), totalRisk=open.reduce((a,x)=>a+x.risk,0);
+  let left=cv.value;
+  open.forEach((x,i)=>{const pl=i===open.length-1?left:Math.round(cv.value*(totalRisk?x.risk/totalRisk:1/open.length));left-=pl;
+    x.st=pl>0?'won':pl<0?'lost':'void';x.pl=pl;x.at2=Date.now();x.cashout=true;
+    u.pts+=x.risk+pl;x.settledBalanceAfter=u.pts;if(pl>0)u.won+=pl;if(pl<0)u.lost-=pl;});
+  if(!await flush())return [503,{error:'Storage unavailable; cash out was not confirmed. Refresh before retrying.'}];
+  return [200,{value:cv.value,me:pub(u),closed:open.length}];
 };
 R['GET /api/ledger'] = (req,b) => {const actor=who(req);return helplineLocked(actor)?helplineLockReply():accountLedger(db,actor,b);};
 R['GET /api/point-notices'] = async (req,b,res) => {

@@ -44,7 +44,7 @@ test('mouse dragging scrolls horizontally and survives a same-match refresh; tou
 });
 test('timeline is directly after the scoreboard on player and staff match views, before the remaining panels',()=>{
  const player=app.slice(app.indexOf('function match()'),app.indexOf('function match()',app.indexOf('function match()')+1)>0?app.indexOf('function match()',app.indexOf('function match()')+1):app.indexOf('function match()')+2500);
- assert.match(player,/sbar\(m,true\)\) \+ ballTimelineV\(m\) \+ creasePanel\(m\)/);
+ assert.match(player,/sbar\(m,true\)\) \+ \(.*ballTimelineV\(m\).*\) \+ creasePanel\(m\)/);
  const staff=app.slice(app.indexOf('function reviewLivePanel('),app.indexOf('const reviewClock'));
  assert.match(staff,/\$\{board\}\$\{ballTimelineV\(detail\)\}/);
  assert.equal((staff.match(/ballTimelineV\(detail\)/g)||[]).length,1);
