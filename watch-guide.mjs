@@ -139,6 +139,40 @@ export function screen(entries, allowHosts = []) {
   }
   return { ok, rejected };
 }
+// Free sports TV for the Live TV channels page: official free channels that the channel owner itself delivers,
+// either from its own website's servers or through a playout service that rights holders use for their own free
+// ad-supported channels. Anyone-can-host clouds (cloudfront, workers, github), bare IP servers, relays, links with
+// tokens, faked headers, geo-locks, "not 24/7" and paid broadcaster names are left out. Each one must also answer
+// with a real playlist and allow playback from another website (CORS) before it is listed.
+export const FREE_DELIVERY_HOSTS = ['amagi.tv', 'dai.google.com', 'linear.zype.com', 'sofast.tv', 'wurl.tv', 'wurl.com', 'akamaized.net', 'akamaihd.net', '3catdirectes.cat', 'infomaniak.com', '30a-tv.com'];
+const PAID_NAMES = /\b(star ?sports|sony|ten ?\d|willow|hotstar|sky ?sports|tnt ?sports|bt ?sport|bein|espn|dazn|fox ?sports|supersport|ptv ?sports|a ?sports|geo ?super|fancode|eurosport|canal\+|arena ?sport|digi ?sport|alkass|ssc|optus|kayo|viaplay|nova ?sport|polsat|setanta|match!|cctv)/i;
+export function screenFree(entries) {
+  const ok = [];
+  for (const e of entries) {
+    if (!/sports/i.test(e.group || '') || PAID_NAMES.test(e.name)) continue;
+    let u; try { u = new URL(e.url); } catch { continue; }
+    const host = u.hostname.toLowerCase();
+    if (u.protocol !== 'https:' || u.port || u.username || u.password || !/\.m3u8$/i.test(u.pathname) || /^\d+\.\d+\.\d+\.\d+$/.test(host)) continue;
+    if (u.search.length > 200 || /[?&](token|key|auth|sig|signature|hdnts|wmsauth|exp|expires|policy)=/i.test(u.search)) continue;
+    if (e.opts.some(o => /user-agent|referrer|referer|header/i.test(o)) || e.attrs?.['http-referrer'] || e.attrs?.['http-user-agent']) continue;
+    if (/\[(geo-blocked|not 24\/7)\]/i.test(e.name)) continue;
+    if (!FREE_DELIVERY_HOSTS.some(h => host === h || host.endsWith('.' + h))) continue;
+    const logo = /^https:\/\//.test(e.attrs?.['tvg-logo'] || '') ? e.attrs['tvg-logo'] : '';
+    ok.push({ name: e.name.replace(/\s*\((\d{3,4}[pi])\)\s*/i, ' ').trim(), url: e.url, host, logo, tvgId: e.tvgId });
+  }
+  const seen = new Set(); return ok.filter(c => !seen.has(c.name.toLowerCase()) && seen.add(c.name.toLowerCase()));
+}
+// answers with a playlist and lets another website play it (Access-Control-Allow-Origin)
+export async function playable(url, fetchImpl = fetch, ms = 8000) {
+  try {
+    const r = await fetchImpl(url, { signal: AbortSignal.timeout(ms), headers: { origin: 'https://sena-bhai-exchange.onrender.com' }, redirect: 'follow' });
+    if (!r.ok) return false;
+    const cors = r.headers.get('access-control-allow-origin');
+    if (cors !== '*' && cors !== 'https://sena-bhai-exchange.onrender.com') return false;
+    return /^\s*#EXTM3U/.test((await r.text()).slice(0, 2048));
+  } catch { return false; }
+}
+
 // Which free-TV channel carries which matches. Keyword matching on the playlist's channel names.
 export const CHANNEL_MAP = [
   { channel: /\bdd sports\b/i, fits: d => d.sport === 'cricket' && d.teams.some(t => /^india( women)?$/i.test(t.name.trim())), why: 'India match: DD Sports carries it free by law' },
@@ -161,6 +195,7 @@ export function createWatchGuide({ fetchImpl = fetch, env = {}, log = () => {} }
   const allowHosts = String(env.IPTV_ALLOWED_HOSTS || '').split(',').map(s => s.trim()).filter(Boolean);
   const busy = { yt: null, iptv: null }, waitMs = +env.WATCH_GUIDE_WAIT_MS || 4000;
   const st = { iptvTry: 0, lives: [], ytAt: 0, ytErr: '', ytChannels: {}, iptv: { ok: [], rejected: [] }, iptvAt: 0, iptvErr: '', entries: 0, health: new Map() };
+  const free = { list: [], at: 0, busy: null, checked: 0 };
   const UA = { 'user-agent': 'ScoringHeroesWatchGuide/1.0', 'accept-language': 'en' };
   async function refreshYouTube() {   // all channels at once; one slow channel cannot hold the others up
     const res = await Promise.all(YT_CHANNELS.map(async c => {
@@ -175,6 +210,7 @@ export function createWatchGuide({ fetchImpl = fetch, env = {}, log = () => {} }
     for (const u of playlists) { try { const r = await fetchImpl(u, { headers: UA, signal: AbortSignal.timeout(20000) }); if (r.ok) all.push(...parseM3U(await r.text())); else st.iptvErr = 'HTTP ' + r.status + ' for ' + u; } catch (e) { st.iptvErr = e.message; } }
     const seen = new Set(), uniq = all.filter(e => !seen.has(e.url) && seen.add(e.url));   // the same stream listed in two playlists counts once
     if (uniq.length) { st.entries = uniq.length; st.iptv = screen(uniq, allowHosts); st.iptvAt = Date.now(); }
+    if (uniq.length) st.freeCandidates = screenFree(uniq);
     return st.iptv;
   }
   async function check(url) { const h = st.health.get(url); if (h && Date.now() - h.t < 10 * 60e3) return h.ok; const ok = await healthy(url, fetchImpl); st.health.set(url, { ok, t: Date.now() }); return ok; }
@@ -189,5 +225,19 @@ export function createWatchGuide({ fetchImpl = fetch, env = {}, log = () => {} }
     const play = [...own, ...youtubeFor(match, st.lives).map(y => ({ ...y, type: 'youtube' })), ...iptv.linked.filter(e => e.healthy).map(e => ({ name: e.name, kind: 'free-tv', type: 'hls', url: e.url }))];
     return { ok: true, match: describe(match), official: officialFor(match, country, overrides), play, iptv: { linked: iptv.linked, rejected: iptv.rejected.slice(0, 8), screenedAt: st.iptvAt, channels: st.entries }, youtube: { checkedAt: st.ytAt, channels: st.ytChannels }, demo: DEMO_FEED };
   }
-  return { options, refreshYouTube, refreshIptv, state: st };
+  // Free sports TV list: refreshed with the playlists (every 6 hours); every candidate is checked to play before it is listed.
+  async function refreshFree() {
+    if (!st.freeCandidates || Date.now() - st.iptvAt > 6 * 36e5) { st.iptvTry = Date.now(); await refreshIptv().catch(e => { st.iptvErr = e.message; }); }
+    const cand = (st.freeCandidates || []).slice(0, 60), out = [];
+    for (let i = 0; i < cand.length; i += 6) {
+      const part = cand.slice(i, i + 6), res = await Promise.all(part.map(c => playable(c.url, fetchImpl)));
+      part.forEach((c, k) => { if (res[k]) out.push(c); });
+    }
+    free.checked = cand.length; free.list = out; free.at = Date.now(); return out;
+  }
+  function freeChannels() {
+    if (!free.busy && Date.now() - free.at > 6 * 36e5) free.busy = refreshFree().catch(() => free.list).finally(() => { free.busy = null; });
+    return free.list;
+  }
+  return { options, refreshYouTube, refreshIptv, refreshFree, freeChannels, state: st, free };
 }

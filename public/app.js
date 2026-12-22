@@ -2122,11 +2122,11 @@ function tvChannelsV(){
   const sel=TVCH.list.find(c=>c.id===TVCH.sel)||null;
   const frame=sel&&st.tv?`<div class="tvbox tvauto"><iframe title="Live TV" src="/live-tv.html?ch=${encodeURIComponent(sel.id)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>`:'';
   const dock=sel?matchTvDock({id:'ch:'+sel.id},frame,'<div class="card empty">Live TV is off.</div>'):'';
-  const card=c=>`<button type="button" class="tvch${c.id===TVCH.sel?' on':''}" data-id="${esc(c.id)}" aria-pressed="${c.id===TVCH.sel}" onclick="S.tvPick(this.dataset.id)">${c.logo&&/^https:\/\//.test(c.logo)?`<img src="${esc(c.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`:'<span class="tvch-ico" aria-hidden="true">📺</span>'}<b>${esc(c.name)}</b>${c.test?'<small class="tvch-test">TEST</small>':'<small class="tvch-lic">LIVE</small>'}</button>`;
+  const card=c=>`<button type="button" class="tvch${c.id===TVCH.sel?' on':''}" data-id="${esc(c.id)}" aria-pressed="${c.id===TVCH.sel}" onclick="S.tvPick(this.dataset.id)">${c.logo&&/^https:\/\//.test(c.logo)?`<img src="${esc(c.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`:'<span class="tvch-ico" aria-hidden="true">📺</span>'}<b>${esc(c.name)}</b>${c.test?'<small class="tvch-test">TEST</small>':c.free?'<small class="tvch-lic">FREE</small>':'<small class="tvch-lic">LIVE</small>'}</button>`;
   const body=`${sel?`<p class="tvch-now">Now playing: <b>${esc(sel.name)}</b>${sel.test?' · test channel, not a match':''}</p>`:'<p class="sub">Pick a channel to start watching.</p>'}
     ${TVCH.error?`<div class="card" role="alert">${esc(TVCH.error)} <button type="button" class="mini-btn" onclick="S.tvChannels()">Retry</button></div>`:''}
     ${chGroups(TVCH.list).map(([g,cs])=>`<section class="tvch-group"><h3>${esc(g)}</h3><div class="tvch-grid">${cs.map(card).join('')}</div></section>`).join('')}
-    <p class="sub">Test channels only check that the player works. Licensed channels appear here when the Super Admin adds them.</p>`;
+    <p class="sub">Free sports TV: official free channels sent by their own broadcaster, checked to play every 6 hours. Test channels only check the player. Licensed channels appear when the Super Admin adds them.</p>`;
   return dock+'<div class="match-tv-details">'+head+body+'</div>';
 }
 async function loadIptvAdmin(){
@@ -2148,7 +2148,7 @@ function iptvMatchOptions(){
 function iptvAdminV(){
   if(ME?.role!=='super')return '';
   if(!IPA){loadIptvAdmin();return '<h2>IP TV channels</h2><div class="card empty" role="status">Loading IP TV…</div>';}
-  const own=IPA.own||[], links=Object.entries(IPA.links||{}), licensed=(IPA.channels||[]).filter(c=>!c.test);
+  const own=IPA.own||[], links=Object.entries(IPA.links||{}), licensed=(IPA.channels||[]).filter(c=>!c.test&&!c.free);
   const imp=IPA.imp?`<div class="iptv-result" role="status"><p><b>${IPA.imp.added.length} added</b> · ${IPA.imp.skipped.length} skipped · ${IPA.imp.found} found in the playlist</p>${IPA.imp.skipped.length?`<ul>${IPA.imp.skipped.slice(0,12).map(s=>`<li>${esc(s.name||'(no name)')}: ${esc(s.reason)}</li>`).join('')}</ul>`:''}</div>`:'';
   return `<h2>IP TV channels</h2>
   <div class="form iptv-desk">
@@ -2176,7 +2176,7 @@ function iptvAdminV(){
     <button class="btn" type="button" onclick="S.adm.iptvLink(this)">Attach</button>
     ${links.length?`<ul class="iptv-list">${links.map(([mid,cid])=>`<li><span>${esc(iptvMatchName(mid))} → <b>${esc((IPA.channels||[]).find(c=>c.id===cid)?.name||cid)}</b></span><button type="button" class="mini-btn red" data-mid="${esc(mid)}" onclick="S.adm.iptvUnlink(this,this.dataset.mid)">Remove</button></li>`).join('')}</ul>`:''}
     <h3>Channels (${own.length} licensed + test channels)</h3>
-    <ul class="iptv-list">${(IPA.channels||[]).map(c=>`<li><span><b>${esc(c.name)}</b> <small>${esc(c.group||'')}</small>${c.test?' <small class="tvch-test">TEST</small>':''}</span><span><button type="button" class="mini-btn" data-id="${esc(c.id)}" onclick="S.adm.iptvPlay(this.dataset.id)">▶ Play</button>${c.test?'':` <button type="button" class="mini-btn red" data-id="${esc(c.id)}" onclick="S.adm.iptvRemove(this,this.dataset.id)">Remove</button>`}</span></li>`).join('')}</ul>
+    <ul class="iptv-list">${(IPA.channels||[]).map(c=>`<li><span><b>${esc(c.name)}</b> <small>${esc(c.group||'')}</small>${c.test?' <small class="tvch-test">TEST</small>':''}</span><span><button type="button" class="mini-btn" data-id="${esc(c.id)}" onclick="S.adm.iptvPlay(this.dataset.id)">▶ Play</button>${c.test||c.free?'':` <button type="button" class="mini-btn red" data-id="${esc(c.id)}" onclick="S.adm.iptvRemove(this,this.dataset.id)">Remove</button>`}</span></li>`).join('')}</ul>
   </div>`;
 }
 function iptvPreview(src,title){
