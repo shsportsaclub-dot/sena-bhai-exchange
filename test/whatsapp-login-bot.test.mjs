@@ -1,4 +1,4 @@
-// WhatsApp check before any page opens (Admin and Player), and the chat auto-reply bot in the Player's language.
+// Password login without WhatsApp approval, and the chat auto-reply bot.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -24,7 +24,7 @@ test('the bot finds the language of a message', () => {
   for (const t of ['hi', '2', '3', 'Hi', '4']) assert.ok(!/upi|bank|₹|rs\.?\s?\d|pay /i.test(JSON.stringify(botReply({ msgs: [], bot: { step: 'menu', lang: 'en', at: Date.now() } }, s, t, mgr))), 'no money words in the bot');
 });
 
-test('WhatsApp check per device, Super Admin never locked out, and the bot menu in the chat', async () => {
+test('WhatsApp OTP is retired while password login and chat bot remain', async () => {
   const d = await mkdtemp(join(tmpdir(), 'sb-wa-'));
   const port = 15000 + Math.floor(Math.random() * 20000);
   const app = spawn(process.execPath, ['server.js'], { env: { ...process.env, SENA_WHATSAPP_LOGIN: '1', PORT: String(port), DATABASE_URL: '', DATA_FILE: join(d, 'state.json'), FEED_URL: 'http://127.0.0.1:1' }, stdio: 'ignore' });
@@ -40,57 +40,30 @@ test('WhatsApp check per device, Super Admin never locked out, and the bot menu 
     await call('/api/admin/my-whatsapp', s, { mobile: '9111122222' });
     await call('/api/admin/create', s, { id: 'ravi', name: 'Ravi', role: 'admin', password: 'SecurePass123', mobile: '9876543210' });
 
-    // Admin: password alone gives no session; the code goes to the Super Admin's WhatsApp.
-    const dev = 'ravi-phone-0000000001';
-    const first = await call('/api/login', null, { id: 'ravi', password: 'SecurePass123', device: dev });
-    assert.equal(first.token, undefined); assert.equal(first.needsWhatsApp, true);
-    const wa = new URL(first.waUrl); assert.equal(wa.pathname, '/919111122222'); assert.match(wa.searchParams.get('text'), new RegExp(first.code));
-    assert.equal((await call('/api/whatsapp-check', null, { ticket: first.ticket, device: dev })).pending, true);
-    await call('/api/whatsapp-check', null, { ticket: first.ticket, device: 'other-phone-00000001' }, 404);
-    const staffNotices=await call('/api/chat/rooms',s);
-    assert.equal(staffNotices.rooms.find(r=>r.id==='owner1~ravi').unread,1);
-    assert.match(staffNotices.rooms.find(r=>r.id==='owner1~ravi').last.text,/login request/i);
-    await call('/api/login',null,{id:'ravi',password:'SecurePass123',device:dev});
-    const loginChat=await call('/api/chat/room?id=owner1~ravi',s);
-    const notices=loginChat.msgs.filter(m=>m.request?.kind==='login');
-    assert.equal(notices.length,1,'same pending request creates only one bot notification');
-    assert.ok(!JSON.stringify(notices).includes(first.code),'security code stays out of the chat notification');
-    const reqs = (await call('/api/admin/whatsapp-logins', s)).requests;
-    assert.equal(reqs.length, 1); assert.equal(reqs[0].uid, 'ravi'); assert.equal(reqs[0].mobile, '+919876543210'); assert.ok(!JSON.stringify(reqs).includes(first.code), 'approver must type the code, not read it');
-    await call('/api/admin/whatsapp-login', s, { id: reqs[0].id, action: 'approve', code: '000000' }, 400);
-    await call('/api/admin/whatsapp-login', s, { id: reqs[0].id, action: 'approve', code: first.code });
-    const ok = await call('/api/whatsapp-check', null, { ticket: first.ticket, device: dev });
-    const a = ok.token; assert.ok(a); assert.equal(ok.me.id, 'ravi');
+    // Admin logs in on a new device without WA approval, even with the old env flag set.
+    const first = await call('/api/login', null, { id: 'ravi', password: 'SecurePass123', device: 'ravi-phone-0000000001' });
+    const a = first.token; assert.ok(a, 'admin gets a session directly');
+    assert.equal(first.needsWhatsApp, undefined);
     assert.equal((await call('/api/me', a)).me.id, 'ravi');
-    // Same phone again: straight in. Another phone: asked again.
-    assert.ok((await call('/api/login', null, { id: 'ravi', password: 'SecurePass123', device: dev })).token);
-    assert.equal((await call('/api/login', null, { id: 'ravi', password: 'SecurePass123', device: 'ravi-laptop-000000001' })).needsWhatsApp, true);
+    assert.ok((await call('/api/login', null, { id: 'ravi', password: 'SecurePass123', device: 'ravi-laptop-000000001' })).token);
+    await call('/api/login', null, { id: 'ravi', password: 'wrong' }, 401);
+    await call('/api/whatsapp-check', null, { ticket: 'obsolete', device: 'ravi-phone-0000000001' }, 410);
+    await call('/api/admin/whatsapp-login', s, { id:'obsolete', action:'approve', code:'123456' }, 410);
+    const reqs=await call('/api/admin/whatsapp-logins', s);
+    assert.equal(reqs.enabled,false); assert.deepEqual(reqs.requests,[]);
+    assert.ok(!(await call('/api/chat/room?id=owner1~ravi',s)).msgs.some(m=>m.request?.kind==='login'));
 
-    // Player without a WhatsApp number cannot enter; with one, their Admin approves.
-    await call('/api/admin/create', a, { id: 'sita', role: 'user', password: 'Player123', mobile: '9000300061' });
-    await call('/api/admin/account-mobile', a, { id: 'sita', mobile: '' });
-    assert.equal((await call('/api/login', null, { id: 'sita', password: 'Player123', device: 'sita-phone-000000001' })).reason, 'no-number');
     await call('/api/admin/create', a, { id: 'kiran', name: 'Kiran', role: 'user', password: 'Player123', mobile: '9000011111' });
-    const kd = 'kiran-phone-00000001';
-    const kq = await call('/api/login', null, { id: 'kiran', password: 'Player123', device: kd });
-    assert.equal(new URL(kq.waUrl).pathname, '/919876543210', 'Player’s code goes to their Admin');
-    const adminRooms=await call('/api/chat/rooms',a);
-    assert.equal(adminRooms.rooms.find(r=>r.id==='ravi~kiran').unread,1);
+    const kq=await call('/api/login',null,{id:'kiran',password:'Player123',device:'kiran-phone-00000001'});
+    const k=kq.token; assert.ok(k);
+    assert.equal(kq.needsWhatsApp,undefined);
+    assert.ok((await call('/api/login',null,{id:'kiran',password:'Player123',device:'kiran-another-phone-002'})).token);
+    // The pre-existing on-screen browser PIN remains separate from WhatsApp.
+    assert.equal((await call('/api/login',null,{id:'kiran',password:'Player123',flow:'browser'})).needsPin,true);
+    const pin=await call('/api/login',null,{id:'kiran',password:'Player123',flow:'browser',generatePin:true});
+    assert.ok((await call('/api/login',null,{id:'kiran',password:'Player123',flow:'browser',pin:pin.pin,pinTicket:pin.pinTicket})).token);
     assert.ok(!(await call('/api/chat/rooms',s)).rooms.some(r=>r.id==='ravi~kiran'));
-    const alert=(await call('/api/chat/room?id=ravi~kiran',a)).msgs.at(-1);
-    assert.equal(alert.request.kind,'login');
-    assert.ok(!JSON.stringify(alert).includes(kq.code));
-    const kr = (await call('/api/admin/whatsapp-logins', a)).requests.find(r => r.uid === 'kiran');
-    await call('/api/admin/whatsapp-login', a, { id: kr.id, action: 'approve', code: kq.code });
-    const k = (await call('/api/whatsapp-check', null, { ticket: kq.ticket, device: kd })).token;
-    assert.ok(k);
-    const remembered=await call('/api/login',null,{id:'kiran',password:'Player123',device:kd});
-    assert.ok(remembered.token);
-    assert.equal(remembered.needsWhatsApp,undefined);
-    const newPhone=await call('/api/login',null,{id:'kiran',password:'Player123',device:'kiran-another-phone-002'});
-    assert.equal(newPhone.needsWhatsApp,true);
-    assert.equal(newPhone.token,undefined);
-
+    assert.ok(!(await call('/api/chat/room?id=ravi~kiran',a)).msgs.some(m=>m.request?.kind==='login'));
 
     // The bot: Hi in Telugu opens the menu; Refills asks for points and hands the request to the Admin.
     const room = 'ravi~kiran';
@@ -119,9 +92,8 @@ test('WhatsApp check per device, Super Admin never locked out, and the bot menu 
     await call('/api/chat/send', k, { room, text: 'హాయ్', cid: 'hello0006' });
     assert.equal((await call('/api/chat/room?id=' + room, k)).msgs.at(-1).bot, undefined, 'bot off: no auto-reply');
 
-    // A new WhatsApp number ends the sessions on old phones until checked again.
+    // Changing a contact number must not bring the retired OTP gate back.
     await call('/api/admin/account-mobile', a, { id: 'kiran', mobile: '9000099999' });
-    await call('/api/me', k, undefined, 401);
-    assert.equal((await call('/api/login', null, { id: 'kiran', password: 'Player123', device: kd })).needsWhatsApp, true);
+    assert.ok((await call('/api/login', null, { id: 'kiran', password: 'Player123' })).token);
   } finally { app.kill(); await rm(d, { recursive: true, force: true }); }
 });

@@ -1,4 +1,4 @@
-// Browser check of the WhatsApp login check and the chat auto-reply bot, on phone-size screens.
+// Browser check of login without WhatsApp and the chat auto-reply bot, on phone-size screens.
 // Needs CHROMIUM_PATH (any Chromium). Run: node test/wa-bot-ui.cjs [picture folder]
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const { spawn } = require('child_process'); const fs = require('fs'); const os = require('os'); const path = require('path');
@@ -17,12 +17,8 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     const s = (await call('/api/setup', null, { id: 'owner1', password: 'OwnerPass1234', name: 'Boss' })).token;
     await call('/api/admin/my-whatsapp', s, { mobile: '9111122222' });
     await call('/api/admin/create', s, { id: 'ravi', name: 'Ravi', role: 'admin', password: 'AdminPass1234', mobile: '9876543210' });
-    // Admin's own phone: checked once through the Super Admin.
     const adev = 'ravi-phone-aaaaaaaaaaaa';
-    const q = await call('/api/login', null, { id: 'ravi', password: 'AdminPass1234', device: adev });
-    const rq = (await call('/api/admin/whatsapp-logins', s)).requests[0];
-    await call('/api/admin/whatsapp-login', s, { id: rq.id, action: 'approve', code: q.code });
-    let a = (await call('/api/whatsapp-check', null, { ticket: q.ticket, device: adev })).token;
+    let a = (await call('/api/login', null, { id: 'ravi', password: 'AdminPass1234', device: adev })).token;
     a = (await call('/api/password', a, { old: 'AdminPass1234', password: 'AdminPass12345' })).token;
     await call('/api/admin/create', a, { id: 'kiran', name: 'Kiran Kumar', role: 'user', password: 'Kiran12345', mobile: '9000011111' });
     // Kiran has changed the temporary password before (so no reminder banner in the pictures).
@@ -36,33 +32,22 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     const shot = (pg, name) => pg.screenshot({ path: path.join(OUT, name + '.png') });
     const tab = (pg, label) => pg.click(`#tabs button:has-text("${label}")`);
 
-    // Admin phone is already verified: stays signed in.
+    // Admin stays signed in.
     await page.a.goto(B + '/'); await page.a.evaluate(([t, d]) => { localStorage.setItem('sb_tok', t); localStorage.setItem('sb_dev', d); localStorage.setItem('sb_match_theme', 'night'); }, [a, adev]);
     await page.a.goto(B + '/'); await wait(2800);
 
-    // 1. Player logs in on a new phone: password, on-screen PIN, then the WhatsApp check. No page opens before it.
+    // Player signs in on a new phone with the existing on-screen PIN, but no WhatsApp request.
     await page.p.goto(B + '/'); await page.p.evaluate(() => localStorage.setItem('sb_match_theme', 'night')); await page.p.goto(B + '/'); await wait(2700);
     await page.p.fill('#uid', 'kiran'); await page.p.fill('#pw', 'Kiran12345'); await page.p.click('#go'); await wait(800);
     await page.p.click('#sign-in-code-refresh'); await wait(800);
     const pin = (await page.p.textContent('#sign-in-code-display')).trim();
     await page.p.fill('#sign-in-code-entry', pin); await page.p.click('#go');
-    await page.p.waitForSelector('.wa-verify .wa-code'); await wait(600);
-    const code = (await page.p.textContent('.wa-code')).replace(/\D/g, '');
-    const send = new URL(await page.p.getAttribute('.wa-send-code', 'href'));
-    ok(send.pathname === '/919876543210' && send.searchParams.get('text').includes(code), 'Send code on WhatsApp opens the Admin’s number with the code');
-    ok(!(await page.p.$('#tabs:not([hidden])')), 'no page or tab bar before the check');
-    await shot(page.p, '01-player-whatsapp-check');
-
-    // 2. Admin sees the request, types the code from WhatsApp and approves; the Player's page opens by itself.
-    await page.a.reload(); await wait(2800);
-    await page.a.waitForSelector('[data-wa-request]');
-    await shot(page.a, '02-admin-login-request');
-    await page.a.fill('[data-wa-request] input', code); await page.a.click('[data-wa-request] button:has-text("Approve")'); await wait(800);
     await page.p.waitForSelector('#tabs:not([hidden])', { timeout: 10000 }); await wait(1500);
-    ok(await page.p.isVisible('#tabs button:has-text("Chat")'), 'Player enters after approval');
+    ok(!(await page.p.$('.wa-verify')), 'no WhatsApp approval on a new phone');
+    ok(await page.p.isVisible('#tabs button:has-text("Chat")'), 'player enters and can chat');
+    ok(!(await page.a.$('#wa-logins')), 'admin no longer has login approvals panel');
     const later = await page.p.$('button:has-text("Later")'); if (later) { await later.click(); await wait(400); }
-    await shot(page.p, '03-player-in-after-approval');
-
+    await shot(page.p, '01-player-after-login');
     // 3. Chat bot: Telugu "Hi" → menu → Refills → points → request to the Admin.
     await tab(page.p, 'Chat'); await page.p.waitForSelector('.wa-chip:has-text("Chat ready")'); await wait(500);
     await page.p.fill('#wa-input', 'నమస్తే'); await page.p.click('.wa-send');
@@ -90,14 +75,15 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     await page.a.$eval('#bot-editor', e => e.scrollIntoView({ block: 'start' })); await wait(300);
     await shot(page.a, '10-admin-bot-editor-telugu');
 
-    // 5. No WhatsApp number: the Player stays on the notice.
+    // 5. An existing account with no contact number can sign in without WhatsApp.
     await call('/api/admin/account-mobile', a, { id: 'sita', mobile: '' });
     const ctx2 = await browser.newContext({ viewport: { width: 390, height: 780 }, deviceScaleFactor: 2, isMobile: true });
     const p2 = await ctx2.newPage(); await p2.goto(B + '/'); await wait(2700);
     await p2.fill('#uid', 'sita'); await p2.fill('#pw', 'Sita123456'); await p2.click('#go'); await wait(700);
     await p2.click('#sign-in-code-refresh'); await wait(700);
     await p2.fill('#sign-in-code-entry', (await p2.textContent('#sign-in-code-display')).trim()); await p2.click('#go'); await wait(1200);
-    ok(/WhatsApp number needed/.test(await p2.textContent('#view')), 'no number: no entry');
+    await p2.waitForSelector('#tabs:not([hidden])');
+    ok(!(await p2.$('.wa-verify')), 'no WhatsApp number does not cause a login approval');
     await p2.screenshot({ path: path.join(OUT, '11-no-whatsapp-number.png') }); await ctx2.close();
 
     const videos = { p: await page.p.video().path(), a: await page.a.video().path() };

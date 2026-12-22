@@ -23,10 +23,8 @@ import { createWebRelease } from './web-release.mjs';
 import { retainedPlacements,historyDates } from './history-retention.mjs';
 import { createPointNotices,normalizeMobile } from './point-notices.mjs';
 import {createPlacementFence,technicalSettlementNotice} from './placement-suspension.mjs';
-import {chatList,readRoom,sendMessage,systemNote,loginChatNotice,unreadTotal,dropRooms,openRoom,addBotMessages,roomBot} from './chat.mjs';
+import {chatList,readRoom,sendMessage,systemNote,unreadTotal,dropRooms,openRoom,addBotMessages,roomBot} from './chat.mjs';
 import {botFor,botReply,menuOptions,cleanFaq,DEFAULT_FAQ,LANGS} from './chat-bot.mjs';
-import {deviceHash,deviceOk,needsCheck,startRequest,checkRequest,requestsFor,decide} from './whatsapp-login.mjs';
-const WA_LOGIN = process.env.SENA_WHATSAPP_LOGIN !== '0'; // Admin and Player logins need a WhatsApp check per device
 import {marketState} from './market-state.mjs';
 import {runTechnicalGuard,technicalAlerts,technicalVoidNotice,incidentsFor} from './technical-guard.mjs';
 const pointNotices=createPointNotices(), placementFence=createPlacementFence();
@@ -118,8 +116,6 @@ function session(req) {
   const staff = u?.role === 'admin' || u?.role === 'super';
   if (!Number.isSafeInteger(lastActive) || lastActive < o.t || lastActive > now + 30000 || (!staff && now >= lastActive + SESSION_IDLE_MS)) return null;
   if (!u || u.blocked || u.deletedAt || (o.v ?? 0) !== (u.pwVersion ?? 0) || (u.pwAt && o.t < u.pwAt)) return null;
-  // Without a WhatsApp-verified device (or after the registered number changed) no page opens.
-  if (needsCheck(u, WA_LOGIN) && !deviceOk(u, o.d)) return null;
   return { u, issuedAt: o.t, expiresAt: staff ? null : lastActive + SESSION_IDLE_MS, d: typeof o.d === 'string' ? o.d : null };
 }
 const who = req => session(req)?.u ?? null;
@@ -301,19 +297,10 @@ R['POST /api/login'] = (req, b) => {
   if(b.flow==='browser'&&u.role==='user'){
     const check=browserPin(u,b);if(check)return check;
   }
-  const h = deviceHash(b.device);
-  if (needsCheck(u, WA_LOGIN) && !deviceOk(u, h)) { const out = startRequest(db, u, b.device, waDeps); save(); return out; }
-  daily(u); return [200, { token: sign(u.id, Date.now(), Date.now(), h), me: pub(u) }];
+  daily(u); return [200, { token: sign(u.id), me: pub(u) }];
 };
-const waDeps = { helplineNumber, helplineLocked, onNewRequest:(u, now)=>loginChatNotice(db,u,now,()=>crypto.randomUUID()) };
-// Polled by the login screen while the approver checks the WhatsApp message. Not named "login" so polling is not rate limited as a password try.
-R['POST /api/whatsapp-check'] = async (req, b) => {
-  const [code, out] = checkRequest(db, b.ticket, b.device);
-  if (!out.approved) { if (code !== 200) save(); return [code, out]; }
-  if (!await flush()) return [503, { error: 'Storage unavailable; try again' }];
-  const u = out.user; daily(u);
-  return [200, { token: sign(u.id, Date.now(), Date.now(), out.h), me: pub(u) }];
-};
+// Retired OTP tickets cannot issue sessions, including tickets from older app versions.
+R['POST /api/whatsapp-check'] = () => [410, {error:'WhatsApp login approval has been removed. Return to Login and sign in again.'}];
 function playerHelpline(user){
   if(user.role!=='user')return null;
   const manager=account(user.by);
@@ -751,13 +738,9 @@ R['POST /api/admin/bot'] = admin(async (me,b) => {
   if(before)db.bot[me.id]=before;else delete db.bot[me.id];
   return [503,{error:'Storage unavailable; bot settings not saved'}];
 });
-R['GET /api/admin/whatsapp-logins'] = admin(me => [200, { requests: requestsFor(db, me, waDeps), enabled: WA_LOGIN, myWhatsApp: me.mobile || '' }]);
-R['POST /api/admin/whatsapp-login'] = admin(async (me, b) => {
-  const [code, out] = decide(db, me, b, waDeps);
-  if (code === 200 && !await flush()) return [503, { error: 'Storage unavailable; not confirmed' }];
-  if (code !== 200) save();
-  return [code, out];
-});
+// Compatible response for any old client; no pending OTP requests can be approved.
+R['GET /api/admin/whatsapp-logins'] = admin(me => [200, {requests:[], enabled:false, myWhatsApp:me.mobile||''}]);
+R['POST /api/admin/whatsapp-login'] = admin(() => [410, {error:'WhatsApp login approval has been removed.'}]);
 R['POST /api/admin/my-whatsapp'] = admin(async (me, b) => {
   if (me.role !== 'super') return [403, { error: 'Super Admin only' }];
   const mobile = normalizeMobile(b.mobile);
