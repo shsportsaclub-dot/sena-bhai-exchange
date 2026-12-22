@@ -27,7 +27,7 @@ import {chatList,readRoom,sendMessage,systemNote,loginChatNotice,unreadTotal,dro
 import {botFor,botReply,menuOptions,cleanFaq,DEFAULT_FAQ,LANGS} from './chat-bot.mjs';
 import {deviceHash,deviceOk,needsCheck,startRequest,checkRequest,requestsFor,decide} from './whatsapp-login.mjs';
 import {cloudCfg,cloudActive,cloudView,applySettings,handshake,signatureOk,handleDelivery} from './whatsapp-cloud.mjs';
-const WA_LOGIN = process.env.SENA_WHATSAPP_LOGIN !== '0'; // Admin and Player logins need a WhatsApp check per device
+const WA_LOGIN = process.env.SENA_WHATSAPP_LOGIN === '1'; // Off: logins need only ID and password. The in-app Chat is used instead of WhatsApp.
 import {marketState} from './market-state.mjs';
 import {runTechnicalGuard,technicalAlerts,technicalVoidNotice,incidentsFor} from './technical-guard.mjs';
 const pointNotices=createPointNotices(), placementFence=createPlacementFence();
@@ -106,7 +106,6 @@ function save() {
 
 /* ---------- accounts ---------- */
 const hashPw = (pw, salt) => crypto.scryptSync(String(pw), salt, 32).toString('hex');
-const SESSION_IDLE_MS = 60 * 60 * 1000;
 const sign = (id, issuedAt = Date.now(), activeAt = Date.now(), device = null) => { const p = Buffer.from(JSON.stringify({ id, t: issuedAt, a: activeAt, v: db.users[id]?.pwVersion ?? 0, ...(device ? { d: device } : {}) })).toString('base64url'); return p + '.' + crypto.createHmac('sha256', db.secret).update(p).digest('base64url'); };
 function session(req) {
   const tok = (req.headers.authorization || '').replace(/^Bearer /, ''); const [p, s] = tok.split('.'); if (!p || !s) return null;
@@ -115,13 +114,12 @@ function session(req) {
   if (!o || !Number.isSafeInteger(o.t) || typeof o.id !== 'string' || !Object.hasOwn(db.users, o.id)) return null;
   const lastActive = o.a ?? o.t, now = Date.now();
   const u = db.users[o.id];
-  // Admin and Super Admin stay signed in on their device until Logout (or a password change, block or delete).
-  const staff = u?.role === 'admin' || u?.role === 'super';
-  if (!Number.isSafeInteger(lastActive) || lastActive < o.t || lastActive > now + 30000 || (!staff && now >= lastActive + SESSION_IDLE_MS)) return null;
+  // Everyone stays signed in on their device until Logout (or a password change, block or delete).
+  if (!Number.isSafeInteger(lastActive) || lastActive < o.t || lastActive > now + 30000) return null;
   if (!u || u.blocked || u.deletedAt || (o.v ?? 0) !== (u.pwVersion ?? 0) || (u.pwAt && o.t < u.pwAt)) return null;
   // Without a WhatsApp-verified device (or after the registered number changed) no page opens.
   if (needsCheck(u, WA_LOGIN) && !deviceOk(u, o.d)) return null;
-  return { u, issuedAt: o.t, expiresAt: staff ? null : lastActive + SESSION_IDLE_MS, d: typeof o.d === 'string' ? o.d : null };
+  return { u, issuedAt: o.t, expiresAt: null, d: typeof o.d === 'string' ? o.d : null };
 }
 const who = req => session(req)?.u ?? null;
 const today = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);   // India day
@@ -364,14 +362,15 @@ R['POST /api/chat/send'] = async (req,b) => {
   if(db.chats){const prior=JSON.parse(before);if(prior)db.chats[b.room]=prior;else delete db.chats[b.room];}
   return [503,{error:'Storage unavailable; message not sent'}];
 };
-const chatBotFor=manager=>botFor(db,[manager?.id,Object.values(db.users).find(u=>u.role==='super'&&!u.deletedAt)?.id]);
+// With the WhatsApp login check off, the bot does not answer questions about WhatsApp login codes.
+const chatBotFor=manager=>{const s=botFor(db,[manager?.id,Object.values(db.users).find(u=>u.role==='super'&&!u.deletedAt)?.id]);return WA_LOGIN||!Array.isArray(s?.faq)?s:{...s,faq:s.faq.filter(f=>f.id!=='whatsapp')};};
 function chatNoteForPlayers(managerId,text){
   for(const x of Object.values(db.users))if(x.role==='user'&&!x.deletedAt&&x.by===managerId)systemNote(db,x,text,Date.now(),()=>crypto.randomUUID());
 }
 R['POST /api/session/activity'] = (req) => {
   const current = session(req); if (!current) return [401, { error: 'Please log in again' }];
   const now = Date.now();
-  return [200, { token: sign(current.u.id, current.issuedAt, now, current.d), expiresAt: current.expiresAt===null ? null : now + SESSION_IDLE_MS, serverNow: now }];
+  return [200, { token: sign(current.u.id, current.issuedAt, now, current.d), expiresAt: null, serverNow: now }];
 };
 R['POST /api/password'] = (req, b) => {
   const current = session(req), u = current?.u; if (!u) return [401, { error: 'Login' }];
