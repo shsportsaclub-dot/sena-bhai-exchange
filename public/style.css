@@ -782,3 +782,12 @@ html[data-match-theme=day] .wa-options button,html[data-match-theme=day] .wa-qui
 .score-pair-quote.mc-rates{display:flex;gap:4px;justify-content:center;flex-wrap:nowrap;padding:0;background:none}
 .score-pair-quote.mc-rates span{font-size:12px;font-weight:850;padding:2px 6px;border-radius:5px;white-space:nowrap}
 .score-pair-quote.mc-rates .bk{background:#8dd5ff;color:#10283c}.score-pair-quote.mc-rates .ly{background:#ffc2d3;color:#3f1730}
+
+/* home: Live Now, Upcoming, Results */
+.home-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:8px 0}
+.home-tab{display:flex;align-items:center;justify-content:center;gap:6px;min-height:42px;padding:6px 8px;border-radius:12px;border:1px solid var(--ln);background:var(--pn2);color:var(--tx);font:700 14px system-ui;cursor:pointer}
+.home-tab.on{border-color:var(--gold);background:linear-gradient(135deg,#3b1f6b,#1d1538);box-shadow:0 0 0 1px var(--gold) inset}
+.ht-live{width:10px;height:10px;border-radius:50%;background:#e53935;box-shadow:0 0 8px #e53935;animation:htpulse 1.2s infinite}
+@keyframes htpulse{50%{opacity:.35}}
+[data-match-theme=day] .home-tab{background:#e0f1f5;color:#174a58;border-color:#9bc6d0}[data-match-theme=day] .home-tab.on{background:#fff3c4;border-color:#c79100}
+.compact-side .mc-placeholder+.compact-team-code{display:none}.compact-side .mc-logo.mc-placeholder{font-size:clamp(16px,5vw,22px);border-radius:12px}

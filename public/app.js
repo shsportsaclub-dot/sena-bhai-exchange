@@ -882,7 +882,8 @@ function home() {
   const F = homeFilter(), list = LIST.filter(m => !m.demo).filter(m => F === 'inplay' ? isInPlay(m) : F === 'upcoming' ? !m.started && !isClosed(m) : F === 'done' ? isResult(m) : F === 'tests' ? !isClosed(m)&&/\btest\b/i.test(m.fmt) : !isResult(m));
   const unavailableSport = SPORT_DIRECTORY.find(([id]) => id !== 'all' && F === id)?.[1];
   let h = GUEST ? '<div class="banner"><p>Guest preview · <b>1,000 demo points</b> · <button type="button" class="mini-btn" onclick="S.exitGuest()">Sign in</button></p></div>' : '';
-  h += `<div class="mc-shortcuts"><button type="button" onclick="S.go('home','tests')">Test Matches</button><button type="button" onclick="S.go('home','done')">Results</button></div>`;
+  // three clear tabs, Live Now first: live, upcoming and finished matches
+  h += `<nav class="home-tabs" aria-label="Match list">${[['inplay','Live Now','<span class="ht-live" aria-hidden="true"></span>'],['upcoming','Upcoming','<span aria-hidden="true">📅</span>'],['done','Results','<span aria-hidden="true">🏆</span>']].map(([id,name,icon])=>`<button type="button" class="home-tab${F===id?' on':''}" aria-pressed="${F===id}" onclick="S.go('home','${id}')">${icon}<b>${name}</b></button>`).join('')}</nav>`;
   const SP = typeof SPORTS === 'undefined' ? null : SPORTS, fed = Array.isArray(SP?.sports) && SP.sports.find(x => x.id === F && x.id !== 'cricket');
   if (fed) return h + sportListV(fed);
   if (unavailableSport) return h + '<h2>' + unavailableSport + '</h2><div class="card empty">' + ((SP?.noFeed || []).includes(F) ? 'No free live feed for this sport yet.' : 'No feed connected for this sport.') + '</div>';
@@ -1100,7 +1101,9 @@ function ballTimelineV(m){
   const ballClass=new Set(['four','six','out','dot','wide','no-ball','extras']);
   const rawClass=x=>{const t=String(x).toLowerCase();return t==='w'||t==='wk'?'out':t==='4'?'four':t==='6'?'six':t==='0'?'dot':/wd|wide/.test(t)?'wide':/nb|no.ball/.test(t)?'no-ball':/lb|b$/.test(t)?'extras':'';};
   // each delivery is a round ball with its result inside; the over.ball number is its tooltip
-  const ballText=r=>{const t=String(r).replace(/\s*·\s*/g,' ').trim();return /^W\b/i.test(t)||t==='wk'?'W':t;};
+  const ballText=r=>{const t=String(r).replace(/\s*·\s*/g,' ').trim();if(/^W\b/i.test(t)||t==='wk')return 'W';
+    const x=/^(Wd|NB|LB|B)\b\s*\+?(\d*)/i.exec(t);if(!x)return t;const k=x[1].toLowerCase(),n=+x[2]||0;
+    return k==='wd'?(n>1?n-1+'wd':'wd'):k==='nb'?(n>1?n-1+'nb':'nb'):(n||'')+k;};
   const ball=(result,code,label='')=>`<li class="timeline-ball ${ballClass.has(code)?'timeline-'+code:'timeline-runs'}"${label?` title="${esc(label)}" aria-label="${esc(label+': '+result)}"`:''}><b>${esc(ballText(result))}</b></li>`;
   const divider=g=>g.complete?`<span class="timeline-end" role="separator" aria-label="End of over ${esc(g.over)}" title="End of over ${esc(g.over)}">│</span>`:'';
   // after each over: that over's own runs (and wickets) in brackets, the team total at the end of the over under it

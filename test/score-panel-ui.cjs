@@ -92,7 +92,7 @@ const journal = () => ({ journal: { started: true, ended: false, checkedAt: f.ch
     ok(/Over 1[\s\S]*\(3\)\s*3\/0[\s\S]*Over 2[\s\S]*\(2-1\)\s*5\/1/.test(strip) && !/\(3\)|\(2-1\)/.test(t), 'each over shows its own runs in brackets with the team total under it: ' + strip);
     ok(await p.$$eval('.ball-timeline li.timeline-ball', l => l.length >= 13 && l.every(e => { const r = getComputedStyle(e); return parseFloat(r.borderTopLeftRadius) >= 12 && Math.abs(e.offsetWidth - e.offsetHeight) <= 1; })), 'every ball in the over strip is a round ball');
     ok(/No live rates/.test(await p.$eval('#match-odds-status', e => e.innerText)), 'no exchange rate: says No live rates, not Suspended');
-    const codes = await p.$$eval('#sb .compact-team-code', l => l.map(e => e.innerText.trim()));
+    const codes = await p.$$eval('#sb .compact-team-code', l => l.map(e => e.textContent.trim()));
     ok(codes.join() === 'PHI,THAI', 'short team codes under the logos, not full names: ' + codes);
     const logos = await p.$$eval('#sb .compact-side .mc-logo', l => l.map(e => [e.offsetWidth, e.offsetHeight]));
     ok(logos.length === 2 && logos.every(([w, h]) => w >= 60 && h >= 44) && logos[0][0] === logos[1][0], 'both logos large and the same size: ' + JSON.stringify(logos));
@@ -162,6 +162,8 @@ const journal = () => ({ journal: { started: true, ended: false, checkedAt: f.ch
     await g.goto(B + '/'); await g.waitForSelector('#tabs:not([hidden])', { timeout: 20000 });
     await g.waitForSelector('#splash', { state: 'detached', timeout: 8000 }).catch(() => {});
     for (let i = 0; i < 30 && !(await g.$('#start-alert:not([hidden]) .start-alert-item')); i++) { await g.evaluate(() => S.loadSports(true)); await wait(1000); }
+    const tabs = await g.$$eval('.home-tabs .home-tab b', l => l.map(e => e.innerText.trim()));
+    ok(tabs.join('|') === 'Live Now|Upcoming|Results' && !(await g.$('text=Test Matches')), 'home tabs: Live Now first, then Upcoming and Results; no Test Matches row: ' + tabs);
     let alertText = await g.$eval('#start-alert', e => e.innerText.replace(/\s+/g, ' '));
     ok(/SOON/.test(alertText) && /Nepal v Oman starts in (9|10) min/.test(alertText), 'alert 15 minutes before: ' + alertText);
     await wait(300); await g.screenshot({ path: OUT + '/09-alert-starts-soon.jpg', type: 'jpeg', quality: 72 });
