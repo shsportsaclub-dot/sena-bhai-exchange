@@ -2,6 +2,7 @@ import {observeBallEvents,buildBallTimeline} from './score-ball-events.mjs';
 import {firstInningsAt,readChaseSnapshot} from './public/compact-score.mjs';
 import {recordFinalStatus} from './market-close.mjs';
 import {officialDomesticClosure} from './official-domestic-closure.mjs';
+import {autoSuspend,noteScoreChange,scoreSnapshot,trackScore} from './market-state.mjs';
 // Live cricket matches from the scoring server (server-to-server, so no browser CORS problems).
 // If the feed cannot be reached, two demo matches keep the site usable and are labelled DEMO.
 const FEED = (process.env.FEED_URL || 'https://scoring-heroes-api.onrender.com').replace(/\/$/, '');
@@ -33,7 +34,7 @@ export function fromList(r) {
     time: r.dateTimeGMT || r.date || '', started: !!r.started, ended: !!r.ended || !!old.ended, seenAt: Date.now() };
   if (isTestFormat(m.fmt) && (!fresh || !old.testInnings?.length)) m.testInnings=rows.slice(0,4).map(x=>({team:String(x.inning??'').replace(/ innings.*$/i,''),r:+x.r,w:+x.w||0,b:oversToBalls(x.o)}));
   recordFinalStatus(m,r.status);
-  if (!fresh) { m.chase=null; m.comparison=null; m.sc = sc; m.inn = rows.length > 1 ? 1 : 0; m.batFirst = bf; m.statusText = r.status || old.statusText || ''; }
+  if (!fresh) { const before=old.sc?scoreSnapshot(old):null; m.chase=null; m.comparison=null; m.sc = sc; m.inn = rows.length > 1 ? 1 : 0; m.batFirst = bf; m.statusText = r.status || old.statusText || ''; noteScoreChange(m,before); if(!isTestFormat(m.fmt))trackScore(m,'list'); }
   if (m.ended && m.winner == null) { m.statusText = r.status || m.statusText; m.winner = winnerFrom(m); if (m.winner === null) delete m.winner; }
   const official=officialDomesticClosure(m);
   // Expose the official final only as a display/availability override. The
@@ -56,8 +57,11 @@ export async function refreshDetail(m) {
   try {
     const j = await getJSON(FEED + '/api/match-journal?id=' + encodeURIComponent(m.id)); const J = j.journal || {}, sc = J.sc || {};
     m = matches.get(m.id) || m;
+    const before = m.sc ? scoreSnapshot(m) : null;
     for(const status of [J.mi?.status, J.status, sc.status]) recordFinalStatus(m,status);
     observeBallEvents(m,J);
+    if(m.scorePhase?.code==='review')autoSuspend(m,'REVIEW');
+    if(m.scoreEvent?.code==='out')autoSuspend(m,'WICKET');
     if(Array.isArray(J.balls))m.ballTimeline=buildBallTimeline(J.balls,m.fmt);
     const cards = sc.scorecard || []; if (!cards.length) { if (J.ended && J.status) { m.statusText = J.status; m.ended = true; m.winner = winnerFrom(m); } return; }
     if(isTestFormat(m.fmt)){
@@ -90,10 +94,11 @@ export async function refreshDetail(m) {
     const strip = balls.map(b => { if (b.wicket || b.dismissal || b.out) return 'W'; if (b.wide) return 'wd'; if (b.noball) return 'nb'; return +(b.runs ?? b.batsman_run ?? 0) || 0; });
     if (m.strip && strip.length && (strip.length !== m.strip.length || strip.join() !== m.strip.join())) {
       const last = strip[strip.length - 1]; const ev = last === 'W' ? 'OUT' : last === 6 ? 'SIX' : last === 4 ? 'FOUR' : null;
-      if (ev) { m.ev = ev; m.evAt = Date.now(); m.susp = Date.now() + 6000; }
+      if (ev) { m.ev = ev; m.evAt = Date.now(); }
     }
     m.strip = strip;
-    if (prevInn !== undefined && prevInn !== m.inn) m.susp = Date.now() + 10000;
+    noteScoreChange(m, before ? { ...before, inn: prevInn } : null);
+    trackScore(m, 'journal');
     if (sc.status || J.status) m.statusText = sc.status || J.status;
     if (J.ended || sc.live?.state === 'complete') { m.ended = true; m.winner = winnerFrom(m); }
     m.detailAt = Date.now(); m.started = m.started || m.sc[0].b > 0;
@@ -121,14 +126,14 @@ export function demoStep(m) {
   if (o === 'wd') { s.r++; m.bowler.r++; m.strip.push('wd'); }
   else {
     s.b++; m.batters[k].b++;
-    if (o === 'W') { s.w++; m.bowler.w++; m.strip.push('W'); m.ev = 'OUT'; m.evAt = Date.now(); m.batters[k] = { name: bt.p[m.next++] || 'Last man', r: 0, b: 0, s: true }; m.susp = Date.now() + 4000; }
+    if (o === 'W') { s.w++; m.bowler.w++; m.strip.push('W'); m.ev = 'OUT'; m.evAt = Date.now(); m.batters[k] = { name: bt.p[m.next++] || 'Last man', r: 0, b: 0, s: true }; m.susp = Date.now() + 4000; m.suspReason = 'WICKET'; }
     else { s.r += o; m.batters[k].r += o; m.bowler.r += o; m.strip.push(o); if (o === 4 || o === 6) { m.ev = o === 4 ? 'FOUR' : 'SIX'; m.evAt = Date.now(); } if (o % 2) m.batters.forEach(b => b.s = !b.s); }
-    if (s.b % 6 === 0) { m.batters.forEach(b => b.s = !b.s); m.bowler = { name: bo.p[10 - ((s.b / 6) % 5)], o: 0, r: 0, w: 0 }; m.susp = Date.now() + 3000; }
+    if (s.b % 6 === 0) { m.batters.forEach(b => b.s = !b.s); m.bowler = { name: bo.p[10 - ((s.b / 6) % 5)], o: 0, r: 0, w: 0 }; m.susp = Date.now() + 3000; m.suspReason = 'BALL_RUNNING'; }
   }
   m.strip = m.strip.slice(-18); m.allBat = [...(m.allBat || []).filter(x => x.out || !m.batters.some(b => b.name === x.name)).map(x => ({ ...x, out: true })), ...m.batters.map(b => ({ ...b, out: false }))];
   const chased = m.inn === 1 && m.sc[1].r > m.sc[0].r;
   if (s.b >= 120 || s.w >= 10 || chased) {
-    if (m.inn === 0) { m.inn = 1; m.batters = [{ name: bo.p[0], r: 0, b: 0, s: true }, { name: bo.p[1], r: 0, b: 0 }]; m.next = 2; m.bowler = { name: bt.p[10], o: 0, r: 0, w: 0 }; m.strip = []; m.allBat = []; m.susp = Date.now() + 5000; }
+    if (m.inn === 0) { m.inn = 1; m.batters = [{ name: bo.p[0], r: 0, b: 0, s: true }, { name: bo.p[1], r: 0, b: 0 }]; m.next = 2; m.bowler = { name: bt.p[10], o: 0, r: 0, w: 0 }; m.strip = []; m.allBat = []; m.susp = Date.now() + 5000; m.suspReason = 'INNINGS_BREAK'; }
     else { m.ended = true; m.winner = m.sc[1].r > m.sc[0].r ? 1 : m.sc[1].r === m.sc[0].r ? -1 : 0; }
   }
   m.statusText = m.ended ? (m.winner < 0 ? 'Match tied' : m.teams[m.winner].n + ' won') : m.inn ? `${bo.n} need ${m.sc[0].r + 1 - m.sc[1].r} from ${120 - m.sc[1].b} balls` : `${bt.n} batting`;

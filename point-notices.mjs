@@ -3,10 +3,11 @@ export function createPointNotices(maxPerAccount=40){
   let listeners=0;
   function add(row){
     if(!row?.noticeId||!row.noticeFor||!Number.isSafeInteger(row.at)||
-      (row.kind!=='technical'&&(!Number.isSafeInteger(row.amount)||row.amount<=0)))return;
+      (row.kind!=='technical'&&(!Number.isSafeInteger(row.amount)||(row.kind==='technical-void'?row.amount<0:row.amount<=0))))return;
     const uid=row.noticeFor, current=inbox.get(uid)||[];
     if(current.some(n=>n.id===row.noticeId))return;
     const notice=row.kind==='technical'?{id:row.noticeId,kind:'technical',match:row.match,at:row.at}:
+      row.kind==='technical-void'?{id:row.noticeId,kind:'technical-void',match:row.match,amount:row.amount,at:row.at,balanceAfter:row.balanceAfter,cause:row.cause}:
       {id:row.noticeId,kind:row.kind==='return'?'returned':'added',amount:row.amount,at:row.at,balanceAfter:row.balanceAfter};
     inbox.set(uid,[notice,...current].slice(0,maxPerAccount));
     for(const done of waiting.get(uid)||[])done();

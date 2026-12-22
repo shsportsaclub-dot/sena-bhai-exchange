@@ -1,0 +1,42 @@
+name: Match Odds suspension browser check
+on:
+  pull_request:
+    paths:
+      - 'public/**'
+      - 'server.js'
+      - 'feed.mjs'
+      - 'market-state.mjs'
+      - 'technical-guard.mjs'
+      - 'point-notices.mjs'
+      - 'placement-suspension.mjs'
+      - 'test/market-suspension-ui.cjs'
+      - '.github/workflows/ui-checks.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  phone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Unit and server tests
+        run: node --test test/*.test.mjs
+      - name: Browser tools (test only, not shipped)
+        run: |
+          mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw"
+          npm init -y >/dev/null
+          npm i --no-audit --no-fund playwright@1.63.0
+          npx playwright install ffmpeg
+      - name: Phone check with pictures and video
+        run: NODE_PATH="$RUNNER_TEMP/pw/node_modules" CHROMIUM_PATH="$(command -v google-chrome)" node test/market-suspension-ui.cjs "$RUNNER_TEMP/shots"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: suspension-ui
+          path: ${{ runner.temp }}/shots
+          retention-days: 7
+          if-no-files-found: warn

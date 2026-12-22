@@ -669,3 +669,20 @@ html[data-match-theme=day] .wa-row:active,html[data-match-theme=day] .wa-row:hov
 .wa-row-role{font-size:11.5px;color:var(--wa-mu)}
 .wa-empty{padding:16px 14px;color:var(--wa-mu);text-align:center}
 @media(max-width:600px){#view .wa{margin:0 -8px;border-radius:0;border-inline:0}}
+/* Technical issue notice bar and Match Odds suspension */
+.tech-ticker{position:relative;z-index:19;background:#b91c1c;color:#fff;font-weight:700;font-size:13px;line-height:1.3;padding:7px 0;overflow:hidden;white-space:nowrap;border-bottom:1px solid #f87171;box-shadow:0 2px 8px rgba(0,0,0,.35)}
+.tech-ticker[hidden]{display:none}
+.tech-ticker span{display:inline-block;padding-left:100%;animation:techTicker 18s linear infinite;will-change:transform}
+.tech-ticker.resolved{background:#166534;border-bottom-color:#4ade80}
+@keyframes techTicker{0%{transform:translateX(0)}100%{transform:translateX(-100%)}}
+@media (prefers-reduced-motion:reduce){.tech-ticker{white-space:normal;padding:7px 12px}.tech-ticker span{animation:none;padding-left:0}}
+[data-match-theme=day] .tech-ticker{background:#c81e1e;border-bottom-color:#7f1d1d;color:#fff}
+[data-match-theme=day] .tech-ticker.resolved{background:#15803d;border-bottom-color:#14532d}
+.market-held .susp-reason{display:inline-block;margin-left:6px;padding:2px 8px;border-radius:999px;background:var(--red);color:#fff;font-size:11px;letter-spacing:.04em;vertical-align:middle}
+.market-tech .susp-reason{background:#b91c1c}
+.susp-px{font-size:10px!important;font-weight:800;letter-spacing:.06em;color:#fff!important;background:var(--red)!important;opacity:.9}
+.tech-incidents ul{margin:6px 0;padding-left:18px}
+.tech-incident+.tech-incident{border-top:1px solid var(--ln);margin-top:8px;padding-top:8px}
+.market-held .match-odds-copy>b{text-transform:uppercase;color:var(--red);letter-spacing:.04em}
+.match-odds-status .susp-badge{align-self:center;border:2px solid var(--red);color:#fff;background:rgba(227,18,44,.88);font-weight:800;letter-spacing:.14em;padding:5px 12px;border-radius:6px;font-size:13px;white-space:nowrap}
+.score-no-price.susp-px{display:inline-block;padding:2px 6px;border-radius:5px;margin-top:2px}
