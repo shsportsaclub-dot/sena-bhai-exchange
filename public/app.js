@@ -2406,8 +2406,7 @@ function startAlertText(a,now=Date.now()){
 function showStartAlerts(alerts,now=Date.now()){
   if(!alerts?.length||management())return;
   const live=alerts.filter(a=>a.stage==='live'),list=live.length?live:alerts,first=list[0];
-  toast('🔔 '+startAlertText(first,now)+(list.length>1?' · +'+(list.length-1)+' more':''));
-  const bar=$('#start-alert');if(!bar)return;
+  const bar=$('#start-alert');if(!bar)return toast(startAlertText(first,now)+(list.length>1?' · +'+(list.length-1)+' more':''));
   bar.innerHTML=list.slice(0,3).map(a=>`<button type="button" class="start-alert-item${a.stage==='live'?' is-live':''}" data-alert-id="${esc(a.id)}" data-alert-sport="${esc(a.sport)}" onclick="S.openStartAlert(this.dataset.alertId,this.dataset.alertSport)"><b>${a.stage==='live'?'LIVE':'SOON'}</b> ${esc(startAlertText(a,now))}</button>`).join('')+'<button type="button" class="start-alert-close" aria-label="Close" onclick="S.closeStartAlert()">×</button>';
   bar.hidden=false;clearTimeout(bar._t);bar._t=setTimeout(()=>{bar.hidden=true;},20000);
 }
