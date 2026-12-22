@@ -21,3 +21,22 @@ test('welcome includes name, ID, temporary password and thanks, but WhatsApp URL
  assert.equal(whatsAppNumber('https://example.com'),null);
  assert.equal(whatsAppNumber(''),null);
 });
+
+test('new user opens WhatsApp with the welcome text already filled, without sending the password to a URL',async()=>{
+ const {whatsAppWelcome}=await import('../public/account-welcome.mjs');
+ const data={kind:'welcome',name:'Test & Player',id:'player-1',mobile:'+919876543210',pw:'TempoPass1!'};
+ const url=new URL(whatsAppWelcome(data));
+ assert.equal(url.origin,'https://wa.me');assert.equal(url.pathname,'/919876543210');
+ const text=url.searchParams.get('text');
+ assert.match(text,/Hi Test & Player![\s\S]*Welcome to Sena Bhai[\s\S]*Login ID: player-1[\s\S]*Thank you/);
+ assert.doesNotMatch(text,/TempoPass1!|Temporary password:/);
+ assert.equal(whatsAppWelcome({...data,mobile:''}),null);
+ assert.equal(whatsAppWelcome({...data,kind:'reset'}),null);
+ assert.equal(whatsAppWelcome({...data,role:'admin'}),null);
+});
+
+test('Rules document how to send the welcome and how the user reaches their admin',()=>{
+ const src=readFileSync(new URL('../public/app.js',import.meta.url),'utf8');
+ const rules=src.slice(src.indexOf('function rulesV()'),src.indexOf('/* ---------- account ledger'));
+ assert.match(rules,/WhatsApp welcome and helpline[\s\S]*Create User[\s\S]*Send[\s\S]*WhatsApp unavailable[\s\S]*reactivate/i);
+});
