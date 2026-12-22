@@ -708,3 +708,14 @@ html[data-match-theme=day] .wa-options button,html[data-match-theme=day] .wa-qui
 .bot-editor textarea{font:inherit;line-height:1.4}
 .bot-editor .check{display:flex;align-items:center;gap:8px;margin:8px 0}
 .bot-editor .check input{width:auto;min-height:0}
+/* Automatic WhatsApp approval (Super Admin) */
+.wa-cloud summary{cursor:pointer;min-height:40px;display:flex;align-items:center;gap:6px}
+.wa-cloud .ok,.wc-status .ok{color:var(--ok);font-weight:700}
+.wa-cloud .check{display:flex;align-items:center;gap:8px;margin:10px 0}
+.wa-cloud input[readonly]{font-size:12px;opacity:.9}
+.wc-status{margin:10px 0 0;padding-left:18px;line-height:1.7;font-size:13px}
+.wa-alt{margin-top:6px}.wa-alt a{color:var(--ok);font-weight:700}
+.wa-cloud .two{grid-template-columns:1fr auto;display:grid;gap:8px}
+.wa-cloud .two .mini-btn{min-width:72px}
+.wa-cloud .check{justify-content:flex-start}.wa-cloud .check input{width:22px;height:22px;flex:0 0 auto;margin:0}
+.wc-status{scroll-margin-bottom:96px}
