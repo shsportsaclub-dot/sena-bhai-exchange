@@ -533,10 +533,11 @@ R['GET /api/sport-match'] = async (req,b) => {
   if(u?.role==='user'){out.mine=db.bets.filter(x=>x.uid===u.id&&x.mid===id);out.used=matchAmountUsed(db.bets,u.id,id);}
   return [200,out];
 };
-// IP TV: a channel the Super Admin attached to this match plays first in its Live TV.
-function linkedChannel(mid){
-  const ch=channelById(db,db.iptv?.links?.[mid]||'');
-  return ch&&!ch.test?[{name:ch.name,kind:'own',type:'hls',url:ch.url,channel:ch.id}]:[];
+// IP TV: a channel the Super Admin attached to this match plays first in its Live TV. A live match with no channel of
+// its own plays the Super Admin's default channel (one of their own licensed channels, never a test or free one).
+function linkedChannel(mid,live=false){
+  const own=db.iptv?.links?.[mid], ch=own?channelById(db,own):(live&&db.iptv?.defaultChannelId?channelById(db,db.iptv.defaultChannelId):null);
+  return ch&&!ch.test&&!ch.free?[{name:ch.name,kind:'own',type:'hls',url:ch.url,channel:ch.id,...(own?{}:{default:true})}]:[];
 }
 // Channel list and one channel's stream, for signed-in users and the Super Admin.
 R['GET /api/iptv/channels'] = (req) => who(req) ? [200,{channels:channelList(db,watchGuide.freeChannels())}] : [401,{error:'Sign in first'}];
@@ -546,10 +547,15 @@ R['GET /api/iptv/channel'] = (req,b) => {
   return ch?[200,{channel:{id:ch.id,name:ch.name,group:ch.group,url:ch.url,test:!!ch.test,free:!!ch.free,note:ch.note||''}}]:[404,{error:'Channel not found'}];
 };
 const superOnly = fn => (req,b) => admin((me,body,r) => me.role==='super' ? fn(me,body,r) : [403,{error:'Super Admin only'}])(req,b);
-R['GET /api/admin/iptv'] = superOnly(() => [200,{channels:channelList(db,watchGuide.freeChannels()),links:db.iptv?.links||{},own:Object.values(db.iptv?.channels||{}).map(c=>({id:c.id,name:c.name,group:c.group||'',url:c.url,at:c.at}))}]);
+R['GET /api/admin/iptv'] = superOnly(() => [200,{channels:channelList(db,watchGuide.freeChannels()),links:db.iptv?.links||{},defaultChannelId:db.iptv?.channels?.[db.iptv?.defaultChannelId]?db.iptv.defaultChannelId:null,own:Object.values(db.iptv?.channels||{}).map(c=>({id:c.id,name:c.name,group:c.group||'',url:c.url,at:c.at}))}]);
 R['POST /api/admin/iptv/channel'] = superOnly((me,b) => {
   db.iptv ??= {channels:{},links:{}};db.iptv.channels??={};db.iptv.links??={};
-  if(b.remove){const id=String(b.id||'');if(!db.iptv.channels[id])return [404,{error:'Channel not found'}];delete db.iptv.channels[id];for(const [k,v] of Object.entries(db.iptv.links))if(v===id)delete db.iptv.links[k];save();return [200,{ok:true}];}
+  if(b.remove){const id=String(b.id||'');if(!db.iptv.channels[id])return [404,{error:'Channel not found'}];delete db.iptv.channels[id];for(const [k,v] of Object.entries(db.iptv.links))if(v===id)delete db.iptv.links[k];if(db.iptv.defaultChannelId===id)delete db.iptv.defaultChannelId;save();return [200,{ok:true}];}
+  // Default for all live matches: one of the Super Admin's own saved channels, set or cleared in one call
+  if(b.id!=null&&typeof b.isDefault==='boolean'&&b.name==null&&b.url==null){const id=String(b.id||'');
+    if(!Object.hasOwn(db.iptv.channels,id))return [404,{error:'Only your own saved channels can be the default'}];
+    if(b.isDefault)db.iptv.defaultChannelId=id;else if(db.iptv.defaultChannelId===id)delete db.iptv.defaultChannelId;
+    save();return [200,{ok:true,defaultChannelId:db.iptv.defaultChannelId||null}];}
   const name=String(b.name||'').trim().slice(0,60), url=streamUrl(b.url);
   if(!name)return [400,{error:'Enter the channel name'}];
   if(!url)return [400,{error:'Enter an https link that ends in .m3u8'}];
@@ -557,7 +563,8 @@ R['POST /api/admin/iptv/channel'] = superOnly((me,b) => {
   if(Object.keys(db.iptv.channels).length>=300)return [400,{error:'300 channels at most'}];
   const id='c'+crypto.randomBytes(5).toString('hex');
   db.iptv.channels[id]={id,name,url,group:String(b.group||'').trim().slice(0,40),logo:/^https:\/\//.test(b.logo||'')?String(b.logo).slice(0,400):'',addedBy:me.id,at:Date.now()};
-  save();return [200,{channel:{id,name}}];
+  if(b.isDefault===true)db.iptv.defaultChannelId=id;
+  save();return [200,{channel:{id,name,isDefault:db.iptv.defaultChannelId===id}}];
 });
 R['POST /api/admin/iptv/import'] = superOnly(async (me,b) => {
   if(b.authorized!==true)return [400,{error:'Confirm that this site has the right to show these channels'}];
@@ -586,12 +593,12 @@ R['GET /api/watch-options'] = async (req, b) => {
   if(id.startsWith('x:')){   // other sports: official broadcasters and checked free-TV channels; Sena never shows a demo video
     const x=await sportsFeed.find(id);if(!x)return [404,{error:'Match not found'}];
     const country=/^[A-Z]{2}$/.test(String(b.country||''))?b.country:'IN';
-    return [200, await watchGuide.options({key:id,sport:x.sport,series:x.league,name:'',teams:x.teams.map(t=>({name:t.n,short:t.s}))},{country,own:linkedChannel(id)})];
+    return [200, await watchGuide.options({key:id,sport:x.sport,series:x.league,name:'',teams:x.teams.map(t=>({name:t.n,short:t.s}))},{country,own:linkedChannel(id,!!x.live&&!x.ended)})];
   }
   if(!isMatchVisible(db,who(req),id))return [404,{error:'Match not found'}];
   const m=matches.get(id);
   if(!m||m.demo)return [404,{error:'Match not found'}];
-  const own=linkedChannel(id), tv=(db.tvStreams??{})[id], approved=!marketClosed(m)?iptvForMatch(m):null;
+  const own=linkedChannel(id,!!m.started&&!m.ended), tv=(db.tvStreams??{})[id], approved=!marketClosed(m)?iptvForMatch(m):null;
   if(approved)own.push({name:'Approved TV',kind:'own',type:'hls',url:approved});
   if(tv&&/^[\w-]{11}$/.test(tv.videoId||''))own.push({name:'Official video',kind:'own',type:'youtube',video:tv.videoId,embed:'https://www.youtube-nocookie.com/embed/'+tv.videoId,url:'https://www.youtube.com/watch?v='+tv.videoId});
   const country=/^[A-Z]{2}$/.test(String(b.country||''))?b.country:'IN';

@@ -108,6 +108,31 @@ test('server: Super Admin adds, imports and attaches channels; the match Live TV
     assert.deepEqual([w.play[0].name, w.play[0].type, w.play[0].url], ['Club TV', 'hls', 'https://cdn.example.org/club/index.m3u8']);
     assert.ok(!w.play.some(p => p.test || p.kind === 'demo'), 'no test channel or demo in a match');
 
+    // Default channel for all live matches: one of the Super Admin's own channels, set in one call
+    const town = imp.added[0], later = 'x:football:704502';
+    const watch = async id => (await call('/api/watch-options?id=' + encodeURIComponent(id), u)).play[0];
+    assert.equal((await call('/api/admin/iptv', s)).defaultChannelId, null);
+    await call('/api/admin/iptv/channel', a, { id: town.id, isDefault: true }, 403);
+    await call('/api/admin/iptv/channel', s, { id: 'test-live', isDefault: true }, 404);
+    await call('/api/admin/iptv/channel', s, { id: '__proto__', isDefault: true }, 404);
+    assert.equal((await call('/api/admin/iptv/channel', s, { id: town.id, isDefault: true })).defaultChannelId, town.id);
+    assert.equal((await call('/api/admin/iptv', s)).defaultChannelId, town.id);
+    assert.equal((await watch(mid)).name, 'Club TV', 'a match with its own channel keeps it');
+    await call('/api/admin/iptv/link', s, { mid, channel: '' });
+    const d = await watch(mid);
+    assert.deepEqual([d.name, d.type, d.url, d.default], ['Town News', 'hls', 'https://news.example.org/live/master.m3u8?lang=en', true], 'a live match with no channel plays the default');
+    assert.notEqual((await watch(later))?.name, 'Town News', 'a match that has not started does not get the default');
+    await call('/api/admin/iptv/link', s, { mid, channel: club.id });
+    assert.equal((await watch(mid)).name, 'Club TV');
+    const club2 = (await call('/api/admin/iptv/channel', s, { name: 'Club TV 2', url: 'https://cdn.example.org/club2/index.m3u8', authorized: true, isDefault: true })).channel;
+    assert.equal(club2.isDefault, true);
+    assert.equal((await call('/api/admin/iptv', s)).defaultChannelId, club2.id, 'saving a channel as default replaces the old default');
+    await call('/api/admin/iptv/channel', s, { id: club2.id, isDefault: false });
+    assert.equal((await call('/api/admin/iptv', s)).defaultChannelId, null, 'the default can be turned off');
+    await call('/api/admin/iptv/channel', s, { id: club2.id, isDefault: true });
+    await call('/api/admin/iptv/channel', s, { id: club2.id, remove: true });
+    assert.equal((await call('/api/admin/iptv', s)).defaultChannelId, null, 'removing the default channel clears the default');
+
     await call('/api/admin/iptv/channel', s, { id: club.id, remove: true });
     assert.equal((await call('/api/admin/iptv', s)).links[mid], undefined, 'removing a channel also takes it off its matches');
     assert.notEqual((await call('/api/watch-options?id=' + encodeURIComponent(mid), u)).play[0]?.name, 'Club TV');
