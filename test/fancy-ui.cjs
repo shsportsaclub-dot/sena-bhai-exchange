@@ -45,7 +45,7 @@ const journal = () => ({ journal: { started: true, ended: false, checkedAt: Date
     await p.waitForSelector('.fancy-view .run', { timeout: 30000 });
     const rows = await p.$$eval('.fancy-view .run', l => l.map(e => e.innerText.replace(/\s+/g, ' ').trim()));
     ok(rows.length === 4 && /6 over runs MLR 48 100 49 100/.test(rows[0]) && /10 over runs MLR 79 110 79 90/.test(rows[1]), 'fancy lines with NO and YES and their rates: ' + JSON.stringify(rows));
-    ok(/Ball Running/.test(rows[2]) && await p.$eval('.fancy-view .run:nth-of-type(3)', e => e.classList.contains('susp')).catch(() => true), 'a line that is not open shows its state: ' + rows[2]);
+    ok(/Ball Running/.test(rows[2]) && (await p.$$eval('.fancy-view .run', l => l[2].classList.contains('susp'))), 'a line that is not open shows its state: ' + rows[2]);
     await p.waitForFunction(() => /1\.27/.test(document.body.innerText), null, { timeout: 20000 }).catch(() => {});
     await p.$eval('.fancy-view', e => { e.scrollIntoView({ block: 'center' }); }); await wait(400);
     await p.screenshot({ path: OUT + '/11-fancy-session.jpg', type: 'jpeg', quality: 72 });
