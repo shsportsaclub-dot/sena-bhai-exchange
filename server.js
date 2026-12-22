@@ -11,7 +11,7 @@ import * as feed from './feed.mjs';
 import { accountLedger,reconcileWallet } from './ledger.mjs';
 import { createProgrammeSync } from './iptv-sync.mjs';
 import { createWatchGuide } from './watch-guide.mjs';
-import { channelList, channelById, streamUrl, parseM3U, screenImport, fetchPlaylist, PAID, IMPORT_LIMIT, CHANNEL_LIMIT } from './iptv-channels.mjs';
+import { channelList, channelById, streamUrl, parseM3U, screenImport, fetchPlaylist, PAID, IMPORT_LIMIT, CHANNEL_LIMIT, pickChannel } from './iptv-channels.mjs';
 import { createSportOdds, createScorePause, freshSportMarket, sportSelection, settleSport, sportMarketClosed } from './sport-points.mjs';
 import { createSportsFeed, SPORT_FEEDS, NO_FREE_FEED } from './sports-feed.mjs';
 import {controlFor,setSuspension,freshMatchMarket,verifiedSelection,isMatchVisible,visibilityFor,setMatchVisibility} from './verified-points.mjs';
@@ -561,10 +561,10 @@ R['GET /api/sport-match'] = async (req,b) => {
   return [200,out];
 };
 // IP TV: a channel the Super Admin attached to this match plays first in its Live TV. A live match with no channel of
-// its own plays the Super Admin's default channel (one of their own licensed channels, never a test or free one).
-function linkedChannel(mid,live=false){
-  const own=db.iptv?.links?.[mid], ch=own?channelById(db,own):(live&&db.iptv?.defaultChannelId?channelById(db,db.iptv.defaultChannelId):null);
-  return ch&&!ch.test&&!ch.free?[{name:ch.name,kind:'own',type:'hls',url:ch.url,channel:ch.id,...(own?{}:{default:true})}]:[];
+// its own plays the best of the Super Admin's own saved channels: team or series, then sport, then the default channel.
+function linkedChannel(mid,live=false,info={}){
+  const own=db.iptv?.links?.[mid], pick=own?{id:own,by:'link'}:(live?pickChannel(db,info):null), ch=pick?channelById(db,pick.id):null;
+  return ch&&!ch.test&&!ch.free?[{name:ch.name,kind:'own',type:'hls',url:ch.url,channel:ch.id,...(own?{}:{auto:pick.by,default:pick.by==='default'})}]:[];
 }
 // Channel list and one channel's stream, for signed-in users and the Super Admin.
 R['GET /api/iptv/channels'] = (req) => who(req) ? [200,{channels:channelList(db,watchGuide.freeChannels())}] : [401,{error:'Sign in first'}];
@@ -629,12 +629,12 @@ R['GET /api/watch-options'] = async (req, b) => {
   if(id.startsWith('x:')){   // other sports: official broadcasters and checked free-TV channels; Sena never shows a demo video
     const x=await sportsFeed.find(id);if(!x)return [404,{error:'Match not found'}];
     const country=/^[A-Z]{2}$/.test(String(b.country||''))?b.country:'IN';
-    return [200, await watchGuide.options({key:id,sport:x.sport,series:x.league,name:'',teams:x.teams.map(t=>({name:t.n,short:t.s}))},{country,own:linkedChannel(id,!!x.live&&!x.ended)})];
+    return [200, await watchGuide.options({key:id,sport:x.sport,series:x.league,name:'',teams:x.teams.map(t=>({name:t.n,short:t.s}))},{country,own:linkedChannel(id,!!x.live&&!x.ended,{teams:x.teams,league:x.league,sport:x.sport})})];
   }
   if(!isMatchVisible(db,who(req),id))return [404,{error:'Match not found'}];
   const m=matches.get(id);
   if(!m||m.demo)return [404,{error:'Match not found'}];
-  const own=linkedChannel(id,!!m.started&&!m.ended), tv=(db.tvStreams??{})[id], approved=!marketClosed(m)?iptvForMatch(m):null;
+  const own=linkedChannel(id,!!m.started&&!m.ended,{teams:m.teams,league:m.league,sport:m.sport||'cricket'}), tv=(db.tvStreams??{})[id], approved=!marketClosed(m)?iptvForMatch(m):null;
   if(approved)own.push({name:'Approved TV',kind:'own',type:'hls',url:approved});
   if(tv&&/^[\w-]{11}$/.test(tv.videoId||''))own.push({name:'Official video',kind:'own',type:'youtube',video:tv.videoId,embed:'https://www.youtube-nocookie.com/embed/'+tv.videoId,url:'https://www.youtube.com/watch?v='+tv.videoId});
   const country=/^[A-Z]{2}$/.test(String(b.country||''))?b.country:'IN';

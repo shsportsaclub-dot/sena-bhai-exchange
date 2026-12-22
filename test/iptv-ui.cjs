@@ -131,6 +131,15 @@ const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); console.log('ok 
     await (await a.$('#iptv-default-note')).scrollIntoViewIfNeeded(); await a.screenshot({ path: OUT + '/13-admin-default-picker.png' });
     await a.click('text=Turn off default'); await a.waitForSelector('.iptv-default.on', { state: 'detached' });
     ok((await call('/api/watch-options?id=x%3Afootball%3A704501', u)).play[0]?.name !== 'Club Sports TV', 'turning the default off takes it off live matches');
+    // Smart pick: a saved channel with a team name plays in that live match by itself
+    await call('/api/admin/iptv/channel', s, { name: 'Arsenal Club TV', url: 'https://streams.example.org/ars/index.m3u8', authorized: true });
+    p = await phone.newPage(); await p.goto(B + '/'); await p.waitForSelector('#tabs:not([hidden])', { timeout: 8000 });
+    await p.evaluate(() => S.openSport('x:football:704501'));
+    const tv3 = p.getByRole('switch', { name: 'Live TV' }); await tv3.waitFor(); await tv3.click();
+    f = await playing(p); ok(!!f, 'the team channel plays by itself in the live match');
+    ok(/Arsenal Club TV/.test(await f.evaluate(() => document.body.textContent)) && (await call('/api/watch-options?id=x%3Afootball%3A704501', u)).play[0].auto === 'match', 'the player shows the team channel, picked by the team name');
+    await p.waitForTimeout(500); await p.screenshot({ path: OUT + '/15-live-match-team-channel.png' });
+
     // Big playlist: 320 free channels plus a paid one and a bad link; 300 come in, the rest are listed by reason
     const lines = ['#EXTM3U'];
     for (let i = 0; i < 320; i++) lines.push('#EXTINF:-1 group-title="Sports",Free Channel ' + i, 'https://streams.example.org/free' + i + '/index.m3u8');

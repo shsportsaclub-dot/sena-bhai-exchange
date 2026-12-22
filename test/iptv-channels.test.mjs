@@ -153,6 +153,19 @@ test('server: Super Admin adds, imports and attaches channels; the match Live TV
     await call('/api/admin/iptv/channel', s, { id: club2.id, remove: true });
     assert.equal((await call('/api/admin/iptv', s)).defaultChannelId, null, 'removing the default channel clears the default');
 
+    // Smart pick on a live match with no channel of its own: team or series, then sport, then default
+    await call('/api/admin/iptv/link', s, { mid, channel: '' });
+    await call('/api/admin/iptv/default', s, { channel: town.id });
+    assert.deepEqual([(await watch(mid)).name, (await watch(mid)).auto], ['Town News', 'default']);
+    await call('/api/admin/iptv/channel', s, { name: 'Soccer World', url: 'https://cdn.example.org/soccer/index.m3u8', authorized: true });
+    assert.deepEqual([(await watch(mid)).name, (await watch(mid)).auto], ['Soccer World', 'sport'], 'the sport beats the default');
+    await call('/api/admin/iptv/channel', s, { name: 'Arsenal Player', url: 'https://cdn.example.org/ars/index.m3u8', authorized: true });
+    assert.deepEqual([(await watch(mid)).name, (await watch(mid)).auto], ['Arsenal Player', 'match'], 'a team channel beats the sport');
+    assert.notEqual((await watch(later))?.name, 'Arsenal Player', 'a match that has not started gets nothing automatically');
+    await call('/api/admin/iptv/link', s, { mid, channel: club.id });
+    assert.equal((await watch(mid)).name, 'Club TV', 'the channel attached to the match still comes first');
+    await call('/api/admin/iptv/default', s, { channel: '' });
+
     await call('/api/admin/iptv/channel', s, { id: club.id, remove: true });
     assert.equal((await call('/api/admin/iptv', s)).links[mid], undefined, 'removing a channel also takes it off its matches');
     assert.notEqual((await call('/api/watch-options?id=' + encodeURIComponent(mid), u)).play[0]?.name, 'Club TV');
