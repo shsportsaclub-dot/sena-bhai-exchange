@@ -1,0 +1,53 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+android {
+    namespace 'com.senabhai.exchange'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.senabhai.exchange'
+        minSdk 21
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = '17' }
+    sourceSets.main.res.srcDir(layout.buildDirectory.dir('generated/branding/res'))
+}
+dependencies { implementation 'androidx.appcompat:appcompat:1.6.1' }
+
+def branding = tasks.register('prepareBranding') {
+    def logo = rootProject.file('../public/logo.png')
+    def target = layout.buildDirectory.dir('generated/branding/res/drawable-nodpi')
+    inputs.file(logo)
+    outputs.dir(target)
+    doLast {
+        def dir = target.get().asFile
+        dir.mkdirs()
+        def source = javax.imageio.ImageIO.read(logo)
+        assert source != null
+        def make = { int width, int height, boolean banner, String name ->
+            def result = new java.awt.image.BufferedImage(width, height, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+            def g = result.createGraphics()
+            g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_BICUBIC)
+            if (banner) {
+                g.setColor(new java.awt.Color(11,21,40))
+                g.fillRect(0,0,width,height)
+            }
+            def scale = Math.min(width /(double)source.width, height /(double)source.height)
+            int w = Math.round(source.width * scale)
+            int h = Math.round(source.height * scale)
+            g.drawImage(source,(int)((width-w)/2),(int)((height-h)/2),w,h,null)
+            g.dispose()
+            javax.imageio.ImageIO.write(result,'png',new File(dir,name))
+        }
+        make(192,192,false,'sena_logo.png')
+        make(320,180,true,'sena_tv_banner.png')
+    }
+}
+tasks.named('preBuild').configure { dependsOn branding }
