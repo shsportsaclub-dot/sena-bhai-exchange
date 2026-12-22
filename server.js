@@ -200,7 +200,7 @@ function view(m, full, quote=null, actor=null) {
   }
   const mk=shownMarket?[shownMarket]:[];
   o.marketState=state;
-  if(held){o.susp=true;o.heldOdds=true;if(state.status!=='SUSPENDED')o.marketState={status:'SUSPENDED',reason:'EXCHANGE_SUSPENDED',label:book.status==='SUSPENDED'?'Ball running':'Rates paused'};}
+  if(held){o.susp=true;o.heldOdds=true;if(state.status!=='SUSPENDED')o.marketState={status:'SUSPENDED',reason:'EXCHANGE_SUSPENDED',label:book.status==='SUSPENDED'&&Date.now()-book.at<30e3?'Ball running':'Rates paused'};}
   if(state.status==='SUSPENDED')o.susp=true;
   if(m.resultSource)o.resultSource=m.resultSource;
   if(feed.isTestFormat(m.fmt))o.testInnings=m.testInnings??[];
@@ -942,8 +942,18 @@ function exchangeSelection(f,input){
 async function fancyFor(m){
   const hub=sportbex();if(!hub?.configured||!m||marketClosed(m)||feed.isTestFormat(m.fmt))return null;
   const names=(m.teams||[]).map(t=>t?.n).filter(Boolean);
-  try{const f=await hub.feed('cricket').fancy(names,m.time);return {state:f.state,rows:f.rows,bookmaker:bookmakerFor(m,f.bookmaker),at:f.at??Date.now(),rawBook:f.rawBook??null};}
-  catch{return {state:'error',rows:[]};}
+  let f;try{f=await hub.feed('cricket').fancy(names,m.time);}catch{f={state:'error',rows:[]};}
+  const keep=(db.fancyLast||={}),now=Date.now();
+  if(f.state==='ok'&&f.rows.length){
+    // Remember the last good lines (kept with the saved data, so a restart still has them); saved at most once a minute
+    const prev=keep[m.id];if(!prev||now-prev.saved>60_000)keep[m.id]={saved:now,at:f.at??now,rows:f.rows,bookmaker:f.bookmaker||[]};
+    for(const [id,v] of Object.entries(keep))if(now-v.saved>6*3600_000)delete keep[id];
+  }else if(f.state==='error'&&keep[m.id]&&now-keep[m.id].saved<30*60_000){
+    // The exchange did not answer (for example "too many requests"): keep the last lines on screen, greyed and locked
+    const last=keep[m.id],lock=r=>({...r,susp:true,held:true,status:'Rates paused'});
+    f={state:'held',rows:last.rows.map(lock),bookmaker:(last.bookmaker||[]).map(lock),at:last.at,rawBook:null};
+  }
+  return {state:f.state,rows:f.rows||[],bookmaker:bookmakerFor(m,f.bookmaker),at:f.at??now,rawBook:f.rawBook??null};
 }
 // After a save: read live prices for the started matches once and log what came back (no key in the log)
 async function sportbexSample(){

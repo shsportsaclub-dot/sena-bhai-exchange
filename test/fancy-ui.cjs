@@ -110,6 +110,21 @@ const journal = () => ({ journal: { started: true, ended: false, checkedAt: Date
     await p.$$eval('.mk', l => l.find(e => /^Match Odds/.test(e.querySelector('.mkh')?.innerText || ''))?.scrollIntoView({ block: 'start' })); await p.evaluate(() => window.scrollBy(0, -80)); await wait(300);
     await p.screenshot({ path: OUT + '/13-ball-running.jpg', type: 'jpeg', quality: 72 });
     fs.writeFileSync(path.join(dir, 'book-state'), 'OPEN');
+    // The exchange says "too many requests": the Fancy lines stay on screen, greyed and locked, until it answers again
+    fs.writeFileSync(path.join(dir, 'book-state'), 'RATELIMIT');
+    let kept = null;
+    for (let i = 0; i < 40 && !kept; i++) { await p.evaluate(() => S.refreshMatchOdds && S.refreshMatchOdds()).catch(() => {}); await wait(1000);
+      kept = await p.$$eval('.mk', l => { const f = l.find(e => /^Fancy/.test(e.querySelector('.mkh')?.innerText || '')); const rows = f ? [...f.querySelectorAll('.run')] : [];
+        return rows.length >= 3 && rows.every(r => r.classList.contains('susp') && /paused/i.test(r.innerText + ' ' + (r.dataset.suspLabel || ''))) ? rows.map(r => r.innerText.replace(/\s+/g, ' ')) : null; }).catch(() => null); }
+    if (!kept) { await p.screenshot({ path: OUT + '/16-fancy-kept-when-busy.jpg', type: 'jpeg', quality: 60, fullPage: true });
+      console.log('MKS', JSON.stringify(await p.$$eval('.mk', l => l.map(e => [e.className, (e.querySelector('.mkh')?.innerText || '').slice(0, 40), [...e.querySelectorAll('.run')].map(r => r.className + '|' + (r.dataset.suspLabel || '') + '|' + r.innerText.replace(/\s+/g, ' ').slice(0, 40))]))));
+      console.log('VIEW', (await p.$eval('#view', x => x.innerText)).slice(0, 1500).replace(/\s+/g, ' ')); }
+    ok(!!kept, 'exchange busy (429): Fancy lines stay on screen, locked, with Rates paused: ' + JSON.stringify(kept));
+    await p.$$eval('.mk', l => l.find(e => /^Fancy/.test(e.querySelector('.mkh')?.innerText || ''))?.scrollIntoView({ block: 'start' })); await p.evaluate(() => window.scrollBy(0, -80)); await wait(300);
+    await p.screenshot({ path: OUT + '/16-fancy-kept-when-busy.jpg', type: 'jpeg', quality: 72 });
+    [st, j] = await api('/api/bet', { mid: MID, mk: 'sbf301', kind: 'yes', line: 49, rate: 100, stake: '100' }, token);
+    ok(st >= 400, 'no points go on a Fancy line while the exchange is busy: ' + st);
+    fs.writeFileSync(path.join(dir, 'book-state'), 'OPEN'); await wait(4000);
     // Super Admin declares the 6 over line and voids the 10 over line
     const ownerToken = (await (await fetch(B + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: 'owner1', password }) })).json()).token;
     const own = await browser.newContext({ ...devices['iPhone 13'], hasTouch: true });

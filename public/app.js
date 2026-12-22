@@ -687,7 +687,7 @@ function fixtureStrip() {
 window.addEventListener?.('resize',()=>{if(st.tab==='home'&&(ME||GUEST))render();});
 function nav() {
   if (!$('#sport-directory').innerHTML) filterSports('');
-  const filters=[['inplay','In-Play','🔴'],['upcoming','Upcoming','📅'],['all','Cricket'],['football','Football / Soccer'],['volleyball','Volleyball'],['badminton','Badminton'],['kho-kho','Kho Kho'],['tennis','Tennis'],['done','Results','✓']];
+  const filters=[['inplay','In-Play','<i class="ht-live"></i>'],['upcoming','Upcoming','<svg class="ht-ico" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4M8 14h3"/></svg>'],['all','Cricket'],['football','Football / Soccer'],['volleyball','Volleyball'],['badminton','Badminton'],['kho-kho','Kho Kho'],['tennis','Tennis'],['done','Results','<svg class="ht-ico" viewBox="0 0 24 24"><path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4v1.5A3.5 3.5 0 0 0 7.5 11M17 6h3v1.5a3.5 3.5 0 0 1-3.5 3.5M12 14v3M8.5 20h7M9.5 17h5"/></svg>']];
   const active=st.tab==='home'?homeFilter():null;
   const sports=$('#sports');
   if(!sports.innerHTML||sports._active!==active){
@@ -1260,7 +1260,7 @@ function match() {
   // Fancy / Session lines from the exchange feed: shown read-only when this viewer cannot place
   const fancyBox=mm=>{const f=mm.fancy;if(!f||!Array.isArray(f.rows))return '';
     if(!f.rows.length)return `<div class="mk fancy-view"><div class="mkh">Fancy / Session<small>${f.state==='error'?'Fancy lines not available from the exchange right now':'No fancy lines open right now'}</small></div></div>`;
-    return `<div class="mk fancy-view"><div class="mkh">Fancy / Session<small>Live lines · view only</small></div><div class="fhd"><span>Session</span><span class="no">NO</span><span class="yes">YES</span></div>${f.rows.map(r=>`<div class="run ${r.susp?'susp':''}"><div class="n">${esc(r.n)}${r.susp&&r.status?`<small class="fancy-state">${esc(r.status)}</small>`:''}</div><div class="fx no"><b>${r.no??'—'}</b><small>${r.noRate??''}</small></div><div class="fx yes"><b>${r.yes??'—'}</b><small>${r.yesRate??''}</small></div></div>`).join('')}</div>`;};
+    return `<div class="mk fancy-view"><div class="mkh">Fancy / Session<small>Live lines · view only</small></div><div class="fhd"><span>Session</span><span class="no">NO</span><span class="yes">YES</span></div>${f.rows.map(r=>`<div class="run ${r.susp?'susp':''}"${r.susp?` data-susp-label="${esc(String(r.status||'Suspended').toUpperCase())}"`:''}><div class="n">${esc(r.n)}${r.susp&&r.status?`<small class="fancy-state">${esc(r.status)}</small>`:''}</div><div class="fx no"><b>${r.no??'—'}</b><small>${r.noRate??''}</small></div><div class="fx yes"><b>${r.yes??'—'}</b><small>${r.yesRate??''}</small></div></div>`).join('')}</div>`;};
   const view=details=>matchTvDock(m,frame,placeholder)+'<div class="match-tv-details">'+details+tvLinks+'</div>';
   const lockedMarkets=!GUEST&&ME?.role==='user'&&(m.markets??[]).length>0&&!isClosed(m)&&(freshExchange(m)||m.heldOdds===true||m.susp);
   if (m.oddsSource==='exchange'&&(GUEST||!mayPick(m)&&!lockedMarkets)) return view(h+(GUEST&&freshExchange(m)&&!m.susp?reviewOdds(m,'exchange'):'')+fancyBox(m)+fancyDeclareBox(m));
@@ -2152,7 +2152,7 @@ function tvChannels(){const d=$('#sport-drawer');if(d)d.open=false;st.tv=false;g
 function tvPick(id){if(!TVCH.list?.some(c=>c.id===id))return;TVCH.sel=id;st.tv=true;render();scrollTo(0,0);}
 const chGroups=list=>{const g=new Map();for(const c of list){const k=c.group||'Channels';if(!g.has(k))g.set(k,[]);g.get(k).push(c);}return [...g];};
 function tvChannelsV(){
-  const head='<h2>📺 Live TV channels</h2>';
+  const head='<h2 class="tv-head"><svg class="ht-ico" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12.5" rx="2.5"/><path d="M8.5 2.5 12 6l3.5-3.5M9 21h6"/></svg>Live TV channels</h2>';
   if(!TVCH.list)return head+'<div class="card empty" role="status">Loading channels…</div>';
   const sel=TVCH.list.find(c=>c.id===TVCH.sel)||null;
   const frame=sel&&st.tv?`<div class="tvbox tvauto"><iframe title="Live TV" src="/live-tv.html?ch=${encodeURIComponent(sel.id)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>`:'';
@@ -2501,7 +2501,7 @@ function sideTree(query=''){
       ${L.length?L.map(l=>{const k=s.id+'|'+l.league,o=q?true:!!sideOpen.get(k),lv2=l.matches.filter(m=>m.live).length;return `<details class="sn-l"${o?' open':''} ontoggle="S.sideToggle(this.dataset.k,this.open)" data-k="${esc(k)}"><summary><span>${esc(l.league)}</span><b class="sn-n${lv2?' live':''}">${l.matches.length}</b></summary>${l.matches.slice(0,40).map(m=>row(s.id,m)).join('')}</details>`}).join(''):'<p class="sn-empty">No matches right now.</p>'}</details>`;
   };
   const none=[...new Set([...(SPORTS.noFeed||[]),'kho-kho'])].filter(id=>!SPORTS.sports.some(s=>s.id===id)&&(!q||id.includes(q))).map(id=>{const nm=(SPORT_DIRECTORY.find(([k])=>k===id)||[id,id])[1];return `<div class="sn-off">${sportMark(id)}<span>${esc(nm)}</span><small>No free live feed</small></div>`}).join('');
-  return `${ME&&!GUEST?`<button type="button" class="sn-inplay sn-tv${st.tab==='tv'?' on':''}" onclick="S.tvChannels()"><span>📺 Live TV channels</span></button>`:''}<button type="button" class="sn-inplay${st.tab==='home'&&homeFilter()==='inplay'?' on':''}" onclick="S.sport('inplay')"><span>🔴 In-Play</span>${live?`<b class="sn-n live">${live}</b>`:''}</button>${SPORTS.sports.map(sport).join('')}${none?`<div class="sn-head">Not connected yet</div>${none}`:''}`;
+  return `${ME&&!GUEST?`<button type="button" class="sn-inplay sn-tv${st.tab==='tv'?' on':''}" onclick="S.tvChannels()"><svg class="ht-ico" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12.5" rx="2.5"/><path d="M8.5 2.5 12 6l3.5-3.5M9 21h6"/></svg><span>Live TV channels</span></button>`:''}<button type="button" class="sn-inplay${st.tab==='home'&&homeFilter()==='inplay'?' on':''}" onclick="S.sport('inplay')"><i class="ht-live"></i><span>In-Play</span>${live?`<b class="sn-n live">${live}</b>`:''}</button>${SPORTS.sports.map(sport).join('')}${none?`<div class="sn-head">Not connected yet</div>${none}`:''}`;
 }
 function paintSide(){const el=$('#sidenav');if(!el)return;const html=`<div class="sn-title">Sports</div>`+sideTree();if(el._h!==html){el._h=html;el.innerHTML=html;}}
 function sideToggle(k,open){sideOpen.set(k,!!open);}
