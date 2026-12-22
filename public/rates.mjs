@@ -22,7 +22,7 @@ export function winProb(st) {
   }
   const tgt = st.target || s[0].r + 1, need = tgt - s[1].r, bl = N - s[1].b, wk = 10 - s[1].w;
   if (need <= 0) return 0; if (bl <= 0 || wk <= 0) return 1;
-  const cap = bl / 6 * (N >= 300 ? 5.4 + wk * 0.22 : 7.4 + wk * 0.38) * (wk < 3 ? 0.72 : 1);
+  const cap = bl / 6 * (N >= 300 ? 4.8 + wk * 0.15 : 6.0 + wk * 0.15) * (wk < 3 ? 0.72 : 1);
   return 1 / (1 + Math.exp((cap - need) / (9 + bl / 10)));
 }
 // Player run lines: stored on the match so every viewer sees the same line.
