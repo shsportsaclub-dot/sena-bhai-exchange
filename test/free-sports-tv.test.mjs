@@ -34,6 +34,8 @@ test('only official free sports channels from the broadcaster\'s own delivery pa
   const ok = screenFree(parseM3U(LIST));
   assert.deepEqual(ok.map(c => c.name), ['Cricket Gold', 'ACC Digital Network', 'CBS Sports Golazo Network', 'ATG Live']);
   assert.equal(ok[0].logo, 'https://example.org/cg.png');
+  const paid = l => screenFree(parseM3U('#EXTM3U\n#EXTINF:-1 group-title="Sports",' + l + '\nhttps://x.amagi.tv/playlist.m3u8\n')).length;
+  for (const n of ['Premier Sports', 'TyC Sports', 'Tennis Channel', 'beIN SPORTS XTRA']) assert.equal(paid(n), 0, n + ' is a paid channel');
 });
 
 test('playable needs a real playlist and permission for another website to play it', async () => {

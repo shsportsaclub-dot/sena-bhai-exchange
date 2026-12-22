@@ -145,7 +145,7 @@ export function screen(entries, allowHosts = []) {
 // tokens, faked headers, geo-locks, "not 24/7" and paid broadcaster names are left out. Each one must also answer
 // with a real playlist and allow playback from another website (CORS) before it is listed.
 export const FREE_DELIVERY_HOSTS = ['amagi.tv', 'dai.google.com', 'linear.zype.com', 'sofast.tv', 'wurl.tv', 'wurl.com', 'akamaized.net', 'akamaihd.net', '3catdirectes.cat', 'infomaniak.com', '30a-tv.com'];
-const PAID_NAMES = /\b(star ?sports|sony|ten ?\d|willow|hotstar|sky ?sports|tnt ?sports|bt ?sport|bein|espn|dazn|fox ?sports|supersport|ptv ?sports|a ?sports|geo ?super|fancode|eurosport|canal\+|arena ?sport|digi ?sport|alkass|ssc|optus|kayo|viaplay|nova ?sport|polsat|setanta|match!|cctv)/i;
+const PAID_NAMES = /\b(star ?sports|sony|ten ?\d|willow|hotstar|sky ?sports|tnt ?sports|bt ?sport|bein|espn|dazn|fox ?sports|supersport|ptv ?sports|a ?sports|geo ?super|fancode|eurosport|canal\+|arena ?sport|digi ?sport|alkass|ssc|optus|kayo|viaplay|nova ?sport|polsat|setanta|match!|cctv|premier ?sports|tyc ?sports|tennis ?channel)/i;   // paid channels even when a free-looking copy turns up
 export function screenFree(entries) {
   const ok = [];
   for (const e of entries) {
