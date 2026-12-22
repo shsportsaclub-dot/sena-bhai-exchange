@@ -122,6 +122,22 @@ const journal = () => ({ journal: { started: true, ended: false, checkedAt: f.ch
     ok(await day.evaluate(() => document.documentElement.dataset.matchTheme === 'day'), 'score panel in Day mode');
     await wait(500); await day.screenshot({ path: OUT + '/07-score-panel-day.jpg', type: 'jpeg', quality: 72 });
     await phone.close();
+
+    // Super Admin: the live odds key field (paste once, never shown again)
+    const ownerToken = (await (await fetch(B + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: 'owner1', password }) })).json()).token;
+    const own = await browser.newContext({ ...devices['iPhone 13'], hasTouch: true });
+    await own.route(/espncdn|youtube|googlevideo|jsdelivr|unpkg|yorker99/, r => r.abort());
+    await own.addInitScript(t => { try { localStorage.setItem('sb_tok', t); } catch {} }, ownerToken);
+    const a = await own.newPage();
+    await a.goto(B + '/'); await a.waitForSelector('#tabs:not([hidden])', { timeout: 20000 });
+    await a.waitForSelector('#splash', { state: 'detached', timeout: 8000 }).catch(() => {});
+    await a.evaluate(() => S.go('admin'));
+    await a.waitForSelector('#odds-key', { timeout: 20000 });
+    await a.waitForFunction(() => /No key yet/.test(document.querySelector('#odds-key')?.textContent || ''), null, { timeout: 15000 });
+    ok(await a.$eval('#odds-key-input', e => e.type === 'password'), 'Super Admin sees the live odds key field; the key is typed hidden');
+    await a.$eval('#odds-key', e => e.scrollIntoView({ block: 'center' })); await wait(300);
+    await a.screenshot({ path: OUT + '/08-super-admin-odds-key.jpg', type: 'jpeg', quality: 72 });
+    await own.close();
     console.log('pictures in ' + OUT);
   } finally { await browser?.close(); srv.kill(); up.close(); }
 })().catch(e => { console.error(e); process.exit(1); });

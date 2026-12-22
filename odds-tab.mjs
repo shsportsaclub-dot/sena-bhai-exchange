@@ -39,15 +39,19 @@ const liveFixtures=(fixtures,at)=>fixtures.filter(m=>!m.demo&&!marketClosed(m)&&
   m.teams.length===2&&m.teams.every(t=>typeof t.n==='string'&&t.n)&&typeof m.time==='string'&&cricketOddsKey(m));
 const open=(m,at)=>!(m.susp===true || (typeof m.susp==='number'&&m.susp>at));
 
-export function createOddsTab({enabled=false,key,now=Date.now,fetchImpl=fetch}={}){
-  const configured=!!(enabled&&key?.trim());
-  const engines=new Map();
+export function createOddsTab({enabled=false,key,plan=null,now=Date.now,fetchImpl=fetch}={}){
+  // key may be a function, so a key the Super Admin saves takes effect without a restart
+  const keyNow=()=>{const k=typeof key==='function'?key():key;return typeof k==='string'?k.trim():'';};
+  const isOn=()=>!!(enabled&&keyNow());
+  const engines=new Map();let engineKey='';
   function engine(keyName){
+    const k=keyNow();if(k!==engineKey){engines.clear();engineKey=k;}
     if(!engines.has(keyName))engines.set(keyName,makeExchangeOdds({
-      url:configured?URL(keyName):undefined,key:key?.trim(),exchangeKey:'betfair_ex_uk',sportKey:keyName,now,fetchImpl
+      url:k?URL(keyName):undefined,key:k,exchangeKey:'betfair_ex_uk',sportKey:keyName,now,fetchImpl
     }));
     return engines.get(keyName);
   }
+  const check=k=>{const e=engine(k);plan?.take(k,now());return e.refresh().finally(()=>plan?.note(e.diagnostics()));};
   let count=0,last=-Infinity,day='',pending=null,automaticCount=0,lastAuto=-Infinity;
   const lastByKey=new Map();
   const date=at=>new Date(at).toISOString().slice(0,10);
@@ -56,7 +60,16 @@ export function createOddsTab({enabled=false,key,now=Date.now,fetchImpl=fetch}={
   async function read(getMatches,refresh=false,mid=null){
     let at=now();resetDay(at);
     const automatic=refresh==='auto';
-    if(configured&&(refresh===true||automatic)){
+    const configured=isOn();
+    if(configured&&(refresh===true||automatic)&&plan?.paid()){
+      // paid plan: check every live competition (and the one asked about) as often as the plan allows
+      if(pending)await pending;
+      else{
+        const due=[...new Set(liveFixtures(getMatches(),at).filter(m=>open(m,at)&&(m.started||m.id===mid)).map(cricketOddsKey))]
+          .filter(k=>plan.nextAt(k,at)===null).slice(0,3);
+        if(due.length){last=at;pending=Promise.all(due.map(check)).finally(()=>{pending=null;});await pending;}
+      }
+    }else if(configured&&(refresh===true||automatic)){
       if(pending)await pending;
       else if(at>=next(at)&&(!automatic||(automaticCount<AUTO_MAX&&at-lastAuto>=AUTO_INTERVAL))){
         let candidates=liveFixtures(getMatches(),at).filter(m=>open(m,at)&&(!mid||m.id===mid));
@@ -72,7 +85,7 @@ export function createOddsTab({enabled=false,key,now=Date.now,fetchImpl=fetch}={
           last=at;count+=slots.length;
           if(automatic){lastAuto=at;automaticCount+=slots.length;}
           for(const k of slots)lastByKey.set(k,at);
-          pending=Promise.all(slots.map(k=>engine(k).refresh())).finally(()=>{pending=null;});
+          pending=Promise.all(slots.map(check)).finally(()=>{pending=null;});
           await pending;
         }
       }
@@ -88,8 +101,9 @@ export function createOddsTab({enabled=false,key,now=Date.now,fetchImpl=fetch}={
         updatedAt:q?q.expiresAt-FRESH:null,expiresAt:q?.expiresAt??null,
         runners:q?q.market.run.map(x=>({name:x.n,back:x.b[0],lay:x.l[0]})):null};
     });
+    const paidNext=plan?.paid()?Math.min(...[...byKey.keys()].map(k=>plan.nextAt(k,at)??at)):null;
     return {configured,checkedAt:at,lastAttemptAt:Number.isFinite(last)?last:null,
-      retryAt:configured&&next(at)>at?next(at):null,matches};
+      retryAt:!configured?null:plan?.paid()?(Number.isFinite(paidNext)&&paidNext>at?paidNext:null):next(at)>at?next(at):null,matches};
   }
-  return {read,configured,diagnostics:()=>[...engines].flatMap(([sportKey,e])=>{const status=e.diagnostics();return status?[{sportKey,...status}]:[];})};
+  return {read,get configured(){return isOn();},diagnostics:()=>[...engines].flatMap(([sportKey,e])=>{const status=e.diagnostics();return status?[{sportKey,...status}]:[];})};
 }

@@ -1768,6 +1768,7 @@ async function admin() {
     if (epoch !== sessionEpoch || request !== accountsRequest || !management()) return;
     ADM = data;
     if(!BOTCFG)await loadBot();
+    await loadOddsKey();
     if (request !== accountsRequest || epoch !== sessionEpoch || st.tab !== 'admin') return;
     render();
   } catch (e) {
@@ -1835,6 +1836,32 @@ function focusCredential(){
 /* ---------- Super Admin contact and internal chat bot editor ---------- */
 let BOTCFG = null, botLang = 'en';
 async function loadBot(){ try{BOTCFG=await api('/api/admin/bot');}catch{BOTCFG=null;} }
+/* ---------- Live odds key (Super Admin): paste the paid The Odds API key; it is never shown again ---------- */
+let ODDSKEY=null;
+async function loadOddsKey(){ if(ME?.role!=='super')return; try{ODDSKEY=await api('/api/admin/odds-key');}catch{ODDSKEY=null;} }
+function oddsKeyV(){
+  if(ME?.role!=='super')return '';
+  const k=ODDSKEY,st=k?.status||{};
+  const line=!k?'Checking…':k.source==='none'?'No key yet. Live Back/Lay rates are off.':
+    (k.source==='saved'?'Saved key':'Server key')+(k.ending?' ending '+esc(k.ending):'')+
+    (st.plan==='paid'?' · Paid plan · '+fmt(st.remaining??0)+' credits left'+(st.checkEverySeconds?' · rates checked every '+st.checkEverySeconds+' s':''):
+     st.plan==='free'?' · Free plan · '+fmt(st.remaining??0)+' credits left (few checks a day)':' · Plan shows after the first check');
+  return `<div class="form odds-key" id="odds-key"><label for="odds-key-input">Live odds key (The Odds API)</label>
+    <p class="sub" role="status">${line}</p>
+    <div class="two"><input id="odds-key-input" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the API key from your The Odds API account"><button class="mini-btn" type="button" onclick="S.adm.saveOddsKey(this)">Save key</button></div>
+    ${k?.source==='saved'?'<button class="mini-btn danger" type="button" onclick="S.adm.removeOddsKey(this)">Remove saved key</button>':''}</div>`;
+}
+S.adm.saveOddsKey=async button=>{
+  const input=$('#odds-key-input'),key=input?.value.trim();if(!key)return toast('Paste the API key first');
+  button.disabled=true;
+  try{ODDSKEY=await api('/api/admin/odds-key',{key});input.value='';render();toast('Live odds key saved');}
+  catch(e){toast(e.message);button.disabled=false;}
+};
+S.adm.removeOddsKey=async button=>{
+  button.disabled=true;
+  try{ODDSKEY=await api('/api/admin/odds-key',{remove:true});render();toast('Saved key removed');}
+  catch(e){toast(e.message);button.disabled=false;}
+};
 function myWhatsAppV(){
   return ME.role==='super'?`<div class="form" id="my-whatsapp"><label for="my-wa">My WhatsApp contact number</label><div class="two"><input id="my-wa" type="tel" value="${esc(ME.mobile||'')}" placeholder="10 digits or + country code"><button class="mini-btn" type="button" onclick="S.adm.myWhatsApp(this)">Save</button></div></div>`:'';
 }
@@ -1887,7 +1914,7 @@ S.adm.botReset=async button=>{
 function adminV() {
   if(ME.helplineLocked)return helplineRecoveryV();
   const owner = ME.role === 'super';
-  const heading = `<h2>${owner ? 'Super Admin Panel' : 'Admin Panel'}</h2>${myWhatsAppV()}${botEditorV()}`;
+  const heading = `<h2>${owner ? 'Super Admin Panel' : 'Admin Panel'}</h2>${myWhatsAppV()}${oddsKeyV()}${botEditorV()}`;
   const retry = `<div class="card" role="alert">${esc(accountsError)} <button type="button" class="mini-btn" onclick="S.go('admin')">Retry</button></div>`;
   if (!ADM) return heading + (accountsError ? retry : '<div class="card empty" role="status">Loading accounts…</div>');
   const admins = ADM.users.filter(u => u.role === 'admin');
