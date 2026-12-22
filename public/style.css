@@ -791,3 +791,12 @@ html[data-match-theme=day] .wa-options button,html[data-match-theme=day] .wa-qui
 @keyframes htpulse{50%{opacity:.35}}
 [data-match-theme=day] .home-tab{background:#e0f1f5;color:#174a58;border-color:#9bc6d0}[data-match-theme=day] .home-tab.on{background:#fff3c4;border-color:#c79100}
 .compact-side .mc-placeholder+.compact-team-code{display:none}.compact-side .mc-logo.mc-placeholder{font-size:clamp(16px,5vw,22px);border-radius:12px}
+/* Fancy / Session lines (view only) */
+.fancy-view .run{display:grid;grid-template-columns:1fr 74px 74px;gap:6px;align-items:center}
+.fancy-view .fhd{display:grid;grid-template-columns:1fr 74px 74px;gap:6px}
+.fancy-view .fhd span{text-align:center}.fancy-view .fhd span:first-child{text-align:left}
+.fancy-view .fx{text-align:center;border-radius:8px;padding:5px 0;color:#111;line-height:1.1}
+.fancy-view .fx b{display:block;font-size:16px}.fancy-view .fx small{display:block;font-size:11px;opacity:.75}
+.fancy-view .fx.no{background:#f9c9d4}.fancy-view .fx.yes{background:#b9dcff}
+.fancy-view .run.susp .fx{opacity:.45}
+.fancy-view .fancy-state{display:block;font-size:11px;color:#f5a524;font-weight:700}

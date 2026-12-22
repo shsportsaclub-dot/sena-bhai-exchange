@@ -2,7 +2,7 @@
 // so matching, freshness and the Back/Lay checks stay exactly as they are for The Odds API.
 // Docs: competition-list/{sport} → event-list/{sport}/{competition} → market-all-list/{event} → listMarketBook (10 markets per call).
 import {exchangeTeamKey} from './exchange-odds.mjs';
-const LIST_TTL=300_000, LIMIT=4*1024*1024, WINDOW_BEFORE=36*3600_000;
+const FANCY_TTL=5_000, LIST_TTL=300_000, LIMIT=4*1024*1024, WINDOW_BEFORE=36*3600_000;
 // Betfair event type ids, which Sportbex uses as sportId
 export const SPORTBEX_SPORTS={cricket:4,football:1,soccer:1,tennis:2,basketball:7522,hockey:7524,baseball:7511,rugby:5};
 export const SPORTBEX_TRIAL='https://trial-api.sportbex.com';
@@ -33,6 +33,25 @@ export function sportbexToEvents(events,markets,books,{sportKey='sportbex',at=Da
   }
   return out;
 }
+
+// Fancy / Session lines from Sportbex's cricket fancy feed. Each line has a NO (lay) and YES (back) run line with its rate.
+// The feed sends some rows as JSON text, so parse those again. Rows with no name or no line are left out.
+export function sportbexFancy(raw){
+  const list=Array.isArray(raw?.fancy)?raw.fancy:Array.isArray(raw?.data?.fancy)?raw.data.fancy:[];
+  const num=v=>{const n=Number(v);return Number.isFinite(n)&&n>0?n:null;};
+  const out=[];
+  for(const item of list){
+    let r=item;if(typeof r==='string'){try{r=JSON.parse(r);}catch{continue;}}
+    if(!r||typeof r!=='object')continue;
+    const name=String(r.RunnerName??'').trim();if(!name||name.length>80)continue;
+    const no=num(r.LayPrice1),yes=num(r.BackPrice1);
+    const status=String(r.GameStatus??'').trim();
+    out.push({key:'sbf'+String(r.SelectionId??out.length).replace(/[^\w-]/g,''),n:name,no,noRate:num(r.LaySize1),yes,yesRate:num(r.BackSize1),
+      susp:!!status&&!/^(active|open)?$/i.test(status)||no==null&&yes==null,status:status||null,kind:String(r.gtype??'').trim()||null});
+  }
+  return out.slice(0,60);
+}
+
 export function createSportbexFeed({base,key='',sport='cricket',ahead=sport==='cricket'?7*86400_000:6*3600_000,fetchImpl=fetch,now=Date.now}={}){
   const root=sportbexBase(typeof base==='function'?base():base), sportId=SPORTBEX_SPORTS[sport];
   const headers={accept:'application/json',...(key?{'sportbex-api-key':key}:{})};
@@ -88,7 +107,31 @@ export function createSportbexFeed({base,key='',sport='cricket',ahead=sport==='c
       return pair===want&&Number.isFinite(o)&&Math.abs(o-t)<=12*3600_000;});
     return hits.length===1?String(lists.events.get(String(hits[0].eventId)).openDate):time;
   }
-  return {configured:!!root&&!!sportId,respond,alignTime,reset(){lists={at:-Infinity,events:new Map(),markets:[]};}};
+  // The exchange event for two team names near a start time (exactly one match), or null.
+  function eventFor(names,time){
+    const t=Date.parse(/[zZ]|[+-]\d\d:\d\d$/.test(time||'')?time:time+'Z');if(!Number.isFinite(t)||names.length!==2)return null;
+    const want=names.map(exchangeTeamKey).sort().join('|');
+    const hits=lists.markets.filter(m=>{const ev=lists.events.get(String(m.eventId)),o=Date.parse(ev?.openDate);
+      const pair=(m.runners||[]).map(r=>teamName(r.runnerName)).filter(n=>n!=='Draw').map(exchangeTeamKey).sort().join('|');
+      return pair===want&&Number.isFinite(o)&&Math.abs(o-t)<=12*3600_000;});
+    return hits.length===1?String(hits[0].eventId):null;
+  }
+  const fancyCache=new Map(); // event id -> {at, answer}
+  async function fancy(names,time){
+    if(sport!=='cricket'||!root)return {state:'off',rows:[]};
+    const at=now();
+    if(at-lists.at>=LIST_TTL){try{await loadLists(at);}catch(e){return {state:'error',httpStatus:e?.status??null,rows:[]};}}
+    const id=eventFor(names,time);if(!id)return {state:'no-event',rows:[]};
+    const hit=fancyCache.get(id);if(hit&&at-hit.at<FANCY_TTL)return hit.answer;
+    let answer;
+    try{const raw=await get('/api/betfair/fancy-bookmaker-odds/'+encodeURIComponent(id));const rows=sportbexFancy(raw);
+      answer={state:rows.length?'ok':'empty',rows,at};}
+    catch(e){answer={state:'error',httpStatus:e?.status??null,rows:[],at};}
+    fancyCache.set(id,{at,answer});
+    for(const [k,v] of fancyCache)if(at-v.at>60_000)fancyCache.delete(k);
+    return answer;
+  }
+  return {configured:!!root&&!!sportId,respond,alignTime,fancy,reset(){lists={at:-Infinity,events:new Map(),markets:[]};}};
 }
 
 // One Sportbex account for the whole site: a reader per sport, made when first needed.
