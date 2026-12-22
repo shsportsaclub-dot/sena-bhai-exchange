@@ -188,7 +188,7 @@ S.togglePassword=(id,button)=>{
 };
 function ownerSetup(ticket) {
   $('#sport-drawer').open = false; $('#sport-drawer').hidden = $('#mc-theme').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true;
-  $('#view').innerHTML = `<form class="login" id="owner-setup"><img src="logo.png?art=seena-exchange" alt=""><h2>Set up Super Admin</h2>
+  $('#view').innerHTML = `<form class="login" id="owner-setup"><img src="logo.png?art=seena-exchange-v3" alt=""><h2>Set up Super Admin</h2>
     <p>New login ID: <b>superadmin</b></p>
     <p>This resets Sena Bhai Exchange’s old accounts, points, history and saved settings. It does not reset Scoring Heroes.</p>
     <label for="new-owner-password">New password</label>${passwordInput('new-owner-password','autocomplete="new-password" minlength="10" maxlength="128" required placeholder="10+ characters, capital letter, number"')}
@@ -226,7 +226,7 @@ async function boot(notice = '') {
     }
   }
   let need = false; try { need = (await api('/api/setup')).needAdmin; } catch { }
-  $('#view').innerHTML = `<div class="login"><img src="logo.png?art=seena-exchange" alt=""><h2 style="justify-content:center">${need ? 'Create the main admin' : 'Login'}</h2>
+  $('#view').innerHTML = `<div class="login"><img src="logo.png?art=seena-exchange-v3" alt=""><h2 style="justify-content:center">${need ? 'Create the main admin' : 'Login'}</h2>
   ${need ? '<input id="nm" placeholder="Your name" autocomplete="name">' : ''}<input id="uid" placeholder="User ID (name or email, no spaces)" autocapitalize="none" autocomplete="username">${passwordInput('pw','placeholder="Password" autocomplete="'+(need?'new-password':'current-password')+'"')}
   ${need?'':`<div id="player-sign-in-pin" hidden><label for="sign-in-code-entry">Enter the code shown below</label><div class="screen-code-row"><output id="sign-in-code-display" aria-live="polite" hidden></output><button type="button" class="mini-btn" id="sign-in-code-refresh">Generate PIN</button></div>
   <input id="sign-in-code-entry" inputmode="numeric" maxlength="6" autocomplete="off" disabled aria-describedby="screen-code-note"><p id="screen-code-note" class="sub">Generate the on-screen PIN. Not an SMS code.</p></div>`}
@@ -539,7 +539,7 @@ function scoreBannerHTML(m){
 }
 
 /* ---------- navigation ---------- */
-function go(tab, f) { if (ME?.helplineLocked&&tab!=='admin')return; if (tab === 'arcade' || (['admin','review'].includes(tab) && !management()) || (management() && !['admin','review','ledger','board','odds'].includes(tab)) || (GUEST && !['home','bets','ledger','rules'].includes(tab))) return; if(tab!=='admin'&&st.tab==='admin')NEWCRED=null; st.tab = tab; if (tab === 'odds') ODDS = {busy:true,data:null,error:false,retryReady:false}; if(tab==='bets') {if(f==null)BETS_PAGE={};st.betFilter=['open','settled'].includes(f)?f:'all';} else if (tab === 'home') st.filter = f ?? null; if (tab !== 'match') { st.mid = null; CUR = null; } slipClose(); render(); scrollTo(0, 0); if (tab === 'home' || tab === 'review') loadList(); if (GUEST) return; if (tab === 'bets') bets(); if (tab === 'board') board(); if (tab === 'admin') admin(); if (tab === 'ledger') loadLedger(); if (tab === 'odds') loadOdds(); }
+function go(tab, f) { if (ME?.helplineLocked&&tab!=='admin')return; if (tab === 'arcade' || (['admin','review'].includes(tab) && !management()) || (management() && !['admin','review','ledger','board','odds','tv'].includes(tab)) || (GUEST && !['home','bets','ledger','rules'].includes(tab))) return; if(tab!=='admin'&&st.tab==='admin')NEWCRED=null; st.tab = tab; if (tab === 'odds') ODDS = {busy:true,data:null,error:false,retryReady:false}; if(tab==='bets') {if(f==null)BETS_PAGE={};st.betFilter=['open','settled'].includes(f)?f:'all';} else if (tab === 'home') st.filter = f ?? null; if (tab !== 'match') { st.mid = null; CUR = null; } slipClose(); render(); scrollTo(0, 0); if (tab === 'home' || tab === 'review') loadList(); if (GUEST) return; if (tab === 'bets') bets(); if (tab === 'board') board(); if (tab === 'admin') admin(); if (tab === 'ledger') loadLedger(); if (tab === 'odds') loadOdds(); }
 function open(id) { if (management()) return; if(oddsChangeNoticeId!==id)oddsChangeNoticeId=null; matchOddsRefresh=null; USED=0; slipClose(); matchViewEpoch++; st.virtual = false; st.tv = true; st.tab = 'match'; st.mid = id; CUR = null; activeBallBanner = null; render(); scrollTo(0, 0); return loadMatch(); }
 async function openHomeQuote(event, button) {
   event.stopPropagation();
@@ -1678,7 +1678,7 @@ function adminV() {
     <label for="mobile-number">Mobile number (optional)</label><input id="mobile-number" type="tel" placeholder="10 digits or + country code" autocomplete="tel">${owner?'<p class="sub">For Admin accounts, use the WhatsApp number their players may contact.</p>':''}<label for="cp">Temporary password (optional)</label>${passwordInput('cp','autocomplete="new-password" placeholder="Leave blank for a unique password"')}<div class="sub">User: 6+ characters. Admin: 10+. Both need a capital letter and a number.</div>
     <div class="err" id="cerr" role="status"></div><button class="btn" onclick="S.adm.create('user')">Create User</button> ${owner ? `<button class="btn ghost" onclick="S.adm.create('admin')">Create Admin</button>` : ''}</div>
     ${owner?'':listing}
-    ${historyV()}${owner ? liveTvAdminV() : ''}`;
+    ${historyV()}${owner ? liveTvAdminV() + iptvAdminV() : ''}`;
 }
 S.adm.filter = value => {
   const needle=value.trim().toLocaleLowerCase(),rows=[...document.querySelectorAll('[data-account-search]')];
@@ -1774,6 +1774,120 @@ S.adm.setTv = async (button, remove = false) => {
     if (remove) $('#tv-url').value = '';
   } catch (e) { msg.textContent = e.message; }
   finally { button.disabled = false; }
+};
+/* ---------- IP TV channels (users) and the Super Admin's IP TV desk ---------- */
+let TVCH={list:null,error:'',sel:''}, IPA=null;
+async function loadTvChannels(){
+  try{const j=await api('/api/iptv/channels');TVCH.list=Array.isArray(j.channels)?j.channels:[];TVCH.error='';}
+  catch(e){TVCH.error=e.message;TVCH.list=TVCH.list||[];}
+  if(st.tab==='tv')render();
+}
+function tvChannels(){const d=$('#sport-drawer');if(d)d.open=false;st.tv=true;go('tv');loadTvChannels();}
+function tvPick(id){if(!TVCH.list?.some(c=>c.id===id))return;TVCH.sel=id;st.tv=true;render();scrollTo(0,0);}
+const chGroups=list=>{const g=new Map();for(const c of list){const k=c.group||'Channels';if(!g.has(k))g.set(k,[]);g.get(k).push(c);}return [...g];};
+function tvChannelsV(){
+  const head='<h2>📺 Live TV channels</h2>';
+  if(!TVCH.list)return head+'<div class="card empty" role="status">Loading channels…</div>';
+  const sel=TVCH.list.find(c=>c.id===TVCH.sel)||null;
+  const frame=sel&&st.tv?`<div class="tvbox tvauto"><iframe title="Live TV" src="/live-tv.html?ch=${encodeURIComponent(sel.id)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>`:'';
+  const dock=sel?matchTvDock({id:'ch:'+sel.id},frame,'<div class="card empty">Live TV is off.</div>'):'';
+  const card=c=>`<button type="button" class="tvch${c.id===TVCH.sel?' on':''}" data-id="${esc(c.id)}" aria-pressed="${c.id===TVCH.sel}" onclick="S.tvPick(this.dataset.id)">${c.logo&&/^https:\/\//.test(c.logo)?`<img src="${esc(c.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`:'<span class="tvch-ico" aria-hidden="true">📺</span>'}<b>${esc(c.name)}</b>${c.test?'<small class="tvch-test">TEST</small>':'<small class="tvch-lic">LIVE</small>'}</button>`;
+  const body=`${sel?`<p class="tvch-now">Now playing: <b>${esc(sel.name)}</b>${sel.test?' · test channel, not a match':''}</p>`:'<p class="sub">Pick a channel to start watching.</p>'}
+    ${TVCH.error?`<div class="card" role="alert">${esc(TVCH.error)} <button type="button" class="mini-btn" onclick="S.tvChannels()">Retry</button></div>`:''}
+    ${chGroups(TVCH.list).map(([g,cs])=>`<section class="tvch-group"><h3>${esc(g)}</h3><div class="tvch-grid">${cs.map(card).join('')}</div></section>`).join('')}
+    <p class="sub">Test channels only check that the player works. Licensed channels appear here when the Super Admin adds them.</p>`;
+  return dock+'<div class="match-tv-details">'+head+body+'</div>';
+}
+async function loadIptvAdmin(){
+  if(ME?.role!=='super')return;
+  try{const j=await api('/api/admin/iptv');IPA={...j,msg:IPA?.msg||'',imp:IPA?.imp||null};}
+  catch(e){IPA={channels:[],own:[],links:{},msg:e.message,imp:null};}
+  if(st.tab==='admin')render();
+}
+function iptvMatchName(id){
+  const m=LIST.find(x=>x.id===id);if(m)return m.teams[0].n+' vs '+m.teams[1].n;
+  for(const s of SPORTS?.sports||[])for(const l of s.leagues)for(const x of l.matches)if(x.id===id)return s.name+' · '+(x.f||x.t);
+  return id;
+}
+function iptvMatchOptions(){
+  const cricket=LIST.filter(m=>!m.demo).map(m=>`<option value="${esc(m.id)}">${esc(m.teams[0].n)} vs ${esc(m.teams[1].n)} · ${esc(m.league)}</option>`).join('');
+  const other=(SPORTS?.sports||[]).filter(s=>s.id!=='cricket').map(s=>{const o=s.leagues.flatMap(l=>l.matches.filter(m=>!m.ended&&/^x:/.test(m.id)).slice(0,30).map(m=>`<option value="${esc(m.id)}">${esc(m.f||m.t)} · ${esc(l.league)}</option>`)).join('');return o?`<optgroup label="${esc(s.name)}">${o}</optgroup>`:'';}).join('');
+  return '<option value="">Select a real match</option>'+(cricket?`<optgroup label="Cricket">${cricket}</optgroup>`:'')+other;
+}
+function iptvAdminV(){
+  if(ME?.role!=='super')return '';
+  if(!IPA){loadIptvAdmin();return '<h2>IP TV channels</h2><div class="card empty" role="status">Loading IP TV…</div>';}
+  const own=IPA.own||[], links=Object.entries(IPA.links||{}), licensed=(IPA.channels||[]).filter(c=>!c.test);
+  const imp=IPA.imp?`<div class="iptv-result" role="status"><p><b>${IPA.imp.added.length} added</b> · ${IPA.imp.skipped.length} skipped · ${IPA.imp.found} found in the playlist</p>${IPA.imp.skipped.length?`<ul>${IPA.imp.skipped.slice(0,12).map(s=>`<li>${esc(s.name||'(no name)')}: ${esc(s.reason)}</li>`).join('')}</ul>`:''}</div>`:'';
+  return `<h2>IP TV channels</h2>
+  <div class="form iptv-desk">
+    <p class="sub">Developers: paste only stream links this site has a licence or the owner’s permission to show. Paid channels are never imported from a playlist.</p>
+    <div id="iptv-message" class="err" role="status">${esc(IPA.msg||'')}</div>
+    <h3>1 · Try any m3u8 link</h3>
+    <label for="iptv-try">Stream link (https, ends in .m3u8)</label><input id="iptv-try" type="url" placeholder="https://…/index.m3u8" autocomplete="off">
+    <button class="btn ghost" type="button" onclick="S.adm.iptvTry()">▶ Play this link</button>
+    <h3>2 · Add a licensed channel</h3>
+    <label for="iptv-name">Channel name</label><input id="iptv-name" maxlength="60" autocomplete="off">
+    <label for="iptv-url">Stream link (https, ends in .m3u8)</label><input id="iptv-url" type="url" placeholder="https://…/index.m3u8" autocomplete="off">
+    <label for="iptv-group">Group (optional)</label><input id="iptv-group" maxlength="40" placeholder="Sports" autocomplete="off">
+    <label for="iptv-logo">Logo link (optional, https)</label><input id="iptv-logo" type="url" autocomplete="off">
+    <label><input id="iptv-authorized" type="checkbox" style="width:auto"> This site has the right to show this channel.</label>
+    <button class="btn" type="button" onclick="S.adm.iptvAdd(this)">Add channel</button>
+    <h3>3 · Import an m3u playlist</h3>
+    <label for="iptv-text">Paste the playlist</label><textarea id="iptv-text" rows="5" placeholder="#EXTM3U&#10;#EXTINF:-1 group-title=&quot;Sports&quot;,Channel name&#10;https://…/index.m3u8"></textarea>
+    <label for="iptv-list-url">or its https link</label><input id="iptv-list-url" type="url" placeholder="https://…/playlist.m3u" autocomplete="off">
+    <label><input id="iptv-import-authorized" type="checkbox" style="width:auto"> This site has the right to show these channels.</label>
+    <button class="btn" type="button" onclick="S.adm.iptvImport(this)">Import channels</button>${imp}
+    <h3>4 · Attach a channel to a match</h3>
+    <label for="iptv-match">Match</label><select id="iptv-match">${iptvMatchOptions()}</select>
+    <label for="iptv-channel">Channel</label><select id="iptv-channel"><option value="">Select a licensed channel</option>${licensed.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select>
+    <p class="sub">${licensed.length?'The channel plays first in that match’s Live TV.':'Add a licensed channel first. Test channels are never attached to a match.'}</p>
+    <button class="btn" type="button" onclick="S.adm.iptvLink(this)">Attach</button>
+    ${links.length?`<ul class="iptv-list">${links.map(([mid,cid])=>`<li><span>${esc(iptvMatchName(mid))} → <b>${esc((IPA.channels||[]).find(c=>c.id===cid)?.name||cid)}</b></span><button type="button" class="mini-btn red" data-mid="${esc(mid)}" onclick="S.adm.iptvUnlink(this,this.dataset.mid)">Remove</button></li>`).join('')}</ul>`:''}
+    <h3>Channels (${own.length} licensed + test channels)</h3>
+    <ul class="iptv-list">${(IPA.channels||[]).map(c=>`<li><span><b>${esc(c.name)}</b> <small>${esc(c.group||'')}</small>${c.test?' <small class="tvch-test">TEST</small>':''}</span><span><button type="button" class="mini-btn" data-id="${esc(c.id)}" onclick="S.adm.iptvPlay(this.dataset.id)">▶ Play</button>${c.test?'':` <button type="button" class="mini-btn red" data-id="${esc(c.id)}" onclick="S.adm.iptvRemove(this,this.dataset.id)">Remove</button>`}</span></li>`).join('')}</ul>
+  </div>`;
+}
+function iptvPreview(src,title){
+  let o=$('#iptv-preview');
+  if(!o){o=document.createElement('div');o.id='iptv-preview';o.className='iptv-preview';o.setAttribute('role','dialog');o.setAttribute('aria-modal','true');document.body.append(o);}
+  o.innerHTML=`<div class="iptv-preview-box"><div class="tvbar"><span>📺 ${esc(title)}</span><button type="button" class="mini-btn" onclick="S.adm.iptvClose()">Close</button></div><div class="tvbox"><iframe title="Stream check" src="${esc(src)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div></div>`;
+  o.hidden=false;
+}
+const iptvMsg=t=>{if(IPA)IPA.msg=t;const m=$('#iptv-message');if(m)m.textContent=t;};
+S.tvChannels=tvChannels;S.tvPick=tvPick;
+S.adm.iptvClose=()=>{const o=$('#iptv-preview');if(o){o.innerHTML='';o.hidden=true;}};
+S.adm.iptvTry=()=>{const u=$('#iptv-try').value.trim();let ok=false;try{const x=new URL(u);ok=x.protocol==='https:'&&/\.m3u8$/i.test(x.pathname)&&!x.username&&!x.password;}catch{}
+  if(!ok)return iptvMsg('Use an https link that ends in .m3u8.');iptvMsg('');iptvPreview('/live-tv.html?url='+encodeURIComponent(u),'Link check');};
+S.adm.iptvPlay=id=>{const c=IPA?.channels?.find(x=>x.id===id);if(c)iptvPreview('/live-tv.html?ch='+encodeURIComponent(id),c.name);};
+S.adm.iptvAdd=async button=>{
+  button.disabled=true;
+  try{const j=await api('/api/admin/iptv/channel',{name:$('#iptv-name').value,url:$('#iptv-url').value.trim(),group:$('#iptv-group').value,logo:$('#iptv-logo').value.trim(),authorized:$('#iptv-authorized').checked});
+    IPA.msg='Channel added: '+j.channel.name;await loadIptvAdmin();}
+  catch(e){iptvMsg(e.message);}finally{button.disabled=false;}
+};
+S.adm.iptvImport=async button=>{
+  button.disabled=true;
+  try{const j=await api('/api/admin/iptv/import',{text:$('#iptv-text').value,url:$('#iptv-list-url').value.trim(),authorized:$('#iptv-import-authorized').checked});
+    IPA.imp=j;IPA.msg='';await loadIptvAdmin();}
+  catch(e){iptvMsg(e.message);}finally{button.disabled=false;}
+};
+S.adm.iptvLink=async button=>{
+  const mid=$('#iptv-match').value,channel=$('#iptv-channel').value;
+  if(!mid)return iptvMsg('Select a real match');if(!channel)return iptvMsg('Select a licensed channel');
+  button.disabled=true;
+  try{await api('/api/admin/iptv/link',{mid,channel});IPA.msg='Channel attached to '+iptvMatchName(mid);await loadIptvAdmin();}
+  catch(e){iptvMsg(e.message);}finally{button.disabled=false;}
+};
+S.adm.iptvUnlink=async(button,mid)=>{
+  if(!confirm('Remove the channel from this match?'))return;button.disabled=true;
+  try{await api('/api/admin/iptv/link',{mid,channel:''});IPA.msg='Channel removed from the match';await loadIptvAdmin();}
+  catch(e){iptvMsg(e.message);button.disabled=false;}
+};
+S.adm.iptvRemove=async(button,id)=>{
+  if(!confirm('Remove this channel? It also leaves every match it is attached to.'))return;button.disabled=true;
+  try{await api('/api/admin/iptv/channel',{id,remove:true});IPA.msg='Channel removed';await loadIptvAdmin();}
+  catch(e){iptvMsg(e.message);button.disabled=false;}
 };
 S.adm.grant = async (button, id, allocate=false) => {
   const owner=ME.role==='super';
@@ -1974,7 +2088,7 @@ function sideTree(query=''){
       ${L.length?L.map(l=>{const k=s.id+'|'+l.league,o=q?true:!!sideOpen.get(k),lv2=l.matches.filter(m=>m.live).length;return `<details class="sn-l"${o?' open':''} ontoggle="S.sideToggle(this.dataset.k,this.open)" data-k="${esc(k)}"><summary><span>${esc(l.league)}</span><b class="sn-n${lv2?' live':''}">${l.matches.length}</b></summary>${l.matches.slice(0,40).map(m=>row(s.id,m)).join('')}</details>`}).join(''):'<p class="sn-empty">No matches right now.</p>'}</details>`;
   };
   const none=[...new Set([...(SPORTS.noFeed||[]),'kho-kho'])].filter(id=>!SPORTS.sports.some(s=>s.id===id)&&(!q||id.includes(q))).map(id=>{const nm=(SPORT_DIRECTORY.find(([k])=>k===id)||[id,id])[1];return `<div class="sn-off">${sportMark(id)}<span>${esc(nm)}</span><small>No free live feed</small></div>`}).join('');
-  return `<button type="button" class="sn-inplay${st.tab==='home'&&homeFilter()==='inplay'?' on':''}" onclick="S.sport('inplay')"><span>🔴 In-Play</span>${live?`<b class="sn-n live">${live}</b>`:''}</button>${SPORTS.sports.map(sport).join('')}${none?`<div class="sn-head">Not connected yet</div>${none}`:''}`;
+  return `${ME&&!GUEST?`<button type="button" class="sn-inplay sn-tv${st.tab==='tv'?' on':''}" onclick="S.tvChannels()"><span>📺 Live TV channels</span></button>`:''}<button type="button" class="sn-inplay${st.tab==='home'&&homeFilter()==='inplay'?' on':''}" onclick="S.sport('inplay')"><span>🔴 In-Play</span>${live?`<b class="sn-n live">${live}</b>`:''}</button>${SPORTS.sports.map(sport).join('')}${none?`<div class="sn-head">Not connected yet</div>${none}`:''}`;
 }
 function paintSide(){const el=$('#sidenav');if(!el)return;const html=`<div class="sn-title">Sports</div>`+sideTree();if(el._h!==html){el._h=html;el.innerHTML=html;}}
 function sideToggle(k,open){sideOpen.set(k,!!open);}
@@ -2024,11 +2138,11 @@ function render() {
   if (!ME && !GUEST) return; nav(); wallet();
   const reminder = ME?.needsPasswordChange && !ME.helplineLocked && !PW_LATER ? '<div class="form" role="status"><b>You signed in with a temporary password.</b><p class="sub">Choose your own password, or continue and change it later.</p><button class="btn" onclick="S.adm.pwNow()">Change password</button> <button class="btn ghost" onclick="S.adm.pwLater()">Later</button></div>' : '';
   const guestAccount = GUEST && (st.tab === 'bets' || st.tab === 'ledger');
-  const html = guestAccount ? '<div class="card empty">Sign in to view your account.<br><button type="button" class="btn ghost" onclick="S.exitGuest()">Sign in</button></div>' : reminder + { home, match, smatch: smatchV, bets: betsV, ledger: ledgerV, board: boardV, rules: rulesV, admin: adminV, review: reviewV, odds: oddsV }[st.tab]();
+  const html = guestAccount ? '<div class="card empty">Sign in to view your account.<br><button type="button" class="btn ghost" onclick="S.exitGuest()">Sign in</button></div>' : reminder + { home, match, smatch: smatchV, bets: betsV, ledger: ledgerV, board: boardV, rules: rulesV, admin: adminV, review: reviewV, odds: oddsV, tv: tvChannelsV }[st.tab]();
   const openPoints=[...document.querySelectorAll?.('.mc-points[open]')??[]].map(x=>x.dataset.pointsId);
   const earlierMatch=$('#view .timeline-earlier[open]')?.dataset?.timelineMatch;
   const keepCashOutOpen = $('#view .cashout-preview')?.open;
-  const fr=(st.tab==='match'||st.tab==='smatch')&&st.tv&&$('#view .match-tv-dock iframe');
+  const fr=(st.tab==='match'||st.tab==='smatch'||st.tab==='tv')&&st.tv&&$('#view .match-tv-dock iframe');
   if(fr){
     const view=$('#view'), t=document.createElement('div');t.innerHTML=html;
     const keep=fr.closest('.match-tv-dock'), next=t.querySelector('.match-tv-dock');

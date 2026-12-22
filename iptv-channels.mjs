@@ -1,0 +1,101 @@
+// IP TV channels for Sena Bhai's Live TV.
+// - Test channels: public test streams that their owners publish for player testing. They are not matches and always
+//   carry a TEST CHANNEL label. They show the player working before any licensed channel is added.
+// - Licensed channels: added by the Super Admin, one by one or from an m3u playlist, only after confirming the right to
+//   show them on this site. Channels of paid broadcasters are never taken from a public playlist: they can be added
+//   by hand only, with that confirmation, once the site has a licence.
+import { isIP } from 'node:net';
+
+export const TEST_CHANNELS = [
+  { id: 'test-live', name: 'Akamai live test channel', group: 'Test channels', test: true,
+    url: 'https://cph-p2p-msl.akamaized.net/hls/live/2000341/test/master.m3u8',
+    note: 'Public live test stream that Akamai publishes for player testing. Not a match.' },
+  { id: 'test-apple', name: 'Apple HLS test stream', group: 'Test channels', test: true,
+    url: 'https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8',
+    note: 'Public test stream from Apple\'s HLS examples. Not a match.' },
+  { id: 'test-mux', name: 'Mux test stream', group: 'Test channels', test: true,
+    url: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
+    note: 'Public test stream from Mux (Big Buck Bunny, open licence). Not a match.' },
+];
+
+// Paid sports and entertainment broadcasters: never imported from a public playlist.
+export const PAID = /\b(star ?sports|star ?bharat|star ?plus|sony|ten ?\d|ten ?sports|willow|jio ?hotstar|hotstar|jio ?cinema|sports ?18|sky ?sports|sky ?cricket|tnt ?sports|bt ?sport|bein|espn|dazn|fox ?sports|fox ?cricket|super ?sport|ptv ?sports|a ?sports|geo ?super|fancode|zee|colors|astro|eurosport|viaplay|canal\+|optus|kayo|tsports|t ?sports|gazi|willow)\b/i;
+
+const PRIVATE = h => h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal') || !h.includes('.');
+// A stream link the player may use: https, an .m3u8 playlist, no user name or password in it, a public host.
+// A query is allowed (licensed links often carry a token).
+export function streamUrl(raw) {
+  try {
+    const u = new URL(String(raw || '').trim());
+    if (u.protocol !== 'https:' || u.username || u.password || u.hash || !/\.m3u8$/i.test(u.pathname)) return '';
+    const h = u.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+    if (isIP(h) || PRIVATE(h)) return '';
+    return u.href.length <= 600 ? u.href : '';
+  } catch { return ''; }
+}
+export function playlistUrl(raw) {
+  try {
+    const u = new URL(String(raw || '').trim());
+    const h = u.hostname.toLowerCase();
+    return u.protocol === 'https:' && !u.username && !u.password && !u.port && !isIP(h) && !PRIVATE(h) ? u.href : '';
+  } catch { return ''; }
+}
+
+const attr = (line, k) => (new RegExp(k + '="([^"]*)"', 'i').exec(line) || [])[1] || '';
+export function parseM3U(text) {
+  const out = [], lines = String(text || '').split(/\r?\n/);
+  let info = null;
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (line.startsWith('#EXTINF')) { info = { name: line.slice(line.lastIndexOf(',') + 1).trim() || attr(line, 'tvg-name'), logo: attr(line, 'tvg-logo'), group: attr(line, 'group-title') }; continue; }
+    if (line.startsWith('#')) continue;
+    out.push({ name: (info?.name || '').slice(0, 60), logo: info?.logo || '', group: (info?.group || '').slice(0, 40), url: line });
+    info = null;
+    if (out.length >= 2000) break;
+  }
+  return out;
+}
+
+// Which playlist entries may be added, and why the others are not.
+export function screenImport(entries, limit = 50) {
+  const ok = [], skipped = [], seen = new Set();
+  for (const e of entries) {
+    const name = String(e.name || '').trim();
+    if (!name) { skipped.push({ name: '(no name)', reason: 'no channel name' }); continue; }
+    if (PAID.test(name)) { skipped.push({ name, reason: 'paid channel: add it by hand only with a licence' }); continue; }
+    const url = streamUrl(e.url);
+    if (!url) { skipped.push({ name, reason: 'not an https .m3u8 link on a public host' }); continue; }
+    if (seen.has(url)) { skipped.push({ name, reason: 'same link listed twice' }); continue; }
+    if (ok.length >= limit) { skipped.push({ name, reason: 'more than ' + limit + ' channels in one import' }); continue; }
+    seen.add(url);
+    ok.push({ name, url, group: String(e.group || '').trim().slice(0, 40), logo: /^https:\/\//.test(e.logo || '') ? String(e.logo).slice(0, 400) : '' });
+  }
+  return { ok, skipped };
+}
+
+export async function fetchPlaylist(url, fetchImpl = fetch, limit = 1024 * 1024) {
+  const address = playlistUrl(url);
+  if (!address) throw new Error('Use an https playlist link on a public host');
+  const r = await fetchImpl(address, { redirect: 'error', signal: AbortSignal.timeout(10000), headers: { accept: 'audio/x-mpegurl, text/plain, */*' } });
+  if (!r.ok || !r.body) throw new Error('Playlist could not be read (HTTP ' + r.status + ')');
+  const reader = r.body.getReader(), chunks = [];
+  let bytes = 0;
+  try {
+    for (;;) { const { done, value } = await reader.read(); if (done) break; bytes += value.byteLength; if (bytes > limit) { await reader.cancel(); throw new Error('Playlist is larger than 1 MB'); } chunks.push(value); }
+  } finally { reader.releaseLock(); }
+  return Buffer.concat(chunks, bytes).toString('utf8');
+}
+
+// Channel list for viewers: test channels first, then the channels the Super Admin added. The stream links stay on the
+// server until a channel is opened.
+export function channelList(db) {
+  const own = Object.values(db.iptv?.channels || {}).map(c => ({ id: c.id, name: c.name, group: c.group || 'Licensed channels', logo: c.logo || '', test: false }));
+  return [...TEST_CHANNELS.map(({ id, name, group, test, note }) => ({ id, name, group, test, note, logo: '' })), ...own];
+}
+export function channelById(db, id) {
+  const t = TEST_CHANNELS.find(c => c.id === id);
+  if (t) return t;
+  const c = db.iptv?.channels?.[id];
+  return c ? { id: c.id, name: c.name, group: c.group || 'Licensed channels', url: c.url, test: false } : null;
+}
