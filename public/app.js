@@ -1312,7 +1312,8 @@ async function bets(older=false,query=null) {
   BETS_PAGE={...current,filter,next:before,busy:true,error:''};
   if(st.tab==='bets')render();
   try {
-    const params=new URLSearchParams({filter,from:current.from,to:current.to,limit:'100'});
+    // Match History from a match page: that match's bets only, all dates, no date range
+    const params=current.matchOnly?new URLSearchParams({filter,limit:'300'}):new URLSearchParams({filter,from:current.from,to:current.to,limit:'100'});
     if(current.mid)params.set('mid',current.mid);
     if(before)params.set('before',before);
     const j=await api('/api/mybets?'+params);
@@ -1322,7 +1323,7 @@ async function bets(older=false,query=null) {
     const matches=j.matches||[];
     const chosen=current.mid&&current.matches?.find(m=>m.id===current.mid);
     if(chosen&&!matches.some(m=>m.id===chosen.id))matches.unshift(chosen);
-    BETS_PAGE={...current,from:j.from,to:j.to,matches,filter,next:j.nextBefore,busy:false,error:''};
+    BETS_PAGE={...current,from:j.from??current.from,to:j.to??current.to,matches,filter,next:current.matchOnly?null:j.nextBefore,busy:false,error:''};
   }catch(e){
     if(epoch!==sessionEpoch||seq!==betsRequest||!ME)return;
     BETS_PAGE={...current,filter,next:before,busy:false,error:e.message};
@@ -1342,7 +1343,7 @@ S.matchHistory=mid=>{
     const before=new Date(time+19800000-9*86400000).toISOString().slice(0,10);
     defaults.from=before<istDate(-365)?istDate(-365):before;defaults.to=playedDay;
   }
-  BETS_PAGE={...defaults,mid,matches:[{id:mid,name:chosen||mid}]};
+  BETS_PAGE={...defaults,mid,matchOnly:true,matchName:chosen||mid,matches:[{id:mid,name:chosen||mid}]};
   go('bets','all');
 };
 async function board() { try { BOARD = (await api('/api/leaderboard')).top; render(); } catch { } }
@@ -1356,8 +1357,9 @@ function betsV(){
     <label for="bets-mid">Match</label><select id="bets-mid"><option value="">All matches</option>${options.map(m=>`<option value="${esc(m.id)}"${m.id===datesState.mid?' selected':''}>${esc(m.name)}</option>`).join('')}</select>
     <button class="btn" type="submit">Show history</button> <button class="btn ghost" type="button" onclick="S.historyRecent()">Last 10 days</button><p class="sub">IST · Up to 360 days per search · 100 records per page</p></form>`;
   const paging=BETS_PAGE.busy?'<p role="status" class="sub">Loading history…</p>':BETS_PAGE.error?`<p role="alert" class="err">${esc(BETS_PAGE.error)} <button class="mini-btn" onclick="S.refreshBets()">Refresh history</button></p>`:BETS_PAGE.next?'<button type="button" class="btn ghost" onclick="S.moreBets()">Load older bets</button>':'';
-  if(!BETS.length&&(BETS_PAGE.busy||BETS_PAGE.error))return dates+filters+paging;
-  return dates+filters+(mode!=='settled'? `<h2>Open bets (${o.length})</h2>${receiptGroups(o,{includeMatch:true})||'<div class="card empty">No open bets</div>'}`:'')
+  const head=datesState.matchOnly?`<div class="match-history-head"><button type="button" class="back" onclick="S.open('${esc(datesState.mid)}')">‹ Back to match</button><h2>Match History</h2><p class="sub">${esc(datesState.matchName||'')} · every bet on this match</p></div>`:dates;
+  if(!BETS.length&&(BETS_PAGE.busy||BETS_PAGE.error))return head+filters+paging;
+  return head+filters+(mode!=='settled'? `<h2>Open bets (${o.length})</h2>${receiptGroups(o,{includeMatch:true})||'<div class="card empty">No open bets</div>'}`:'')
    +(mode!=='open'?`<h2>Settled (${d.length})</h2>${receiptGroups(d,{includeMatch:true})||'<div class="card empty">Nothing settled yet</div>'}`:'')+paging;
 }
 function boardV() { const net = ME.won - ME.lost;

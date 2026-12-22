@@ -70,7 +70,7 @@ const journal = () => ({ journal: { started: true, ended: false, checkedAt: Date
     ok(j.me.pts === 5000 - 1000 - 1100 - 1000, 'points held: 1,000 + 1,100 + 1,000; balance ' + j.me.pts);
     // Match Odds show three Back and three Lay levels with volume (the exchange sends two here)
     const mo = await p.$$eval('.mk', l => l.filter(e => /^Match Odds/.test(e.querySelector('.mkh')?.innerText || '')).map(e => e.innerText.replace(/\s+/g, ' ')));
-    ok(/Melbourne Renegades 1\.26 100 1\.27 4\.4K 1\.28 10\.7K 1\.29 5/.test(mo[0] || ''), 'Match Odds show depth with volume: ' + mo[0]);
+    ok(/Melbourne Renegades 1\.27 4\.4K 1\.28 10\.7K/.test(mo[0] || '') && (await p.$$eval('.depth-cell', l => l.length)) === 8, 'Match Odds show volume under the best prices, with the deeper levels kept for wider screens: ' + mo[0]);
     // Ball running on the exchange: prices stay on screen, greyed and locked, with BALL RUNNING over them
     fs.writeFileSync(path.join(dir, 'book-state'), 'SUSPENDED');
     let held = false;
