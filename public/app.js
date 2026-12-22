@@ -1,4 +1,4 @@
-import { accountMessage,whatsAppNumber } from './account-welcome.mjs';
+import { accountMessage,whatsAppNumber,whatsAppWelcome } from './account-welcome.mjs';
 import { teamLogoSource, originalTeamDP } from './approved-team-logos.mjs';
 // Sena Bhai · Free Points Exchange (browser). Points only — no money, no buying, no transfers.
 import { ov, pointPlacementCheck, pointsQuote } from './rates.mjs';
@@ -541,7 +541,7 @@ function scoreBannerHTML(m){
 }
 
 /* ---------- navigation ---------- */
-function go(tab, f) { if (ME?.helplineLocked&&tab!=='admin')return; if (tab === 'arcade' || (['admin','review'].includes(tab) && !management()) || (management() && !['admin','review','ledger','board','odds','tv'].includes(tab)) || (GUEST && !['home','bets','ledger','rules'].includes(tab))) return; if(tab!=='admin'&&st.tab==='admin')NEWCRED=null; st.tab = tab; if (tab === 'odds') ODDS = {busy:true,data:null,error:false,retryReady:false}; if(tab==='bets') {if(f==null)BETS_PAGE={};st.betFilter=['open','settled'].includes(f)?f:'all';} else if (tab === 'home') st.filter = f ?? null; if (tab !== 'match') { st.mid = null; CUR = null; } slipClose(); render(); scrollTo(0, 0); if (tab === 'home' || tab === 'review') loadList(); if (GUEST) return; if (tab === 'bets') bets(); if (tab === 'board') board(); if (tab === 'admin') admin(); if (tab === 'ledger') loadLedger(); if (tab === 'odds') loadOdds(); }
+function go(tab, f) { if (ME?.helplineLocked&&tab!=='admin')return; if (tab === 'arcade' || (['admin','review'].includes(tab) && !management()) || (management() && !['admin','review','ledger','board','odds','tv','rules'].includes(tab)) || (GUEST && !['home','bets','ledger','rules'].includes(tab))) return; if(tab!=='admin'&&st.tab==='admin')NEWCRED=null; st.tab = tab; if (tab === 'odds') ODDS = {busy:true,data:null,error:false,retryReady:false}; if(tab==='bets') {if(f==null)BETS_PAGE={};st.betFilter=['open','settled'].includes(f)?f:'all';} else if (tab === 'home') st.filter = f ?? null; if (tab !== 'match') { st.mid = null; CUR = null; } slipClose(); render(); scrollTo(0, 0); if (tab === 'home' || tab === 'review') loadList(); if (GUEST) return; if (tab === 'bets') bets(); if (tab === 'board') board(); if (tab === 'admin') admin(); if (tab === 'ledger') loadLedger(); if (tab === 'odds') loadOdds(); }
 function open(id) { if (management()) return; if(oddsChangeNoticeId!==id)oddsChangeNoticeId=null; matchOddsRefresh=null; USED=0; slipClose(); matchViewEpoch++; st.virtual = false; st.tv = true; st.tab = 'match'; st.mid = id; CUR = null; activeBallBanner = null; render(); scrollTo(0, 0); return loadMatch(); }
 async function openHomeQuote(event, button) {
   event.stopPropagation();
@@ -1205,7 +1205,11 @@ function rulesV() { return `${playerHelplineMarkup()}${webAppInstall()}<div clas
   <li>Rates move with the real live score. Markets stop for a few seconds after a wicket, four, six or new innings.</li>
   <li>Match bets settle at the official result; sessions settle when that over is done; a tie, no result or abandoned match returns match bets.</li>
   <li>Only your available demo-point balance controls what you can use.</li></ul>
-  <p>A free prediction game for friends. Nothing here has cash value.</p></div></div>`; }
+  <p>A free prediction game for friends. Nothing here has cash value.</p></div></div>
+  <section class="card form" aria-labelledby="whatsapp-rules"><div class="rules"><h2 id="whatsapp-rules">WhatsApp welcome and helpline</h2>
+  <ol><li><b>Admin:</b> Enter the user’s WhatsApp number in Create User. After creating the account, choose WhatsApp Welcome, check the recipient and press Send in WhatsApp. The message includes the user name, login ID, sign-in link and a thank-you. Use Copy Password to share the temporary password privately and separately.</li>
+  <li><b>User:</b> Tap Helpline to open a WhatsApp chat with the Admin who created your account. Press Send in WhatsApp to send your message.</li>
+  <li><b>Super Admin:</b> If an Admin’s WhatsApp number is blocked, mark it WhatsApp unavailable. The Admin can request reactivation with a working number. The Super Admin saves the new number to reactivate the panel and update the Helpline for that Admin’s users. Blocks are not detected automatically.</li></ol></div></section>`; }
 /* ---------- account ledger ---------- */
 const ledgerTime = at => new Date(at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit',hour12:true}).replace(/\b(am|pm)\b/i,s=>s.toUpperCase())+' IST';
 const showPoint = value => Number.isFinite(value) ? fmt(value) : '—';
@@ -1638,7 +1642,8 @@ function credentialV(){
   if(!NEWCRED)return '';
   const account=ADM?.users.find(a=>a.id===NEWCRED.id);
   const phone=account?.mobile??NEWCRED.mobile;
-  const url=whatsAppNumber(phone);
+  const direct=whatsAppWelcome({...NEWCRED,mobile:phone});
+  const url=direct||whatsAppNumber(phone);
   const reset=NEWCRED.kind==='reset';
   return `<section class="cred credential-result" id="credential-result" aria-labelledby="credential-title" tabindex="-1">
     <h3 id="credential-title">${reset?'Password reset':'Account created'} · ${esc(NEWCRED.name||NEWCRED.id)}</h3>
@@ -1648,11 +1653,11 @@ function credentialV(){
     <div class="credential-actions">
       <button class="mini-btn" type="button" onclick="S.adm.copyCredential('password')">Copy Password</button>
       <button class="mini-btn" type="button" onclick="S.adm.copyCredential('message')">${reset?'Copy Reset Message':'Copy Welcome Message'}</button>
-      ${url?`<a class="mini-btn" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Open WhatsApp</a>`:''}
+      ${url?`<a class="mini-btn" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${direct?'WhatsApp Welcome':'Open WhatsApp'}</a>`:''}
       <button class="mini-btn" type="button" onclick="S.adm.hideCredential()">Hide</button>
     </div>
     ${account?.blocked?'<p class="err">Unblock this account before the recipient can sign in.</p>':''}
-    <p class="sub">${url?'Copy the message, open WhatsApp with your Admin account, then paste and send privately.':'Save the recipient’s mobile number to open their WhatsApp chat. Share credentials privately.'} Ask them to change this password after signing in.</p>
+    <p class="sub">${direct?'WhatsApp Welcome opens this user’s chat with the message ready. Check the recipient, then tap Send from your Admin WhatsApp account. Share the temporary password separately.':url?'Copy the message, open WhatsApp with your Admin account, then paste and send privately.':'Save the recipient’s mobile number to open their WhatsApp chat. Share credentials privately.'} Ask them to change this password after signing in.</p>
     <div id="credential-copy-fallback" hidden><label for="credential-copy-text">Select and copy</label><textarea id="credential-copy-text" readonly rows="5"></textarea></div>
     <p class="sub" id="credential-feedback" role="status"></p>
   </section>`;
@@ -1683,9 +1688,9 @@ function adminV() {
     <p id="account-no-match" class="sub" hidden>No matching accounts.</p>
     <h2>${owner ? 'Admins and their users' : 'My Users'} (${users.length})</h2>${grouped||'<p class="sub">No accounts yet.</p>'}`;
   return `${heading}${accountsError ? retry : ''}${owner?listing:''}
-    <h2 id="user-accounts">Create Account</h2><div class="form">${credentialV()}
+    <h2 id="user-accounts">Create Account</h2><div class="form"><p class="sub"><button class="mini-btn" type="button" onclick="S.go('rules')">Rules: WhatsApp welcome and helpline</button></p>${credentialV()}
     <div class="two"><div><label for="cn">Name</label><input id="cn" placeholder="Account name"></div><div><label for="ci">Login ID</label><input id="ci" placeholder="e.g. ravi01" autocapitalize="none"></div></div>
-    <label for="mobile-number">Mobile number (optional)</label><input id="mobile-number" type="tel" placeholder="10 digits or + country code" autocomplete="tel">${owner?'<p class="sub">For Admin accounts, use the WhatsApp number their players may contact.</p>':''}<label for="cp">Temporary password (optional)</label>${passwordInput('cp','autocomplete="new-password" placeholder="Leave blank for a unique password"')}<div class="sub">User: 6+ characters. Admin: 10+. Both need a capital letter and a number.</div>
+    <label for="mobile-number">Mobile / WhatsApp number (optional)</label><input id="mobile-number" type="tel" placeholder="10 digits or + country code" autocomplete="tel">${owner?'<p class="sub">For Admin accounts, use the WhatsApp number their players may contact.</p>':''}<label for="cp">Temporary password (optional)</label>${passwordInput('cp','autocomplete="new-password" placeholder="Leave blank for a unique password"')}<div class="sub">User: 6+ characters. Admin: 10+. Both need a capital letter and a number.</div>
     <div class="err" id="cerr" role="status"></div><button class="btn" onclick="S.adm.create('user')">Create User</button> ${owner ? `<button class="btn ghost" onclick="S.adm.create('admin')">Create Admin</button>` : ''}</div>
     ${owner?'':listing}
     ${historyV()}${owner ? liveTvAdminV() + iptvAdminV() : ''}`;
@@ -1701,8 +1706,9 @@ S.adm.create = async role => {
   const epoch=sessionEpoch;
   try{
     const j=await api('/api/admin/create',{name:$('#cn').value,id:$('#ci').value,password:$('#cp').value,mobile:$('#mobile-number').value,role});
-    if(epoch!==sessionEpoch||!management()||ME.helplineLocked)return;
-    NEWCRED={id:j.user.id,name:j.user.name,mobile:j.user.mobile,pw:j.password,kind:'welcome'};
+    if(epoch!==sessionEpoch||st.tab!=='admin'||!management()||ME.helplineLocked)return;
+    NEWCRED={id:j.user.id,name:j.user.name,mobile:j.user.mobile,pw:j.password,role:j.user.role??role,kind:'welcome'};
+    render();focusCredential();
     await admin();focusCredential();
   }catch(e){
     if(epoch===sessionEpoch&&st.tab==='admin'){const field=$('#cerr');if(field)field.textContent=e.message;}
