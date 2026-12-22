@@ -17,7 +17,7 @@ test('paused Match Odds use one quiet placeholder below each name and no fake gr
  for(const fields of [{},{susp:true},{susp:true,rateSuspended:true}]){
   const html=render(fields);
   assert.match(html,fields.susp?/Match Odds · Suspended/:/Match Odds · No live rates/);
-  for(const name of ['Team A','Team B']) assert.match(html,new RegExp(name+'</strong>\\s*<small class="score-no-price"[^>]*>—'));
+  for(const name of ['Team A','Team B']) assert.match(html,new RegExp('title="'+name+'">[^<]*</strong>\\s*<small class="score-no-price"[^>]*>—'));
   assert.doesNotMatch(html,/<table|slipOpen/);
  }
  assert.doesNotMatch(render({fmt:'Test'}),/<table|slipOpen/);
@@ -26,10 +26,10 @@ test('during a management suspension, only the exact teams’ verified compact p
  const now=Date.now(),q={susp:true,rateSuspended:true,oddsAvailable:true,oddsExpiresAt:now+50000,
   marketOdds:{updatedAt:now,expiresAt:now+50000,runners:[{name:'Team A',back:1.81,lay:1.85},{name:'Team B',back:2.05,lay:2.09}]}};
  const html=render(q);
- assert.match(html,/Team A<\/strong>[\s\S]*?>Back 81<[\s\S]*?Team B<\/strong>[\s\S]*?>Lay 1\.09</);
+ assert.match(html,/title="Team A">[^<]*<\/strong>[\s\S]*?>B 1\.81<[\s\S]*?>L 1\.85<[\s\S]*?title="Team B">[^<]*<\/strong>[\s\S]*?>B 2\.05<[\s\S]*?>L 2\.09</,'same prices as the Match Odds table');
  assert.doesNotMatch(html,/<table|slipOpen/);
- assert.doesNotMatch(render({...q,oddsExpiresAt:now-1}),/Back 81|Lay 1\.09/);
- assert.doesNotMatch(render(q,true),/Back 81|Lay 1\.09/);
+ assert.doesNotMatch(render({...q,oddsExpiresAt:now-1}),/B 1\.81|L 2\.09/);
+ assert.doesNotMatch(render(q,true),/B 1\.81|L 2\.09/);
 });
 test('finished matches stay closed and do not show the suspended panel',()=>{
  const html=render({ended:true,susp:true});

@@ -762,3 +762,23 @@ html[data-match-theme=day] .wa-options button,html[data-match-theme=day] .wa-qui
 [data-match-theme=day] .ov-balls i.ov-4{color:#1567b8}
 [data-match-theme=day] .ov-balls i.ov-6{color:#7a2bbf}
 @media (prefers-reduced-motion:reduce){.bat-light{animation:none}}
+
+/* over strip: every delivery is a round ball; 4 and 6 stand out, a wicket is red, extras gold */
+.timeline-over li.timeline-ball{width:26px;height:26px;padding:0;justify-content:center;border-radius:50%;border:2px solid #c9ccd6;background:radial-gradient(circle at 35% 30%,#ffffff 0,#eef0f4 45%,#c9ccd6 100%);color:#1b1d26;box-shadow:inset -2px -3px 4px rgba(0,0,0,.18)}
+.timeline-over li.timeline-ball b{color:inherit;font-size:11px;font-weight:850;line-height:1;letter-spacing:-.2px}
+.timeline-over li.timeline-dot{background:radial-gradient(circle at 35% 30%,#f4f5f8 0,#d9dce3 60%,#aeb3bf 100%);color:#5b6070}
+.timeline-over li.timeline-four{border-color:#1e88e5;background:radial-gradient(circle at 35% 30%,#7cc4ff 0,#1e88e5 70%,#0d47a1 100%);color:#fff}
+.timeline-over li.timeline-six{border-color:#2e7d32;background:radial-gradient(circle at 35% 30%,#8be28f 0,#2e9b38 70%,#1b5e20 100%);color:#fff}
+.timeline-over li.timeline-out{border-color:#b71c1c;background:radial-gradient(circle at 35% 30%,#ff8a80 0,#e53935 65%,#8e0000 100%);color:#fff}
+.timeline-over li.timeline-wide,.timeline-over li.timeline-no-ball,.timeline-over li.timeline-extras{border-color:#c79100;background:radial-gradient(circle at 35% 30%,#fff3b0 0,#f5c518 65%,#b8860b 100%);color:#3a2a00}
+.timeline-over li.timeline-ball b{color:inherit}.timeline-over .timeline-four b,.timeline-over .timeline-six b,.timeline-over .timeline-out b{color:#fff}.timeline-over .timeline-wide b,.timeline-over .timeline-no-ball b,.timeline-over .timeline-extras b{color:#3a2a00}
+.timeline-over-sum{display:inline-flex;flex-direction:column;align-items:center;line-height:1.05;margin-left:2px}
+.timeline-over-sum .timeline-over-score{font-size:12px;color:var(--gold)}.timeline-over-total{font-size:11px;color:var(--tx);font-weight:750}
+
+/* score card: big, equal logos with the short team code under them, and both market prices in full */
+.compact-side .mc-logo{width:clamp(64px,22vw,104px);height:clamp(46px,14vw,66px);flex:none;background-size:contain}
+.compact-side .mc-logo img{object-fit:contain}
+.compact-team-code{font-size:clamp(14px,4.4vw,18px);font-weight:900;letter-spacing:.6px;line-height:1}
+.score-pair-quote.mc-rates{display:flex;gap:4px;justify-content:center;flex-wrap:nowrap;padding:0;background:none}
+.score-pair-quote.mc-rates span{font-size:12px;font-weight:850;padding:2px 6px;border-radius:5px;white-space:nowrap}
+.score-pair-quote.mc-rates .bk{background:#8dd5ff;color:#10283c}.score-pair-quote.mc-rates .ly{background:#ffc2d3;color:#3f1730}

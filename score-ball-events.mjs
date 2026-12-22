@@ -109,15 +109,20 @@ export function recentOvers(input,inning,count=2){
     if(inn!==inning||!Number.isInteger(over)||over<0||over>999||!Number.isFinite(ball)||ball<0||ball>=7)continue;
     if(on(raw.superOver)||/super[- _]?over/i.test(raw.stage??''))continue;
     const t=token(raw);if(!t)continue;
-    const id=keyFor(raw);
-    rows.push({over,ball,sub:subOf(id),i,t,score:scoreAfter(raw)});
+    const id=keyFor(raw),runs=numeric(raw.runs);
+    // a revised record of the same delivery replaces the older one (a wide and the re-bowled ball stay apart)
+    const same=id?id+(on(raw.wide)?'|wd':on(raw.noball)?'|nb':''):'';
+    if(same){const k=rows.findIndex(r=>r.same===same);if(k>=0)rows.splice(k,1);}
+    rows.push({over,ball,sub:subOf(id),i,t,same,runs:Number.isSafeInteger(runs)&&runs>=0&&runs<=30?runs:0,wicket:on(raw.wicket),total:scoreAfter(raw)});
   }
   rows.sort((a,b)=>a.over-b.over||a.ball-b.ball||a.sub-b.sub||a.i-b.i);
   const groups=[];
   for(const r of rows){
     let g=groups.at(-1);
-    if(!g||g.over!==r.over+1){g={over:r.over+1,balls:[],score:null};groups.push(g);}
-    g.balls.push(r.t);if(r.score)g.score=r.score;
+    if(!g||g.over!==r.over+1){g={over:r.over+1,balls:[],runs:0,wickets:0,score:null,total:null};groups.push(g);}
+    g.balls.push(r.t);g.runs+=r.runs;if(r.wicket)g.wickets++;if(r.total)g.total=r.total;
+    // the bracket after an over shows that over alone (runs, and wickets when any fell); the team total sits under it
+    g.score=g.wickets?g.runs+'-'+g.wickets:String(g.runs);
   }
   return groups.slice(-Math.max(1,count));
 }
