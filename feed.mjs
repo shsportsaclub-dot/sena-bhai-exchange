@@ -61,7 +61,7 @@ export async function refreshDetail(m) {
     for(const status of [J.mi?.status, J.status, sc.status]) recordFinalStatus(m,status);
     observeBallEvents(m,J);
     if(m.scorePhase?.code==='review')autoSuspend(m,'REVIEW');
-    if(m.scoreEvent?.code==='out')autoSuspend(m,'WICKET');
+    if(m.scoreEvent?.code==='out'&&m.scoreEvent.id!==m.wicketSuspendedFor){m.wicketSuspendedFor=m.scoreEvent.id;autoSuspend(m,'WICKET');}
     if(Array.isArray(J.balls))m.ballTimeline=buildBallTimeline(J.balls,m.fmt);
     const cards = sc.scorecard || []; if (!cards.length) { if (J.ended && J.status) { m.statusText = J.status; m.ended = true; m.winner = winnerFrom(m); } return; }
     if(isTestFormat(m.fmt)){

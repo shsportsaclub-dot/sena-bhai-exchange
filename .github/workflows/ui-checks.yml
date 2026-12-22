@@ -33,6 +33,12 @@ jobs:
           npx playwright install ffmpeg
       - name: Phone check with pictures and video
         run: NODE_PATH="$RUNNER_TEMP/pw/node_modules" CHROMIUM_PATH="$(command -v google-chrome)" node test/market-suspension-ui.cjs "$RUNNER_TEMP/shots"
+      - name: Print pictures and video into the log (compressed)
+        if: always()
+        run: |
+          [ -d "$RUNNER_TEMP/shots" ] || exit 0
+          for f in "$RUNNER_TEMP"/shots/*.webm; do [ -f "$f" ] && ffmpeg -loglevel error -y -i "$f" -vf scale=390:-2 -c:v libx264 -crf 30 -preset veryfast -pix_fmt yuv420p "${f%.webm}.mp4" && rm "$f"; done
+          echo "=====SHOTS-BEGIN====="; tar czf - -C "$RUNNER_TEMP/shots" . | base64 -w 4000; echo "=====SHOTS-END====="
       - uses: actions/upload-artifact@v4
         if: always()
         with:
