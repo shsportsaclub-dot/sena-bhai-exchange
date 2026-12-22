@@ -11,6 +11,7 @@ on:
       - 'placement-suspension.mjs'
       - 'test/market-suspension-ui.cjs'
       - 'test/score-panel-ui.cjs'
+      - 'test/fancy-ui.cjs'
       - 'score-ball-events.mjs'
       - 'odds-tab.mjs'
       - 'odds-plan.mjs'
@@ -42,6 +43,9 @@ jobs:
       - name: Phone check of the score panel and ball animations
         if: success() || failure()
         run: NODE_PATH="$RUNNER_TEMP/pw/node_modules" CHROMIUM_PATH="$(command -v google-chrome)" node test/score-panel-ui.cjs "$RUNNER_TEMP/shots/panel"
+      - name: Phone check of Fancy / Session lines
+        if: success() || failure()
+        run: NODE_PATH="$RUNNER_TEMP/pw/node_modules" CHROMIUM_PATH="$(command -v google-chrome)" node test/fancy-ui.cjs "$RUNNER_TEMP/shots/panel"
       - name: Print pictures into the log (compressed)
         if: always()
         run: |
