@@ -23,7 +23,7 @@ test('chat ticks and WhatsApp links', () => {
 test('chat rooms, helpline cycle and permanent Admin sign-in', async () => {
   const d = await mkdtemp(join(tmpdir(), 'sb-chat-'));
   const port = 15000 + Math.floor(Math.random() * 20000);
-  const start = () => spawn(process.execPath, ['server.js'], { env: { ...process.env, PORT: String(port), DATABASE_URL: '', DATA_FILE: join(d, 'state.json'), FEED_URL: 'http://127.0.0.1:1' }, stdio: 'ignore' });
+  const start = () => spawn(process.execPath, ['server.js'], { env: { ...process.env, SENA_WHATSAPP_LOGIN: "0", PORT: String(port), DATABASE_URL: '', DATA_FILE: join(d, 'state.json'), FEED_URL: 'http://127.0.0.1:1' }, stdio: 'ignore' });
   let app = start();
   const stop = async () => { const old = app; if (old.exitCode === null && old.signalCode === null) { const exited = new Promise(r => old.once('exit', r)); old.kill(); await exited; } };
   const call = async (path, token, body, status = 200) => {
@@ -71,7 +71,8 @@ test('chat rooms, helpline cycle and permanent Admin sign-in', async () => {
     assert.equal(dup.duplicate, true);
     assert.equal((await call('/api/chat/rooms', a)).unread, 1);
     let kv = await call('/api/chat/room?id=ravi~kiran', k);
-    assert.equal(kv.msgs.filter(m => !m.sys).length, 1);
+    assert.equal(kv.msgs.filter(m => !m.sys && !m.bot).length, 1);
+    assert.ok(kv.msgs.some(m => m.bot && /demo points/.test(m.text)), 'auto-reply answered the points question');
     assert.equal(kv.peerSeen, 0);
     const av = await call('/api/chat/room?id=ravi~kiran', a);
     assert.equal(av.room.peer.id, 'kiran');
@@ -111,7 +112,7 @@ test('chat rooms, helpline cycle and permanent Admin sign-in', async () => {
     const forge = (id, secret, pwVersion = 0) => { const p = Buffer.from(JSON.stringify({ id, t: old, a: old, v: pwVersion })).toString('base64url'); return p + '.' + crypto.createHmac('sha256', secret).update(p).digest('base64url'); };
     await stop(); app = start(); await ready();
     const saved = JSON.parse(await readFile(join(d, 'state.json'), 'utf8'));
-    assert.equal(saved.chats['ravi~kiran'].msgs.filter(m => !m.sys).length, 2, 'messages kept after a restart');
+    assert.equal(saved.chats['ravi~kiran'].msgs.filter(m => !m.sys && !m.bot).length, 2, 'messages kept after a restart');
     assert.equal((await call('/api/me', forge('ravi', saved.secret))).me.id, 'ravi');
     assert.equal((await call('/api/me', forge('owner1', saved.secret))).expiresAt, null);
     await call('/api/me', forge('kiran', saved.secret), undefined, 401);

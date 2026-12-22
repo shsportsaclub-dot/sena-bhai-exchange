@@ -18,7 +18,7 @@ test('login shell installs as a web app and preserves the old signed APK endpoin
   const port=s.address().port;
   await new Promise(resolve=>s.close(resolve));
   const d=mkdtempSync(join(tmpdir(),'sena-apk-test-'));
-  const child=spawn(process.execPath,['server.js'],{ env:{...process.env, PORT:String(port), DATA_FILE:join(d,'db.json'), DATABASE_URL:'', FEED_URL:'http://127.0.0.1:1', RENDER_GIT_COMMIT:rev}, stdio:['ignore','pipe','pipe']});
+  const child=spawn(process.execPath,['server.js'],{ env:{...process.env, SENA_WHATSAPP_LOGIN: "0", PORT:String(port), DATA_FILE:join(d,'db.json'), DATABASE_URL:'', FEED_URL:'http://127.0.0.1:1', RENDER_GIT_COMMIT:rev}, stdio:['ignore','pipe','pipe']});
   t.after(async()=>{if(child.exitCode===null){const exit=once(child,'exit');child.kill();await exit;}rmSync(d,{recursive:true,force:true});});
   await new Promise((resolve,reject)=>{
     const timeout=setTimeout(()=>reject(Error('Server startup timeout')),5000);

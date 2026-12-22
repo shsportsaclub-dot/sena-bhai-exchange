@@ -23,7 +23,10 @@ import { createWebRelease } from './web-release.mjs';
 import { retainedPlacements,historyDates } from './history-retention.mjs';
 import { createPointNotices,normalizeMobile } from './point-notices.mjs';
 import {createPlacementFence,technicalSettlementNotice} from './placement-suspension.mjs';
-import {chatList,readRoom,sendMessage,systemNote,unreadTotal,dropRooms,openRoom} from './chat.mjs';
+import {chatList,readRoom,sendMessage,systemNote,unreadTotal,dropRooms,openRoom,addBotMessages,roomBot} from './chat.mjs';
+import {botFor,botReply,menuOptions,cleanFaq,DEFAULT_FAQ,LANGS} from './chat-bot.mjs';
+import {deviceHash,deviceOk,needsCheck,startRequest,checkRequest,requestsFor,decide} from './whatsapp-login.mjs';
+const WA_LOGIN = process.env.SENA_WHATSAPP_LOGIN !== '0'; // Admin and Player logins need a WhatsApp check per device
 import {marketState} from './market-state.mjs';
 import {runTechnicalGuard,technicalAlerts,technicalVoidNotice,incidentsFor} from './technical-guard.mjs';
 const pointNotices=createPointNotices(), placementFence=createPlacementFence();
@@ -103,7 +106,7 @@ function save() {
 /* ---------- accounts ---------- */
 const hashPw = (pw, salt) => crypto.scryptSync(String(pw), salt, 32).toString('hex');
 const SESSION_IDLE_MS = 60 * 60 * 1000;
-const sign = (id, issuedAt = Date.now(), activeAt = Date.now()) => { const p = Buffer.from(JSON.stringify({ id, t: issuedAt, a: activeAt, v: db.users[id]?.pwVersion ?? 0 })).toString('base64url'); return p + '.' + crypto.createHmac('sha256', db.secret).update(p).digest('base64url'); };
+const sign = (id, issuedAt = Date.now(), activeAt = Date.now(), device = null) => { const p = Buffer.from(JSON.stringify({ id, t: issuedAt, a: activeAt, v: db.users[id]?.pwVersion ?? 0, ...(device ? { d: device } : {}) })).toString('base64url'); return p + '.' + crypto.createHmac('sha256', db.secret).update(p).digest('base64url'); };
 function session(req) {
   const tok = (req.headers.authorization || '').replace(/^Bearer /, ''); const [p, s] = tok.split('.'); if (!p || !s) return null;
   const good = crypto.createHmac('sha256', db.secret).update(p).digest('base64url'); if (s.length !== good.length || !crypto.timingSafeEqual(Buffer.from(s), Buffer.from(good))) return null;
@@ -115,7 +118,9 @@ function session(req) {
   const staff = u?.role === 'admin' || u?.role === 'super';
   if (!Number.isSafeInteger(lastActive) || lastActive < o.t || lastActive > now + 30000 || (!staff && now >= lastActive + SESSION_IDLE_MS)) return null;
   if (!u || u.blocked || u.deletedAt || (o.v ?? 0) !== (u.pwVersion ?? 0) || (u.pwAt && o.t < u.pwAt)) return null;
-  return { u, issuedAt: o.t, expiresAt: staff ? null : lastActive + SESSION_IDLE_MS };
+  // Without a WhatsApp-verified device (or after the registered number changed) no page opens.
+  if (needsCheck(u, WA_LOGIN) && !deviceOk(u, o.d)) return null;
+  return { u, issuedAt: o.t, expiresAt: staff ? null : lastActive + SESSION_IDLE_MS, d: typeof o.d === 'string' ? o.d : null };
 }
 const who = req => session(req)?.u ?? null;
 const today = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);   // India day
@@ -296,7 +301,18 @@ R['POST /api/login'] = (req, b) => {
   if(b.flow==='browser'&&u.role==='user'){
     const check=browserPin(u,b);if(check)return check;
   }
-  daily(u); return [200, { token: sign(u.id), me: pub(u) }];
+  const h = deviceHash(b.device);
+  if (needsCheck(u, WA_LOGIN) && !deviceOk(u, h)) { const out = startRequest(db, u, b.device, waDeps); save(); return out; }
+  daily(u); return [200, { token: sign(u.id, Date.now(), Date.now(), h), me: pub(u) }];
+};
+const waDeps = { helplineNumber, helplineLocked };
+// Polled by the login screen while the approver checks the WhatsApp message. Not named "login" so polling is not rate limited as a password try.
+R['POST /api/whatsapp-check'] = async (req, b) => {
+  const [code, out] = checkRequest(db, b.ticket, b.device);
+  if (!out.approved) { if (code !== 200) save(); return [code, out]; }
+  if (!await flush()) return [503, { error: 'Storage unavailable; try again' }];
+  const u = out.user; daily(u);
+  return [200, { token: sign(u.id, Date.now(), Date.now(), out.h), me: pub(u) }];
 };
 function playerHelpline(user){
   if(user.role!=='user')return null;
@@ -329,31 +345,39 @@ R['GET /api/chat/room'] = (req,b) => {
   if(!r)return [404,{error:'Chat not found'}];
   if(r.changed)save();
   const peer=openRoom(db,me,b.id).peer;
-  return [200,{room:{...r.room,online:chatOnline(peer.id),whatsapp:chatWhatsApp(me,peer)},msgs:r.msgs,peerSeen:r.peerSeen,peerGot:r.peerGot,unread:unreadTotal(db,me)}];
+  const info=openRoom(db,me,b.id),bot=chatBotFor(info.manager);
+  const quick=me.role==='user'&&info.member.id===me.id&&bot.enabled?menuOptions(roomBot(db,b.id)?.lang||'en'):[];
+  return [200,{room:{...r.room,online:chatOnline(peer.id),whatsapp:chatWhatsApp(me,peer),bot:!!bot.enabled},msgs:r.msgs,peerSeen:r.peerSeen,peerGot:r.peerGot,unread:unreadTotal(db,me),quick}];
 };
 R['POST /api/chat/send'] = async (req,b) => {
   const me=chatUser(req); if(!me)return [401,{error:'Please log in again'}];
   const before=JSON.stringify(db.chats?.[b.room]??null);
   const [code,out]=sendMessage(db,me,b.room,b,Date.now(),()=>crypto.randomUUID());
   if(code!==200||out.duplicate)return [code,out];
+  const r=openRoom(db,me,b.room);
+  if(me.role==='user'&&r&&r.member.id===me.id){            // the auto-reply bot answers Players only, in their language
+    const reply=botReply(db.chats[b.room],chatBotFor(r.manager),out.msg.text,r.manager,Date.now()+1);
+    if(reply)addBotMessages(db,b.room,me,reply,Date.now()+1,()=>crypto.randomUUID());
+  }
   if(await flush())return [200,out];
   if(db.chats){const prior=JSON.parse(before);if(prior)db.chats[b.room]=prior;else delete db.chats[b.room];}
   return [503,{error:'Storage unavailable; message not sent'}];
 };
+const chatBotFor=manager=>botFor(db,[manager?.id,Object.values(db.users).find(u=>u.role==='super'&&!u.deletedAt)?.id]);
 function chatNoteForPlayers(managerId,text){
   for(const x of Object.values(db.users))if(x.role==='user'&&!x.deletedAt&&x.by===managerId)systemNote(db,x,text,Date.now(),()=>crypto.randomUUID());
 }
 R['POST /api/session/activity'] = (req) => {
   const current = session(req); if (!current) return [401, { error: 'Please log in again' }];
   const now = Date.now();
-  return [200, { token: sign(current.u.id, current.issuedAt, now), expiresAt: current.expiresAt===null ? null : now + SESSION_IDLE_MS, serverNow: now }];
+  return [200, { token: sign(current.u.id, current.issuedAt, now, current.d), expiresAt: current.expiresAt===null ? null : now + SESSION_IDLE_MS, serverNow: now }];
 };
 R['POST /api/password'] = (req, b) => {
-  const u = who(req); if (!u) return [401, { error: 'Login' }];
+  const current = session(req), u = current?.u; if (!u) return [401, { error: 'Login' }];
   if (hashPw(b.old, u.salt) !== u.hash) return [400, { error: 'Old password is wrong' }];
   if (!validPassword(b.password, u.role)) return [400, { error: passwordRule(u.role) }];
   if (b.old === b.password) return [400, { error: 'Choose a password different from your current one' }];
-  replacePassword(u, b.password, false); save(); return [200, { token: sign(u.id) }];
+  replacePassword(u, b.password, false); save(); return [200, { token: sign(u.id, Date.now(), Date.now(), current.d) }];
 };
 R['GET /api/market-odds'] = async (req, q) => {
   const actor=who(req);if(!actor)return [401,{error:'Sign in to view market odds'}];
@@ -712,6 +736,35 @@ R['POST /api/admin/live-tv'] = admin((me, b) => {
   db.tvStreams[mid] = { videoId, setBy: me.id, at: Date.now() };
   save();
   return [200, { tvVideoId: videoId }];
+});
+R['GET /api/admin/bot'] = admin(me => { const own=db.bot&&Object.hasOwn(db.bot,me.id); const s=own?db.bot[me.id]:chatBotFor(me); return [200,{enabled:!!s.enabled,faq:s.faq,own,langs:LANGS}]; });
+R['POST /api/admin/bot'] = admin(async (me,b) => {
+  db.bot ??= {};
+  const before=db.bot[me.id];
+  if(b.reset===true)delete db.bot[me.id];
+  else{
+    const faq=b.faq===undefined?(before?.faq||DEFAULT_FAQ):cleanFaq(b.faq);
+    if(!faq)return [400,{error:'Questions and answers are not valid'}];
+    db.bot[me.id]={enabled:b.enabled!==false,faq,at:Date.now()};
+  }
+  if(await flush()){const s=db.bot[me.id]||chatBotFor(me);return [200,{enabled:!!s.enabled,faq:s.faq,own:!!db.bot[me.id]}];}
+  if(before)db.bot[me.id]=before;else delete db.bot[me.id];
+  return [503,{error:'Storage unavailable; bot settings not saved'}];
+});
+R['GET /api/admin/whatsapp-logins'] = admin(me => [200, { requests: requestsFor(db, me, waDeps), enabled: WA_LOGIN, myWhatsApp: me.mobile || '' }]);
+R['POST /api/admin/whatsapp-login'] = admin(async (me, b) => {
+  const [code, out] = decide(db, me, b, waDeps);
+  if (code === 200 && !await flush()) return [503, { error: 'Storage unavailable; not confirmed' }];
+  if (code !== 200) save();
+  return [code, out];
+});
+R['POST /api/admin/my-whatsapp'] = admin(async (me, b) => {
+  if (me.role !== 'super') return [403, { error: 'Super Admin only' }];
+  const mobile = normalizeMobile(b.mobile);
+  if (mobile === null || typeof b.mobile !== 'string') return [400, { error: 'Enter a 10-digit Indian number or use + and the country code' }];
+  if (mobile && Object.values(db.users).some(u => u.id !== me.id && !u.deletedAt && u.mobile === mobile)) return [409, { error: 'This mobile number cannot be assigned' }];
+  if (mobile) me.mobile = mobile; else delete me.mobile;
+  return await flush() ? [200, { me: pub(me) }] : [503, { error: 'Storage unavailable; number not saved' }];
 });
 R['POST /api/admin/create'] = admin(async (me, b) => {
   const id = String(b.id || '').trim().toLowerCase(); if (!okId(id)) return [400, { error: 'User ID: 3-40 characters, no spaces (letters, numbers, email is OK)' }];

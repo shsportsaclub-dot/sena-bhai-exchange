@@ -13,7 +13,7 @@ const cricket={matches:[
  const fake=http.createServer((q,r)=>{const u=q.url.split('?')[0];if(u==='/api/live'){r.writeHead(200,{'content-type':'application/json'});return r.end(JSON.stringify(cricket))}if(u.startsWith('/api/match-journal')){r.writeHead(200,{'content-type':'application/json'});return r.end('{"journal":{}}')}const f=files[u];r.writeHead(f?200:404,{'content-type':'application/json'});r.end(f||'{}')});
  await new Promise(r=>fake.listen(0,'127.0.0.1',r));const FP='http://127.0.0.1:'+fake.address().port;
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'sbui-')),port=8795,B='http://127.0.0.1:'+port;
- const srv=spawn('node',['server.js'],{cwd:ROOT,env:{...process.env,PORT:String(port),DATA_FILE:path.join(dir,'sb.json'),DATABASE_URL:'',FEED_URL:FP,SENA_SPORTS_BASE:FP,IPTV_PLAYLISTS:'https://127.0.0.1:1/none.m3u',WATCH_GUIDE_WAIT_MS:'800'},stdio:'ignore'});
+ const srv=spawn('node',['server.js'],{cwd:ROOT,env:{...process.env, SENA_WHATSAPP_LOGIN: "0",PORT:String(port),DATA_FILE:path.join(dir,'sb.json'),DATABASE_URL:'',FEED_URL:FP,SENA_SPORTS_BASE:FP,IPTV_PLAYLISTS:'https://127.0.0.1:1/none.m3u',WATCH_GUIDE_WAIT_MS:'800'},stdio:'ignore'});
  const b=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined,args:['--no-sandbox']});
  try{
   for(let i=0;i<60;i++){try{const j=await (await fetch(B+'/api/sports')).json();if(j.sports&&j.sports[0].leagues.length)break}catch{}await new Promise(r=>setTimeout(r,300))}

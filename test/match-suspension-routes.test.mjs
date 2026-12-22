@@ -23,7 +23,7 @@ test('no live odds means no placement; both match controls enforce their scope a
   users[id]={id,name:id,role,by,salt,hash:scryptSync(password,salt,32).toString('hex'),pts:100,won:0,lost:0,n:0};
  }
  await writeFile(file,JSON.stringify({secret:'isolated-test-only',users,bets:[]}));
- const app=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:String(port),DATABASE_URL:'',DATA_FILE:file,FEED_URL:'http://127.0.0.1:'+up,SENA_ODDS_TAB_ENABLED:'0',SENA_OWNER_SETUP_HASH:''},stdio:'ignore'});
+ const app=spawn(process.execPath,['server.js'],{env:{...process.env, SENA_WHATSAPP_LOGIN: "0",PORT:String(port),DATABASE_URL:'',DATA_FILE:file,FEED_URL:'http://127.0.0.1:'+up,SENA_ODDS_TAB_ENABLED:'0',SENA_OWNER_SETUP_HASH:''},stdio:'ignore'});
  const call=async (path,token,body)=>{
   const res=await fetch('http://127.0.0.1:'+port+path,{method:body?'POST':'GET',headers:{...(token?{Authorization:'Bearer '+token}:{}),'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
   return {status:res.status,json:await res.json()};

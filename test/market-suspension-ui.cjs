@@ -32,7 +32,7 @@ const journal = () => ({ journal: { started: true, ended: false, checkedAt: Date
     ravi: { id: 'ravi', name: 'Ravi', role: 'user', by: 'admin1', salt, hash, pts: 5000, won: 0, lost: 0, n: 0, created },
     kiran: { id: 'kiran', name: 'Kiran', role: 'user', by: 'admin1', salt, hash, pts: 5000, won: 0, lost: 0, n: 0, created } };
   fs.writeFileSync(path.join(dir, 'sb.json'), JSON.stringify({ secret: 'ui-test-only', users, bets: [] }));
-  const srv = spawn(process.execPath, ['--import', './test/fixtures/odds-preload.mjs', 'server.js'], { cwd: path.join(__dirname, '..'), stdio: 'ignore', env: { ...process.env, PORT: String(port), DATA_FILE: path.join(dir, 'sb.json'), DATABASE_URL: '',
+  const srv = spawn(process.execPath, ['--import', './test/fixtures/odds-preload.mjs', 'server.js'], { cwd: path.join(__dirname, '..'), stdio: 'ignore', env: { ...process.env, SENA_WHATSAPP_LOGIN: "0", PORT: String(port), DATA_FILE: path.join(dir, 'sb.json'), DATABASE_URL: '',
     FEED_URL: 'http://127.0.0.1:' + up.address().port, SENA_ODDS_TAB_ENABLED: '1', SENA_ODDS_API_KEY: 'local-test', SENA_TEST_ODDS: JSON.stringify({ home: HOME, away: AWAY, time: TIME + 'Z' }),
     SENA_FEED_POLL_MS: '1000', SENA_FEED_STALE_MS: '6000', SENA_SPORTS_BASE: 'http://127.0.0.1:1', IPTV_PLAYLISTS: 'https://127.0.0.1:1/none.m3u', WATCH_GUIDE_WAIT_MS: '300' } });
   const call = async (p, t, body) => { const r = await fetch(B + p, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', ...(t ? { authorization: 'Bearer ' + t } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }); return { status: r.status, json: await r.json() }; };

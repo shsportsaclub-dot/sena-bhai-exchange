@@ -82,7 +82,7 @@ test('server: open, pause after a goal, place, refuse a changed rate, settle at 
   const fake = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'application/json' }); r.end(JSON.stringify(q.url === '/soccer/eng.1/scoreboard' ? board() : {})); });
   await new Promise(r => fake.listen(0, '127.0.0.1', r));
   const port = 21000 + Math.floor(Math.random() * 9000), B = 'http://127.0.0.1:' + port;
-  const srv = spawn(process.execPath, ['--import', './test/fixtures/fake-odds-api.mjs', 'server.js'], { cwd: new URL('..', import.meta.url).pathname, stdio: 'ignore', env: { ...process.env, PORT: String(port), DATA_FILE: path.join(dir, 'sb.json'), DATABASE_URL: '', FEED_URL: 'http://127.0.0.1:1',
+  const srv = spawn(process.execPath, ['--import', './test/fixtures/fake-odds-api.mjs', 'server.js'], { cwd: new URL('..', import.meta.url).pathname, stdio: 'ignore', env: { ...process.env, SENA_WHATSAPP_LOGIN: "0", PORT: String(port), DATA_FILE: path.join(dir, 'sb.json'), DATABASE_URL: '', FEED_URL: 'http://127.0.0.1:1',
     SENA_SPORTS_BASE: 'http://127.0.0.1:' + fake.address().port, SENA_SPORTS_TTL_MS: '200', SENA_ODDS_TAB_ENABLED: '1', SENA_ODDS_API_KEY: 'test-key', SENA_FAKE_ODDS_FILE: oddsFile, IPTV_PLAYLISTS: 'https://127.0.0.1:1/none.m3u', WATCH_GUIDE_WAIT_MS: '300' } });
   const call = async (p, token, body, status = 200) => {
     const r = await fetch(B + p, { method: body ? 'POST' : 'GET', headers: { ...(token ? { authorization: 'Bearer ' + token } : {}), 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
