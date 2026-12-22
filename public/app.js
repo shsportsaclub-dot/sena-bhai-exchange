@@ -2156,6 +2156,7 @@ function sportMarketV(m){
   const user=ME?.role==='user'&&!GUEST, receipts=user?matchReceipts(m):'';
   if(m.marketClosed)return '<div class="card empty">'+(m.ended?'Match finished. Odds closed.':'Odds closed: '+esc(m.status||'match not on'))+'</div>'+receipts;
   if(!m.pointsSupported)return '<p class="sub">Score view · this competition has no exchange price yet, so points stay closed.</p>'+receipts;
+  if(!m.oddsConfigured)return '<p class="sub">Score view · exchange prices are switched off, so points stay closed.</p>'+receipts;
   let h=user?`<div class="lim">Available points: <b>${fmt(ME.pts)}</b></div>`+receipts:'';
   if(GUEST)h+='<div class="lim">Guest preview · Read only</div>';
   if(m.susp){

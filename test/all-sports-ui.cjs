@@ -52,7 +52,7 @@ const cricket={matches:[
   await p.click('#sidenav .sn-l[data-k="football|English Premier League"] > summary');await p.waitForTimeout(300);
   await p.screenshot({path:path.join(OUT,'sena-sports-menu-computer-night.png')});
   await p.click('#sidenav .sn-m[data-id="x:football:704501"]');await p.waitForSelector('.sm-board',{timeout:10000});await p.waitForTimeout(1500);
-  t=await p.innerText('#view');ok(/Arsenal v Chelsea/.test(t)&&/LIVE/.test(t)&&/Score view · points are open on cricket only/.test(t),'football score page opens with the live score');
+  t=await p.innerText('#view');ok(/Arsenal v Chelsea/.test(t)&&/LIVE/.test(t)&&/Score view · exchange prices are switched off, so points stay closed/.test(t),'football score page opens with the live score (points closed while exchange prices are off)');
   ok(/JioHotstar|Star Sports/.test(t),'football page shows the official broadcaster');
   ok(/No authorized TV stream/.test(t),'no demo video: says there is no authorized stream');
   {const fr=p.frameLocator('#view .tvauto iframe');await fr.locator('#anim .sc').waitFor({timeout:10000}).catch(()=>{});
