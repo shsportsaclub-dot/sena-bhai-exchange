@@ -738,7 +738,7 @@ function oddsV() {
     const quoteMatch={...fixture,teams,marketOdds:m,oddsAvailable:Array.isArray(m.runners),oddsExpiresAt:m.expiresAt};
     const quotes=compactMarketQuotes(quoteMatch,now);
     return `<article class="card market-odds-card"><h3>${esc(teams.map(t=>t.n).join(' vs '))}</h3><p class="sub">${esc(oddsDate(m.startTime))}</p>
-      ${mcTeamPair(quoteMatch,now,isClosed(quoteMatch)?null:quotes)}<p class="sub">${isClosed(quoteMatch)?'Odds closed':!quotes.length?'Match Odds · Suspended':m.susp?'Match Odds · Suspended · Source update: '+esc(oddsDate(m.updatedAt)):'Source update: '+esc(oddsDate(m.updatedAt))}</p>
+      ${mcTeamPair(quoteMatch,now,isClosed(quoteMatch)?null:quotes)}<p class="sub">${isClosed(quoteMatch)?'Odds closed':m.susp?'Match Odds · Suspended · Source update: '+esc(oddsDate(m.updatedAt)):!quotes.length?'Match Odds · No live rates':m.susp?'Match Odds · Suspended · Source update: '+esc(oddsDate(m.updatedAt)):'Source update: '+esc(oddsDate(m.updatedAt))}</p>
       ${fixture?`<button type="button" class="mini-btn" data-match-id="${esc(m.id)}" onclick="S.openOddsControls(this.dataset.matchId)">Match controls</button>`:''}</article>`;
   }).join('');
   return `${text}${(ODDS.error||d?.configured)?action:''}<p class="sub" role="status">${esc(status)}</p>${matches}`;
@@ -827,7 +827,7 @@ function mcCard(m){
   const exchangeHome=m.oddsSource==='exchange'&&!closed;
   const quotes=exchangeHome?(test?[]:compactMarketQuotes(m,now)):null;
   const marketNote=closed?'':exchangeHome
-    ?m.susp||!quotes.length?'<p class="mc-status">Match Odds · Suspended</p>':''
+    ?m.susp?'<p class="mc-status">Match Odds · Suspended</p>':!quotes.length?'<p class="mc-status">Match Odds · No live rates</p>':''
     :!m.teams.some(t=>mcQuote(m,t.n,now))?'<p class="mc-status">Market odds unavailable</p>':'<p class="mc-status">Verified market odds · view only</p>';
   const points=closed||test||m.oddsSource==='exchange'||!mayPick(m)||!rows.length?'':`<details class="mc-points" data-points-id="${esc(m.id)}"><summary>Points rates · not market odds</summary><div class="home-quotes" aria-label="Points rates"><div class="home-quote-head"><span>Team</span><span>Back</span><span>Lay</span></div>${rows.map(r=>`<div class="home-quote-row"><span class="home-quote-runner">${esc(r.n)}</span>${homeQuote(m,r,'back')}${homeQuote(m,r,'lay')}</div>`).join('')}</div></details>`;
   return `<article class="mc-match" data-match-id="${esc(m.id)}"><div class="mc-meta">${Number.isFinite(time)?mcDate(time,{hour:'numeric',minute:'2-digit'})+' IST':''} ${test?'· Test Match':''} ${m.started&&!closed?' <span class="live">LIVE</span>':''}</div><button type="button" class="home-match-open" data-match-id="${esc(m.id)}" onclick="S.open(this.dataset.matchId)">${mcTeamPair(m,now,quotes)}</button>${status?`<p class="mc-status">${esc(status)}</p>`:''}${marketNote}${points}</article>`;
@@ -1091,7 +1091,7 @@ function matchOddsStatus(m){
   const held=m.rateSuspended||m.marketState?.status==='SUSPENDED', tech=m.marketState?.reason==='TECHNICAL';
   const reason=m.rateSuspended?'Management':m.marketState?.label;
   return `<section class="match-odds-status${held?' market-held':''}${tech?' market-tech':''}" id="match-odds-status" aria-label="Match odds status" data-market-status="${esc(m.marketState?.status||'')}" data-suspend-reason="${esc(m.rateSuspended?'MANAGEMENT':m.marketState?.reason||'')}">
-    <div class="match-odds-copy"><b>Match Odds · ${held||m.susp||scoreOnly||GUEST?'Suspended':'No live rates'}</b>${held&&reason?` <span class="susp-reason">${esc(reason)}</span>`:''}<p role="status">${esc(note)}${when}</p></div>
+    <div class="match-odds-copy"><b>Match Odds · ${held||m.susp?'Suspended':scoreOnly?'Score view':GUEST?'Sign in to view':'No live rates'}</b>${held&&reason?` <span class="susp-reason">${esc(reason)}</span>`:''}<p role="status">${esc(note)}${when}</p></div>
     ${!scoreOnly&&!fresh&&!held&&!GUEST&&ME?.role==='user'&&!state?.uncovered?`<button type="button" class="mini-btn" onclick="S.refreshMatchOdds()" ${cooling||state?.busy?'disabled':''}>${state?.busy?'Checking odds…':'Refresh match odds'}</button>`:''}</section>`;
 }
 function suspendNote(state){
