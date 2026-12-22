@@ -1,5 +1,5 @@
 // Live matches for sports other than cricket, from ESPN's free public scoreboards (site.api.espn.com, no key).
-// Score view and Live TV only: these sports have no verified points market here, so nothing is placed on them.
+// Score view and Live TV for every sport; points open only where sport-points.mjs finds a verified exchange price.
 // Sports with no free public live source (badminton, kabaddi, table tennis, golf, esports) stay marked "No free live feed".
 const BASE = 'https://site.api.espn.com/apis/site/v2/sports';
 export const SPORT_FEEDS = {
@@ -36,7 +36,7 @@ export function createSportsFeed({ fetchImpl = (...a) => fetch(...a), base = BAS
   const cache = new Map();   // sport -> {t, rows, err}
   async function one(path, sport) {
     const r = await fetchImpl(base + '/' + path + '/scoreboard', { signal: AbortSignal.timeout(9000), headers: { accept: 'application/json' } });
-    if (!r.ok) throw Error('HTTP ' + r.status); return rowsFrom(sport, await r.json());
+    if (!r.ok) throw Error('HTTP ' + r.status); return rowsFrom(sport, await r.json()).map(m => ({ ...m, src: path }));
   }
   async function refresh(sport) {
     const f = SPORT_FEEDS[sport]; if (!f) return [];

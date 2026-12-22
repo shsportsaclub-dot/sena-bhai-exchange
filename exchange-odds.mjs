@@ -3,7 +3,9 @@ const label=v=>typeof v==='string'?v.normalize('NFKC').trim().toLowerCase().repl
 // Normalize only known national women's suffixes. Do not remove gender,
 // fold unrelated club names, or change the exact kickoff requirement.
 const womenNation=/^(afghanistan|australia|bangladesh|canada|england|india|ireland|kuwait|namibia|nepal|netherlands|new zealand|oman|pakistan|scotland|south africa|sri lanka|uganda|united arab emirates|united states|usa|west indies|zimbabwe) (?:women|w)$/;
-const norm=v=>label(v).replace(womenNation,'$1 women');
+// Same team, different spelling between the score feed and the exchange: "&" or "and", dots and apostrophes.
+const norm=v=>label(v).replace(womenNation,'$1 women').replace(/&/g,' and ').replace(/[.'’]/g,'').replace(/\s+/g,' ').trim();
+const DRAW='draw';
 function stamp(value,utcDefault=false){
   if(typeof value!=='string')return NaN;
   if(utcDefault&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?$/.test(value))value+='Z';
@@ -31,10 +33,13 @@ export function indexExchange(data,exchangeKey,sportKey){
     const expected=[norm(e.home_team),norm(e.away_team)];
     const sides=[back[0],lay[0]].map(m=>{
       const rows=m.outcomes;
-      if(!Array.isArray(rows)||rows.length!==2)return null;
-      const prices=new Map();for(const r of rows){const n=norm(r?.name),p=r?.price;if(!expected.includes(n)||prices.has(n)||typeof p!=='number'||!Number.isFinite(p)||p<=1)return null;prices.set(n,p);}return prices;
+      // two runners, or three when the exchange also lists the Draw (football and other sports that can end level)
+      if(!Array.isArray(rows)||(rows.length!==2&&rows.length!==3))return null;
+      const prices=new Map();for(const r of rows){const n=norm(r?.name),p=r?.price;if((!expected.includes(n)&&!(rows.length===3&&n===DRAW))||prices.has(n)||typeof p!=='number'||!Number.isFinite(p)||p<=1)return null;prices.set(n,p);}
+      return expected.every(n=>prices.has(n))?prices:null;
     });
-    if(sides.includes(null)||expected.some(n=>sides[0].get(n)>sides[1].get(n)))continue;
+    const names=sides[0]?[...sides[0].keys()]:[];
+    if(sides.includes(null)||sides[1].size!==names.length||names.some(n=>!sides[1].has(n)||sides[0].get(n)>sides[1].get(n)))continue;
     idx.set(id,{times,prices:sides});
   }
   return idx;
@@ -67,6 +72,8 @@ export function makeExchangeOdds({url,key,exchangeKey,sportKey,pollMs,fetchImpl=
       let count=0;for(const f of fixtures)if(inKey(f)===id&&++count>1)return null;
       if(count!==1)return null;
       const [back,lay]=entry.prices;
-      return {expiresAt:Math.min(...entry.times)+FRESH,market:{key:'mo',name:'Match Odds',type:'odds',run:m.teams.map(t=>({n:t.n,b:[back.get(norm(t.n))],l:[lay.get(norm(t.n))]}))}};
+      const run=m.teams.map(t=>({n:t.n,b:[back.get(norm(t.n))],l:[lay.get(norm(t.n))]}));
+      if(back.has(DRAW))run.push({n:'Draw',b:[back.get(DRAW)],l:[lay.get(DRAW)]});
+      return {expiresAt:Math.min(...entry.times)+FRESH,market:{key:'mo',name:'Match Odds',type:'odds',run}};
     }};
 }

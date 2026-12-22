@@ -750,6 +750,7 @@ function mcLogo(key,team,fixture){
   return '<span class="mc-logo" data-mark="'+esc(key)+'" aria-hidden="true">'+fallback+'</span>';
 }
 const freshExchange = m => m?.oddsAvailable === true && Number.isFinite(m.oddsExpiresAt) && m.oddsExpiresAt > Date.now();
+const pickMatch=()=>st.tab==='smatch'?SMATCH:CUR;
 function mayPick(m){return !!m&&!isClosed(m)&&!m.susp&&(m.oddsSource!=='exchange'||m.pointsMarketEnabled===true&&freshExchange(m));}
 function mcQuote(m,name,now){
   const q=m.marketOdds;
@@ -906,9 +907,9 @@ function sbar(m) {
     ${!m.ballTimeline?.length && (m.strip||[]).length ? `<div class="strip">${m.strip.map(x=>`<i class="${x==='W'?'w':x===4?'f':x===6?'x':typeof x==='string'?'e':''}">${esc(x)}</i>`).join('')}</div>` : ''}`;
 }
 function px(mk, ri, kind, v, sub, lv) {
-  const key = `${CUR.id}:${mk.key}:${ri}:${kind}:${lv || 0}`, old = lastPx[key]; lastPx[key] = v; const c = old == null || old === v ? '' : (v > old ? 'up' : 'dn');
+  const M = pickMatch(), key = `${M.id}:${mk.key}:${ri}:${kind}:${lv || 0}`, old = lastPx[key]; lastPx[key] = v; const c = old == null || old === v ? '' : (v > old ? 'up' : 'dn');
   const selected = slip?.choice === key;
-  return `<button class="px ${kind === 'back' || kind === 'yes' ? 'bk' : 'ly'} ${lv ? 'dim' : ''} ${c}" ${GUEST || CUR.susp || CUR.ended ? 'disabled' : ''} data-quote-choice="${esc(key)}" aria-pressed="${selected}" onclick="S.slipOpen('${mk.key}',${ri},'${kind}',${lv || 0})"><b>${v}</b><small>${sub || ''}</small></button>`;
+  return `<button class="px ${kind === 'back' || kind === 'yes' ? 'bk' : 'ly'} ${lv ? 'dim' : ''} ${c}" ${GUEST || M.susp || M.ended ? 'disabled' : ''} data-quote-choice="${esc(key)}" aria-pressed="${selected}" onclick="S.slipOpen('${mk.key}',${ri},'${kind}',${lv || 0})"><b>${v}</b><small>${sub || ''}</small></button>`;
 }
 const plOf = (mk, name) => MINE.filter(b => !b.st && b.mk === mk).reduce((a, b) => { const won = b.runner === name, back = b.kind === 'back', r = b.type === 'bm' ? b.rate / 100 : b.rate - 1; return a + (back ? (won ? b.stake * r : -b.stake) : (won ? -b.stake * r : b.stake)); }, 0);
 function approvedIptvFrame(m) {
@@ -1126,7 +1127,7 @@ function matchReceipts(m){
   const records=MINE.filter(b=>b.mid===m.id);
   const history=`<button type="button" class="mini-btn" data-history-match="${esc(m.id)}" onclick="S.matchHistory(this.dataset.historyMatch)">Match History</button>`;
   if(!records.length)return `<div class="mc-shortcuts">${history}</div>`;
-  const scenarios=m.ended||m.marketClosed?[]:matchPointScenarios(records,m.teams.map(t=>t.n));
+  const scenarios=m.ended||m.marketClosed||records.some(b=>b.drawListed||b.runner==='Draw')?[]:matchPointScenarios(records,m.teams.map(t=>t.n));   // the preview has no Draw outcome, so it is left out where a Draw was listed
   const preview=scenarios.length?`<details class="card cashout-preview"><summary>Cash Out preview · points only</summary>
     <p class="sub">Net from your open match selections if either team wins. Fancy is separate. Viewing does not change points. ${scenarios[0].net===scenarios[1].net?'Both outcomes are already equal.':'The two outcomes are not yet equal.'}</p>
     <dl class="placed-figures">${scenarios.map(x=>`<div><dt>If ${esc(x.team)} wins</dt><dd><b class="${pointTone(x.net)}">${pointSign(x.net)}</b></dd></div>`).join('')}</dl></details>`:'';
@@ -1972,8 +1973,8 @@ S.adm.pw = async () => { try { const j = await api('/api/password', { old: $('#o
 /* ---------- bet slip ---------- */
 const QUICK_POINTS=[100,500,1000,2000,5000,10000,25000,50000,100000,150000,200000,250000];
 function slipOpen(mkKey, ri, kind, lv, previousRate = null) {
-  if (GUEST || ME?.role !== 'user' || !mayPick(CUR)) return;
-  const m = CUR; if (!m || isClosed(m) || m.susp) return toast('Market suspended');
+  if (GUEST || ME?.role !== 'user' || !mayPick(pickMatch())) return;
+  const m = pickMatch(); if (!m || isClosed(m) || m.susp) return toast('Market suspended');
   const mk = m.markets?.find(x => x.key === mkKey), r = mk?.run?.[ri];
   if (!r) return;
   const rate = (kind === 'back' ? r.b : r.l)?.[lv || 0];
@@ -2006,7 +2007,7 @@ function addStake(delta){
   setStake(next);
 }
 function draftOutcome(market, runner){
-  if(!slip?.review||CUR?.id!==slip.mid||isClosed(CUR)||CUR.susp||slip.mk!==market||slip.type==='fancy')return null;
+  const M=pickMatch();if(!slip?.review||M?.id!==slip.mid||isClosed(M)||M.susp||slip.mk!==market||slip.type==='fancy')return null;
   const win=slip.kind==='lay'?runner!==slip.runner:runner===slip.runner;
   return win?slip.review.win:-slip.review.risk;
 }
@@ -2040,12 +2041,14 @@ function calc() {
 }
 function oddsChanged(mid){oddsChangeNoticeId=mid;slipClose();toast(ODDS_CHANGED_NOTICE);render();}
 async function place() {
-  if(GUEST||ME?.role!=='user'||!mayPick(CUR))return;
+  const M=pickMatch(), sportPage=st.tab==='smatch';
+  if(GUEST||ME?.role!=='user'||!mayPick(M))return;
   const b=slip,button=$('#pl');
   if(!b||!button||button.disabled||b.submitting)return;
   b.submitting=true;
-  const mid=CUR.id,viewEpoch=matchViewEpoch,epoch=sessionEpoch;
-  const sameView=()=>st.tab==='match'&&CUR?.id===mid&&matchViewEpoch===viewEpoch;
+  const mid=M.id,viewEpoch=matchViewEpoch,epoch=sessionEpoch;
+  const sameView=()=>st.tab===(sportPage?'smatch':'match')&&pickMatch()?.id===mid&&matchViewEpoch===viewEpoch;
+  const reload=()=>sportPage?loadSportMatch():loadMatch();
   button.disabled=true;
   try{
     const j=await api('/api/bet',{mid,mk:b.mk,kind:b.kind,rate:b.rate,line:b.line,runner:b.type==='fancy'?undefined:b.runner,stake:$('#stk').value});
@@ -2058,7 +2061,7 @@ async function place() {
       if(slip===b)slipClose();
       render();
       document.getElementById?.('match-placed-title')?.scrollIntoView?.({block:'center'});
-      loadMatch();
+      reload();
     } else if(st.tab==='bets') void bets();
     toast('Points placed · '+fmt(j.bet?.stake)+' pts');
     wallet();
@@ -2066,17 +2069,17 @@ async function place() {
     if(epoch!==sessionEpoch)return;
     b.submitting=false;
     if(e.code==='MARKET_SUSPENDED'){
-      if(sameView()&&slip===b){slipClose();void loadMatch();}
+      if(sameView()&&slip===b){slipClose();void reload();}
       toast(e.message);
       return;
     }
     if(e.code==='ODDS_CHANGED'){
-      if(sameView()&&slip===b){oddsChanged(mid);void loadMatch();}
+      if(sameView()&&slip===b){oddsChanged(mid);void reload();}
       else toast(ODDS_CHANGED_NOTICE);
       return;
     }
     toast(e.message);
-    if(sameView()&&slip===b){calc();loadMatch();}
+    if(sameView()&&slip===b){calc();reload();}
   }
 }
 function paintQuoteChoice() {
@@ -2119,12 +2122,16 @@ function sideOpenMatch(id){
   return open(id);
 }
 async function openSport(id){
-  slipClose();st.virtual=false;st.tv=true;st.tab='smatch';st.mid=id;SMATCH=null;render();scrollTo(0,0);
+  slipClose();matchViewEpoch++;USED=0;MINE=[];st.virtual=false;st.tv=true;st.tab='smatch';st.mid=id;SMATCH=null;render();scrollTo(0,0);
   return loadSportMatch();
 }
 async function loadSportMatch(){
   if(st.tab!=='smatch'||!st.mid)return;const id=st.mid;
-  try{const j=await api('/api/sport-match?id='+encodeURIComponent(id),undefined,false);if(st.mid===id){const before=JSON.stringify(SMATCH);SMATCH=j.match;if(JSON.stringify(SMATCH)!==before)render();}}
+  try{const j=await api('/api/sport-match?id='+encodeURIComponent(id),undefined,false);if(st.mid===id&&st.tab==='smatch'){
+    const before=JSON.stringify([SMATCH,MINE,USED]);SMATCH=j.match;
+    if(Array.isArray(j.mine))MINE=j.mine;if(Number.isSafeInteger(j.used))USED=j.used;
+    if(slip&&!mayPick(SMATCH))slipClose();
+    if(JSON.stringify([SMATCH,MINE,USED])!==before)render();}}
   catch{if(st.mid===id&&!SMATCH){SMATCH={missing:true};render();}}
 }
 const scoreText=(m,t)=>Array.isArray(t.score)?(t.score.length?t.score.join(' '):'-'):t.score==null?'-':String(t.score);
@@ -2136,6 +2143,29 @@ function sportListV(sp){
   if(!sp.leagues.length)return '<h2>'+esc(sp.name)+'</h2><div class="card empty">No matches right now.</div>';
   return '<h2>'+esc(sp.name)+'</h2><div class="mc-layout">'+sp.leagues.map(l=>`<section class="mc-league"><h4>${sportMark(sp.id)}<span>${esc(l.league)}</span></h4>${l.matches.map(m=>{const [a,b]=String(m.f||m.t).split(' v ');return `<button type="button" class="mc-match sl-row" data-id="${esc(m.id)}" onclick="S.openSport(this.dataset.id)"><p class="mc-meta">${m.live?'<span class="sm-live">LIVE</span>':m.ended?'Finished':esc(mcDate(Date.parse(m.time),{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})+' IST')}</p><span class="mc-duel"><span class="mc-team">${esc(a||'')}</span><span class="mc-vs">VS</span><span class="mc-team">${esc(b||'')}</span></span></button>`}).join('')}</section>`).join('')+'</div>';
 }
+// Match Odds for other sports: same verified exchange price, Back / Lay, suspend and close rules as cricket.
+function sportMarketV(m){
+  const user=ME?.role==='user'&&!GUEST, receipts=user?matchReceipts(m):'';
+  if(m.marketClosed)return '<div class="card empty">'+(m.ended?'Match finished. Odds closed.':'Odds closed: '+esc(m.status||'match not on'))+'</div>'+receipts;
+  if(!m.pointsSupported)return '<p class="sub">Score view · this competition has no exchange price yet, so points stay closed.</p>'+receipts;
+  let h=user?`<div class="lim">Available points: <b>${fmt(ME.pts)}</b></div>`+receipts:'';
+  if(GUEST)h+='<div class="lim">Guest preview · Read only</div>';
+  if(m.susp){
+    h+=`<div class="card empty sport-susp" role="status"><b>SUSPENDED</b><br>${m.rateSuspended?'Match Odds suspended by management.':m.scorePauseUntil?'Score changed. Match Odds reopen in a few seconds.':'Match Odds suspended.'}</div>`;
+  }
+  if(!m.markets?.length){
+    if(!m.susp)h+=`<div class="card empty" role="status">Waiting for a fresh exchange price.${m.oddsRetryAt?' Next price check '+esc(mcDate(m.oddsRetryAt,{hour:'numeric',minute:'2-digit'}))+' IST.':''}</div>`;
+    return h;
+  }
+  h+='<p class="sub">Verified market rates · points only</p>';
+  for(const mk of m.markets){
+    h+=`<div class="mk"><div class="mkh">${mk.name}<small>Back / Lay</small></div><div class="mkhd"><span></span><span class="hb">BACK</span><span class="hl">LAY</span></div>`;
+    mk.run.forEach((r,ri)=>{const has=MINE.some(b=>!b.st&&b.mk===mk.key),pl=plOf(mk.key,r.n);
+      h+=`<div class="run ${m.susp?'susp':''}"><div><div class="n">${esc(r.n)}</div>${has?`<div class="pnl ${pl>=0?'pos':'neg'}">${pl>=0?'+':''}${fmt(pl)}</div>`:''}<div class="draft-outcome" data-draft-market="${esc(mk.key)}" data-draft-runner="${esc(r.n)}">${draftOutcomeBadge(mk.key,r.n)}</div></div>`+px(mk,ri,'back',r.b[0])+px(mk,ri,'lay',r.l[0])+'</div>';});
+    h+='</div>';
+  }
+  return h;
+}
 function smatchV(){
   const m=SMATCH;
   if(!m)return `<button class="back" onclick="S.go('home')">‹ Back</button><div class="card empty">Loading match…</div>`;
@@ -2144,7 +2174,7 @@ function smatchV(){
   let h=`<button class="back" onclick="S.go('home')">‹ ${esc(m.league||nm)}</button><div class="mtitle">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</div>`;
   const side=(t,i)=>`<div class="sm-team${t.winner?' win':''}">${t.img&&/^https:\/\//.test(t.img)?`<img src="${esc(t.img)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">`:`<span class="sm-ini">${esc((t.s||t.n).slice(0,3).toUpperCase())}</span>`}<b>${esc(t.n)}</b><strong>${esc(scoreText(m,t))}</strong></div>`;
   h+=`<div class="card sm-board"><div class="sm-top"><span class="sm-sport">${sportMark(m.sport)}${esc(nm)}</span>${m.live?'<span class="sm-live">LIVE</span>':`<span class="sm-st">${esc(m.status||'')}</span>`}</div>${side(m.teams[0],0)}${side(m.teams[1],1)}${m.live&&m.status?`<div class="sm-st">${esc(m.status)}</div>`:''}${m.venue?`<div class="sm-st">${esc(m.venue)}</div>`:''}</div>`;
-  h+='<p class="sub">Score view · points are open on cricket only.</p>';
+  h+=sportMarketV(m);
   let frame='',placeholder='';
   if(st.tv){
     loadWatch(m.id);
@@ -2154,7 +2184,8 @@ function smatchV(){
   }
   return matchTvDock(m,frame,placeholder)+'<div class="match-tv-details">'+h+'</div>';
 }
-setInterval(()=>{if(document.hidden||(!ME&&!GUEST))return;if(st.tab==='smatch')loadSportMatch();loadSports();},20000);
+setInterval(()=>{if(document.hidden||(!ME&&!GUEST))return;if(st.tab==='smatch')loadSportMatch();},10000);
+setInterval(()=>{if(document.hidden||(!ME&&!GUEST))return;loadSports();},20000);
 function render() {
   if (!ME && !GUEST) return; nav(); wallet();
   const reminder = ME?.needsPasswordChange && !ME.helplineLocked && !PW_LATER ? '<div class="form" role="status"><b>You signed in with a temporary password.</b><p class="sub">Choose your own password, or continue and change it later.</p><button class="btn" onclick="S.adm.pwNow()">Change password</button> <button class="btn ghost" onclick="S.adm.pwLater()">Later</button></div>' : '';

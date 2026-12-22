@@ -12,6 +12,7 @@ import { accountLedger,reconcileWallet } from './ledger.mjs';
 import { createProgrammeSync } from './iptv-sync.mjs';
 import { createWatchGuide } from './watch-guide.mjs';
 import { channelList, channelById, streamUrl, parseM3U, screenImport, fetchPlaylist, PAID } from './iptv-channels.mjs';
+import { createSportOdds, createScorePause, freshSportMarket, sportSelection, settleSport, sportMarketClosed } from './sport-points.mjs';
 import { createSportsFeed, SPORT_FEEDS, NO_FREE_FEED } from './sports-feed.mjs';
 import {controlFor,setSuspension,freshMatchMarket,verifiedSelection,isMatchVisible,visibilityFor,setMatchVisibility} from './verified-points.mjs';
 import { marketClosed, resultKnown } from './market-close.mjs';
@@ -33,6 +34,13 @@ const marketOddsTab = createOddsTab({
   enabled:process.env.SENA_ODDS_TAB_ENABLED==='1',
   key:process.env.SENA_ODDS_API_KEY
 });
+
+// Other sports: match-winner points on the same verified exchange prices (own daily budget), paused after each score change.
+const sportOdds = createSportOdds({
+  enabled:process.env.SENA_ODDS_TAB_ENABLED==='1',
+  key:process.env.SENA_ODDS_API_KEY
+});
+const scorePause = createScorePause();
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const webRelease = createWebRelease(DIR, process.env.RENDER_GIT_COMMIT);
@@ -164,6 +172,26 @@ function settleAll() {
   if(incidentNotices.length)void flush().then(ok=>{if(ok)incidentNotices.forEach(pointNotices.add);});
   else if (ch) save();
 }
+// Other sports settle from the score feed's final result. A match gone from the feed for three days is void.
+async function settleSports(){
+  const open=db.bets.filter(b=>!b.st&&typeof b.mid==='string'&&b.mid.startsWith('x:'));
+  if(!open.length)return;
+  const rows=new Map();
+  for(const sp of new Set(open.map(b=>b.mid.split(':')[1])))for(const r of await sportsFeed.rows(sp).catch(()=>[]))rows.set(r.id,r);
+  let ch=false;const incidentNotices=[];
+  for(const b of open){
+    if(b.st)continue;
+    const row=rows.get(b.mid);let pl=settleSport(b,row);
+    if(pl===null&&!row&&Date.now()-(b.at||0)>3*864e5)pl=0;
+    if(pl===null)continue;
+    const u=db.users[b.uid];b.st=pl>0?'won':pl<0?'lost':'void';b.pl=Math.round(pl);b.at2=Date.now();
+    if(u){u.pts+=b.risk+b.pl;b.settledBalanceAfter=u.pts;if(pl>0)u.won+=b.pl;if(pl<0)u.lost-=b.pl;}
+    const notice=technicalSettlementNotice(b);if(u&&notice)incidentNotices.push(notice);
+    ch=true;
+  }
+  if(incidentNotices.length)void flush().then(ok=>{if(ok)incidentNotices.forEach(pointNotices.add);});
+  else if(ch)save();
+}
 function archiveResult(m){
   if(m?.ended && [-1,0,1].includes(m.winner) && rememberResult(db.results,m,view(m,true)))save();
 }
@@ -175,6 +203,9 @@ async function loop() {
   for (const id of need) { const m = matches.get(id); if (m && m.live && !m.ended || m && m.live && db.bets.some(b => !b.st && b.mid === id)) await refreshDetail(m); }
   for(const m of matches.values()) archiveResult(m);
   settleAll();
+  // watch other sports' scores even when nobody has the match open, so a goal pauses its market at once
+  try{for(const list of Object.values(await sportsFeed.all()))list.forEach(scorePause.see);}catch{}
+  await settleSports().catch(e=>console.error('sport settlement',e));
 }
 setInterval(() => { for (const m of matches.values()) if (m.demo) demoStep(m); settleAll(); }, 4000).unref();
 
@@ -309,7 +340,7 @@ R['GET /api/iptv-match'] = (req, b) => {
 // Live TV, filled in automatically: approved channel / admin video for this match, official YouTube lives of the sport's own
 // channels, free-TV playlist channels run by their own broadcaster (health-checked), official broadcaster links, demo feed last.
 const watchGuide = createWatchGuide({ env: process.env });
-const sportsFeed = createSportsFeed(process.env.SENA_SPORTS_BASE ? { base: process.env.SENA_SPORTS_BASE } : {});
+const sportsFeed = createSportsFeed({ ...(process.env.SENA_SPORTS_BASE ? { base: process.env.SENA_SPORTS_BASE } : {}), ...(+process.env.SENA_SPORTS_TTL_MS >= 200 ? { ttlMs: +process.env.SENA_SPORTS_TTL_MS } : {}) });
 // Side menu: every sport with its competitions and matches (live first). Other sports are score view and Live TV only.
 R['GET /api/sports'] = async (req) => {
   const u=who(req), cricket=new Map();
@@ -325,9 +356,29 @@ R['GET /api/sports'] = async (req) => {
   for(const s of sports)s.leagues.sort((a,b)=>b.matches.filter(x=>x.live).length-a.matches.filter(x=>x.live).length);
   return [200,{sports,noFeed:NO_FREE_FEED,updated:new Date().toISOString()}];
 };
+// One sport match: score, and its Match Odds when a verified exchange price is fresh (same rules as cricket).
+function sportView(row,actor,rows){
+  const k=sportOdds.keyOf(row), closed=sportMarketClosed(row), paused=scorePause.paused(row.id), control=controlFor(db,actor,row.id);
+  const q=sportOdds.quote(row,rows), mk=freshSportMarket(row,q,{paused});
+  const o={...row,oddsSource:'exchange',pointsSupported:!!k,oddsConfigured:sportOdds.configured,oddsRetryAt:k?sportOdds.retryAt(k):null,
+    marketClosed:closed,susp:closed||paused||control.suspended,oddsAvailable:!!mk,pointsMarketEnabled:!!(mk&&actor?.role==='user'&&!control.suspended),markets:mk?[mk]:[],mo:mk||null};
+  if(control.suspended)o.rateSuspended=true;
+  if(paused)o.scorePauseUntil=scorePause.until(row.id);
+  if(mk){o.oddsExpiresAt=q.expiresAt;o.marketOdds=q;}
+  return o;
+}
 R['GET /api/sport-match'] = async (req,b) => {
-  const m=await sportsFeed.find(String(b.id||''));
-  return m?[200,{match:m}]:[404,{error:'Match not found'}];
+  const id=String(b.id||''), row=await sportsFeed.find(id);
+  if(!row)return [404,{error:'Match not found'}];
+  const u=who(req);
+  if(!isMatchVisible(db,u,id))return [404,{error:'Match not found'}];
+  scorePause.see(row);
+  // a player opening the match (or pressing Refresh) asks the exchange for fresh prices, within the daily budget
+  if(u?.role==='user'&&!helplineLocked(u))await sportOdds.refresh(row).catch(()=>false);
+  const rows=await sportsFeed.rows(row.sport).catch(()=>[row]);
+  const out={match:sportView(row,u,rows)};
+  if(u?.role==='user'){out.mine=db.bets.filter(x=>x.uid===u.id&&x.mid===id);out.used=matchAmountUsed(db.bets,u.id,id);}
+  return [200,out];
 };
 // IP TV: a channel the Super Admin attached to this match plays first in its Live TV.
 function linkedChannel(mid){
@@ -450,14 +501,25 @@ R['POST /api/bet'] = async (req, b) => {
     const u=who(req);if(!u||u.id!==first.id)return [401,{error:'Login'}];
     if(ownerResetInFlight||storageFailed)return [503,{error:'Storage unavailable'}];
     if(ticket.invalid||controlFor(db,u,id).suspended)return suspendedReply();
-    const m=matches.get(id);if(!m||!isMatchVisible(db,u,id))return [404,{error:'Match not found'}];
+    let m,sport='Cricket',sportSel=null;
+    if(id.startsWith('x:')){   // other sports: verified exchange price, paused after a score change, closed when the match ends
+      const row=await sportsFeed.find(id);if(!row||!isMatchVisible(db,u,id))return [404,{error:'Match not found'}];
+      scorePause.see(row);
+      if(ticket.invalid||controlFor(db,u,id).suspended)return suspendedReply();
+      const rows=await sportsFeed.rows(row.sport).catch(()=>[row]);
+      const picked=sportSelection(row,sportOdds.quote(row,rows),b,{paused:scorePause.paused(id)});
+      if(!picked.ok)return picked.code==='MARKET_SUSPENDED'?suspendedReply():[409,{error:picked.error,code:picked.code}];
+      m=row;sport=SPORT_FEEDS[row.sport]?.name||row.sport;sportSel=picked.selection;
+    }else{
+    m=matches.get(id);if(!m||!isMatchVisible(db,u,id))return [404,{error:'Match not found'}];
     if(feed.isTestFormat(m.fmt))return [409,{error:'Test matches are score view only'}];
-    const result=verifiedSelection(db,u,m,cached.get(id),b);
+    }
+    const result=sportSel?{ok:true,selection:sportSel}:verifiedSelection(db,u,m,cached.get(id),b);
     if(!result.ok)return [409,{error:result.error,code:result.code}];
     const stake=typeof b.stake==='number'?b.stake:typeof b.stake==='string'&&/^\d+$/.test(b.stake.trim())?Number(b.stake):NaN;
     const sel=result.selection;
     daily(u);
-    const bet = { ...sel, sport:'Cricket', stake, id: crypto.randomBytes(5).toString('hex'), uid: u.id, mid: m.id, match: `${m.teams[0].n} v ${m.teams[1].n}`, at: Date.now(), st: null, pl: 0 };
+    const bet = { ...sel, sport, stake, id: crypto.randomBytes(5).toString('hex'), uid: u.id, mid: m.id, match: `${m.teams[0].n} v ${m.teams[1].n}`, at: Date.now(), st: null, pl: 0 };
     const used=matchAmountUsed(db.bets,u.id,m.id);
     const check=pointPlacementCheck(bet,u.pts,used);
     if (check.error) return [400,{error:check.error,code:check.code}];

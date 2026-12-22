@@ -1,5 +1,5 @@
 import {isSuperOverPhase,marketClosed} from './market-close.mjs';
-const validId=x=>typeof x==='string'&&/^[a-z0-9_.@-]{1,100}$/i.test(x);
+const validId=x=>typeof x==='string'&&/^[a-z0-9_.@:-]{1,100}$/i.test(x);   // ':' for other sports' match ids (x:football:123)
 const key=(role,id,match)=>JSON.stringify([role,id,match]);
 const flag=(db,k)=>!!db.rateSuspensions&&Object.hasOwn(db.rateSuspensions,k)&&db.rateSuspensions[k]===true;
 export function controlFor(db,actor,mid){
