@@ -94,7 +94,7 @@ test('server: open, pause after a goal, place, refuse a changed rate, settle at 
   try {
     for (let i = 0; i < 80; i++) { try { await fetch(B + '/health'); break; } catch { await sleep(100); } }
     const s = (await call('/api/setup', null, { id: 'owner1', password: 'OwnerPass123' })).token;
-    await call('/api/admin/create', s, { id: 'player1', role: 'user', password: 'SecurePass123' });
+    await call('/api/admin/create', s, { id: 'player1', role: 'user', password: 'SecurePass123', mobile: '9000300096' });
     await call('/api/admin/grant-points', s, { id: 'player1', amount: 1000, requestId: crypto.randomUUID() });
     const u = (await call('/api/login', null, { id: 'player1', password: 'SecurePass123' })).token;
 

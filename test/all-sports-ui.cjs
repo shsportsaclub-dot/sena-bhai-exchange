@@ -19,7 +19,7 @@ const cricket={matches:[
   for(let i=0;i<60;i++){try{const j=await (await fetch(B+'/api/sports')).json();if(j.sports&&j.sports[0].leagues.length)break}catch{}await new Promise(r=>setTimeout(r,300))}
   const post=async(p,tok,body)=>(await fetch(B+p,{method:'POST',headers:{'content-type':'application/json',...(tok?{authorization:'Bearer '+tok}:{})},body:JSON.stringify(body)})).json();
   const sup=await post('/api/setup',null,{id:'owner',password:'Owner12345A',name:'Owner'});
-  const usr=await post('/api/admin/create',sup.token,{id:'player1',password:'Play123A',name:'Player One'});
+  const usr=await post('/api/admin/create',sup.token,{id:'player1',password:'Play123A', mobile: '9000300021',name:'Player One'});
   const lg=await post('/api/login',null,{id:'player1',password:usr.password||'Play123A'});ok(!!lg.token,'player signs in');
   const ctx=await b.newContext({viewport:{width:1440,height:900},deviceScaleFactor:2}),p=await ctx.newPage(),errs=[];p.on('pageerror',e=>errs.push(e.message));
   await ctx.route(/espncdn|youtube|googlevideo|jsdelivr/,r=>r.abort());

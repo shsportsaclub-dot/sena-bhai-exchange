@@ -38,8 +38,8 @@ test('chat rooms, helpline cycle and permanent Admin sign-in', async () => {
     await call('/api/admin/create', s, { id: 'ravi', name: 'Ravi', role: 'admin', password: 'SecurePass123', mobile: '9876543210' });
     const a = (await call('/api/login', null, { id: 'ravi', password: 'SecurePass123' })).token;
     await call('/api/admin/create', a, { id: 'kiran', name: 'Kiran', role: 'user', password: 'Player123', mobile: '9000011111' });
-    await call('/api/admin/create', a, { id: 'sita', name: 'Sita', role: 'user', password: 'Player123' });
-    await call('/api/admin/create', s, { id: 'direct', name: 'Direct', role: 'user', password: 'Player123' });
+    await call('/api/admin/create', a, { id: 'sita', name: 'Sita', role: 'user', password: 'Player123', mobile: '9000300040' });
+    await call('/api/admin/create', s, { id: 'direct', name: 'Direct', role: 'user', password: 'Player123', mobile: '9000300041' });
     const k = (await call('/api/login', null, { id: 'kiran', password: 'Player123' })).token;
     const si = (await call('/api/login', null, { id: 'sita', password: 'Player123' })).token;
 
@@ -60,7 +60,7 @@ test('chat rooms, helpline cycle and permanent Admin sign-in', async () => {
     const ar = await call('/api/chat/rooms', a);
     assert.deepEqual(ar.rooms.map(r => r.id).sort(), ['owner1~ravi', 'ravi~kiran', 'ravi~sita']);
     assert.equal(ar.rooms.find(r => r.id === 'ravi~kiran').whatsapp, 'https://wa.me/919000011111');
-    assert.equal(ar.rooms.find(r => r.id === 'ravi~sita').whatsapp, null);
+    assert.equal(ar.rooms.find(r => r.id === 'ravi~sita').whatsapp, 'https://wa.me/919000300040');
     const sr = await call('/api/chat/rooms', s);
     assert.deepEqual(sr.rooms.map(r => r.id).sort(), ['owner1~direct', 'owner1~ravi']);
 
