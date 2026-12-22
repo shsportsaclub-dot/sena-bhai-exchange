@@ -1768,7 +1768,7 @@ async function admin() {
     if (epoch !== sessionEpoch || request !== accountsRequest || !management()) return;
     ADM = data;
     if(!BOTCFG)await loadBot();
-    await loadOddsKey();
+    await loadOddsKey();await loadSportbex();
     if (request !== accountsRequest || epoch !== sessionEpoch || st.tab !== 'admin') return;
     render();
   } catch (e) {
@@ -1862,6 +1862,31 @@ S.adm.removeOddsKey=async button=>{
   try{ODDSKEY=await api('/api/admin/odds-key',{remove:true});render();toast('Saved key removed');}
   catch(e){toast(e.message);button.disabled=false;}
 };
+/* ---------- Sportbex live odds (Super Admin): every Betfair match, no monthly limit; key never shown again ---------- */
+let SPORTBEX=null;
+async function loadSportbex(){ if(ME?.role!=='super')return; try{SPORTBEX=await api('/api/admin/sportbex');}catch{SPORTBEX=null;} }
+function sportbexV(){
+  if(ME?.role!=='super')return '';
+  const c=SPORTBEX;
+  const line=!c?'Checking…':!c.on?'Not connected. Paste the key from your Sportbex panel.':
+    'Connected'+(c.ending?' · key ending '+esc(c.ending):'')+(c.competitions!=null?' · '+fmt(c.competitions)+' cricket competitions found':'')+' · rates checked every 10 s';
+  return `<div class="form odds-key" id="sportbex"><label for="sportbex-key">Live odds (Sportbex)</label>
+    <p class="sub" role="status">${line}</p>
+    <input id="sportbex-base" type="url" autocomplete="off" spellcheck="false" value="${esc(c?.base||'https://trial-api.sportbex.com')}" aria-label="Sportbex address">
+    <div class="two"><input id="sportbex-key" type="password" autocomplete="off" spellcheck="false" placeholder="Paste the sportbex-api-key from your Sportbex panel"><button class="mini-btn" type="button" onclick="S.adm.saveSportbex(this)">Save</button></div>
+    ${c?.on?'<button class="mini-btn danger" type="button" onclick="S.adm.removeSportbex(this)">Disconnect Sportbex</button>':''}</div>`;
+}
+S.adm.saveSportbex=async button=>{
+  const key=$('#sportbex-key')?.value.trim(),base=$('#sportbex-base')?.value.trim();
+  button.disabled=true;
+  try{SPORTBEX=await api('/api/admin/sportbex',{key,base});render();toast('Sportbex connected');}
+  catch(e){toast(e.message);button.disabled=false;}
+};
+S.adm.removeSportbex=async button=>{
+  button.disabled=true;
+  try{SPORTBEX=await api('/api/admin/sportbex',{remove:true});render();toast('Sportbex disconnected');}
+  catch(e){toast(e.message);button.disabled=false;}
+};
 function myWhatsAppV(){
   return ME.role==='super'?`<div class="form" id="my-whatsapp"><label for="my-wa">My WhatsApp contact number</label><div class="two"><input id="my-wa" type="tel" value="${esc(ME.mobile||'')}" placeholder="10 digits or + country code"><button class="mini-btn" type="button" onclick="S.adm.myWhatsApp(this)">Save</button></div></div>`:'';
 }
@@ -1914,7 +1939,7 @@ S.adm.botReset=async button=>{
 function adminV() {
   if(ME.helplineLocked)return helplineRecoveryV();
   const owner = ME.role === 'super';
-  const heading = `<h2>${owner ? 'Super Admin Panel' : 'Admin Panel'}</h2>${myWhatsAppV()}${oddsKeyV()}${botEditorV()}`;
+  const heading = `<h2>${owner ? 'Super Admin Panel' : 'Admin Panel'}</h2>${myWhatsAppV()}${sportbexV()}${oddsKeyV()}${botEditorV()}`;
   const retry = `<div class="card" role="alert">${esc(accountsError)} <button type="button" class="mini-btn" onclick="S.go('admin')">Retry</button></div>`;
   if (!ADM) return heading + (accountsError ? retry : '<div class="card empty" role="status">Loading accounts…</div>');
   const admins = ADM.users.filter(u => u.role === 'admin');

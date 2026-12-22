@@ -17,6 +17,7 @@ import { createSportsFeed, SPORT_FEEDS, NO_FREE_FEED } from './sports-feed.mjs';
 import {controlFor,setSuspension,freshMatchMarket,verifiedSelection,isMatchVisible,visibilityFor,setMatchVisibility} from './verified-points.mjs';
 import { marketClosed, resultKnown } from './market-close.mjs';
 import { createOddsTab } from './odds-tab.mjs';
+import { createSportbexHub, sportbexBase, SPORTBEX_TRIAL } from './sportbex-feed.mjs';
 import { createOddsPlan } from './odds-plan.mjs';
 import {probeOddsCatalog} from './odds-provider-audit.mjs';
 import {exchangeTime,usageHeaders} from './exchange-odds.mjs';
@@ -40,10 +41,14 @@ iptvSync.start();
 // The live odds key: the one the Super Admin saved in the panel, else the server's own setting.
 const oddsKey = () => (typeof db.oddsApiKey==='string'&&db.oddsApiKey) || (process.env.SENA_ODDS_TAB_ENABLED==='1' ? process.env.SENA_ODDS_API_KEY||'' : '');
 const oddsPlan = createOddsPlan();
-const marketOddsTab = createOddsTab({ enabled:true, key:oddsKey, plan:oddsPlan });
+// Sportbex (Betfair exchange mirror, no monthly limit). Saved by the Super Admin; one reader per address+key.
+let sbHub=null, sbHubFor='';
+const sportbex = () => { const c=db.sportbex; if(!c||!sportbexBase(c.base))return null; const id=c.base+'|'+(c.key||'');
+  if(id!==sbHubFor){sbHub=createSportbexHub({base:c.base,key:c.key||''});sbHubFor=id;} return sbHub; };
+const marketOddsTab = createOddsTab({ enabled:true, key:oddsKey, plan:oddsPlan, sportbex });
 
 // Other sports: match-winner points on the same verified exchange prices (own daily budget), paused after each score change.
-const sportOdds = createSportOdds({ enabled:true, key:oddsKey, plan:oddsPlan });
+const sportOdds = createSportOdds({ enabled:true, key:oddsKey, plan:oddsPlan, sportbex });
 const scorePause = createScorePause();
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -812,6 +817,22 @@ R['POST /api/admin/odds-key'] = superOnly(async (me, b) => {
   if (!res.ok) return [502, {error:'The Odds API answered '+res.status+'. Try again in a minute.'}];
   db.oddsApiKey = key; db.oddsApiKeyAt = Date.now(); oddsPlan.reset(); oddsPlan.note(usageHeaders(res.headers));
   return await flush() ? [200, oddsKeyInfo()] : [503, {error:'Storage unavailable; key not saved'}];
+});
+// Sportbex live odds. Trial: their trial address and the key from their panel. Paid: the address Sportbex gives (key optional).
+// Never sent back: only the address and the key's last 4 characters.
+const sportbexInfo = () => { const c=db.sportbex; return c ? {on:true,base:c.base,ending:c.key?c.key.slice(-4):'',savedAt:c.savedAt??null,competitions:c.competitions??null} : {on:false,base:SPORTBEX_TRIAL,ending:''}; };
+R['GET /api/admin/sportbex'] = superOnly(() => [200, sportbexInfo()]);
+R['POST /api/admin/sportbex'] = superOnly(async (me, b) => {
+  if (b.remove === true) { delete db.sportbex; return await flush() ? [200, sportbexInfo()] : [503, {error:'Storage unavailable; not removed'}]; }
+  const base = sportbexBase(typeof b.base === 'string' && b.base.trim() ? b.base : SPORTBEX_TRIAL), key = typeof b.key === 'string' ? b.key.trim() : '';
+  if (!base) return [400, {error:'Paste the Sportbex address exactly, for example '+SPORTBEX_TRIAL}];
+  if (key && !/^[A-Za-z0-9_\-.]{16,128}$/.test(key)) return [400, {error:'Paste the Sportbex API key exactly as the Sportbex panel shows it'}];
+  if (!key && /trial-api\.sportbex\.com$/.test(new URL(base).hostname)) return [400, {error:'The trial needs the API key from your Sportbex panel'}];
+  let r; try { r = await createSportbexHub({base, key}).check(); } catch { return [502, {error:'Could not reach Sportbex. Try again in a minute.'}]; }
+  if (r.status === 401 || r.status === 403) return [400, {error:'Sportbex did not accept this key (or this server is not on its allowed list yet)'}];
+  if (!r.ok) return [502, {error:'Sportbex answered '+r.status+'. Try again in a minute.'}];
+  db.sportbex = {base, key, savedAt: Date.now(), competitions: r.competitions};
+  return await flush() ? [200, sportbexInfo()] : [503, {error:'Storage unavailable; not saved'}];
 });
 R['POST /api/admin/my-whatsapp'] = admin(async (me, b) => {
   if (me.role !== 'super') return [403, { error: 'Super Admin only' }];
