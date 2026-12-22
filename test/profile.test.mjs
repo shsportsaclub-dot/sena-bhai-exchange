@@ -66,3 +66,18 @@ test('Admin sees exact selected team and points from an owned-player history',()
  vm.runInContext("ME.role='super'",ctx);
  assert.equal(vm.runInContext('historyV()',ctx),'');
 });
+
+test('normal logout keeps this phone verified; only explicit forget clears it',()=>{
+ const nodes=new Map(), values=new Map([['dev','verified-device-id']]);
+ let calls=0;
+ const ctx=vm.createContext({ME:{role:'user'},$:(id)=>{if(!nodes.has(id))nodes.set(id,{});return nodes.get(id);},ls:{set:(key,value)=>values.set(key,value)},logout:()=>calls++});
+ const bind=app.slice(app.indexOf("  if($('#profile-photo-status'))",app.indexOf('function start()')),app.indexOf("  $('#manage-accounts').onclick",app.indexOf('function start()')));
+ vm.runInContext(bind,ctx);
+ nodes.get('#account-signout').onclick();
+ assert.equal(values.get('dev'),'verified-device-id','ordinary logout must not discard verified device');
+ assert.equal(calls,1);
+ assert.match(html,/id="account-forget-device"[^>]*hidden/);
+ nodes.get('#account-forget-device').onclick();
+ assert.equal(values.get('dev'),null);
+ assert.equal(calls,2);
+});

@@ -7,7 +7,7 @@ const WA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor
 const SEND = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z"/></svg>';
 const BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg>';
 const BOT_LABEL = {"en": "Auto-reply", "te": "ఆటో జవాబు", "te-latn": "Auto reply", "hi": "स्वचालित जवाब", "hi-latn": "Auto reply", "ta": "தானியங்கி பதில்", "kn": "ಸ್ವಯಂ ಉತ್ತರ", "ml": "ഓട്ടോ മറുപടി", "bn": "স্বয়ংক্রিয় উত্তর", "mr": "स्वयंचलित उत्तर", "gu": "આપમેળે જવાબ"};
-const REQUEST = { refill: 'Points refill request', return: 'Points return request', account: 'New account request', issue: 'Issue for Admin' };
+const REQUEST = { refill: 'Points refill request', return: 'Points return request', account: 'New account request', issue: 'Issue for Admin', login: 'Login approval request' };
 const COLORS = ['#7c3aed', '#e3122c', '#0e9f6e', '#d97706', '#2563eb', '#db2777', '#0891b2', '#65a30d'];
 const colour = s => COLORS[[...String(s)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % COLORS.length];
 const initials = n => String(n || '?').trim().split(/\s+/).map(x => x[0]).join('').slice(0, 2).toUpperCase() || '?';
@@ -39,12 +39,39 @@ export function tickState(m, me, peerGot, peerSeen) {
 const tickHtml = s => s === 'pending' ? `<i class="wa-tick" title="Sending">${CLOCK}</i>` : s === 'failed' ? '<i class="wa-tick fail" title="Not sent">!</i>'
   : s === 'seen' ? `<i class="wa-tick seen" title="Seen">${TICK2}</i>` : s === 'delivered' ? `<i class="wa-tick" title="Delivered">${TICK2}</i>` : s === 'sent' ? `<i class="wa-tick" title="Sent">${TICK1}</i>` : '';
 
+/** In-app notification. Audio and vibration depend on browser/user permissions. */
+export function createChatAlert({
+  makeAudio=()=>{const C=globalThis.AudioContext||globalThis.webkitAudioContext;return C ? new C() : null;},
+  vibrate=()=>globalThis.navigator?.vibrate?.([90,60,90]),
+  visible=()=>!globalThis.document?.hidden
+}={}){
+  let ctx=null;
+  function unlock(){
+    try{ctx??=makeAudio();if(ctx?.state==='suspended')ctx.resume()?.catch?.(()=>{});}catch{}
+  }
+  function notify(count, previous){
+    if(!(count>previous)||!visible())return;
+    try{vibrate();}catch{}
+    if(ctx?.state!=='running')return;
+    try{
+      for(const [offset,hz] of [[0,740],[.15,990]]){
+        const at=ctx.currentTime+offset, oscillator=ctx.createOscillator(), gain=ctx.createGain();
+        oscillator.frequency.setValueAtTime(hz,at);
+        gain.gain.setValueAtTime(.06,at);gain.gain.exponentialRampToValueAtTime(.001,at+.16);
+        oscillator.connect(gain);gain.connect(ctx.destination);
+        oscillator.start(at);oscillator.stop(at+.17);
+      }
+    }catch{}
+  }
+  return { unlock, notify };
+}
+
 export function createChat({ api, esc, toast, me, active, onUnread }) {
   const S = { quick: [], rooms: null, unread: 0, open: null, room: null, msgs: [], peerGot: 0, peerSeen: 0, pending: [], drafts: {}, filter: '', error: '', helpline: null, loadingRoom: false, seq: 0 };
   const el = id => document.getElementById(id);
   const mine = () => S.rooms?.find(r => r.mine) || null;
   const managerMode = () => { const u = me(); return u?.role === 'admin' || u?.role === 'super'; };
-  const setUnread = n => { if (S.unread !== n) { S.unread = n; onUnread?.(n); } };
+  const setUnread = n => { if (S.unread !== n) { const previous=S.unread; S.unread = n; onUnread?.(n, previous); } };
   function reset() { Object.assign(S, { rooms: null, open: null, room: null, msgs: [], pending: [], drafts: {}, filter: '', error: '', helpline: null, peerGot: 0, peerSeen: 0 }); S.seq++; setUnread(0); }
 
   async function loadRooms() {
@@ -136,7 +163,7 @@ export function createChat({ api, esc, toast, me, active, onUnread }) {
       if (m.sys) { out += `<p class="wa-chip">${esc(m.text)}</p>`; continue; }
       if (m.bot) {
         const forAdmin = u.role !== 'user', req = m.request;
-        const reqCard = req ? `<span class="wa-request"><b>🔔 ${esc(REQUEST[req.kind] || 'Request')}</b>${req.points ? ` · ${esc(Number(req.points).toLocaleString('en-IN'))} points` : ''}${req.text ? `<br>${esc(req.text)}` : ''}${forAdmin && (req.kind === 'refill' || req.kind === 'return' || req.kind === 'account') ? `<br><button type="button" class="mini-btn" onclick="S.go('admin')">Open Manage Users</button>` : ''}</span>` : '';
+        const reqCard = req ? `<span class="wa-request"><b>🔔 ${esc(REQUEST[req.kind] || 'Request')}</b>${req.points ? ` · ${esc(Number(req.points).toLocaleString('en-IN'))} points` : ''}${req.text ? `<br>${esc(req.text)}` : ''}${forAdmin && (req.kind === 'refill' || req.kind === 'return' || req.kind === 'account' || req.kind === 'login') ? `<br><button type="button" class="mini-btn" onclick="S.go('admin')">${req.kind==='login'?'Open Login Requests':'Open Manage Users'}</button>` : ''}</span>` : '';
         const opts = !forAdmin && m.options?.length && m === all.filter(x => x.bot).at(-1) ? `<span class="wa-options">${m.options.map(o => `<button type="button" data-chat-send="${esc(o)}" onclick="S.chat.quick(this.dataset.chatSend)">${esc(o)}</button>`).join('')}</span>` : '';
         out += `<div class="wa-msg in bot"><span class="wa-bot-label">🤖 Sena Bhai Bot · ${esc(BOT_LABEL[m.lang] || BOT_LABEL.en)}</span><span class="wa-text">${esc(m.text)}</span>${reqCard}${opts}<span class="wa-meta">${esc(clock(m.at))}</span></div>`;
         continue;
@@ -201,7 +228,7 @@ export function createChat({ api, esc, toast, me, active, onUnread }) {
     if (!me()) return;
     beat++;
     if (active() && !document.hidden) { if (S.open) { loadRoom(true); if (beat % 4 === 0) loadRooms(); } else loadRooms(); }
-    else if (beat % 6 === 0) loadRooms();      // badge for the tab bar while on other screens
+    else if (beat % (managerMode() ? 2 : 6) === 0) loadRooms();      // badge for the tab bar while on other screens
   }
   function start() { clearInterval(timer); timer = setInterval(tick, 2500); timer?.unref?.(); loadRooms(); }
   function stop() { clearInterval(timer); timer = null; reset(); }
