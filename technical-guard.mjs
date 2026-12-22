@@ -36,11 +36,13 @@ function openIncident(db,m,kind,now,windowStart,extra,fence){
   return {incident,notices};
 }
 
-export function runTechnicalGuard({db,matches,fence,now=Date.now(),staleMs=STALE_MS}){
+export function runTechnicalGuard({db,matches,fence,now=Date.now(),staleMs=STALE_MS,listOkAt=0}){
   const notices=[],incidents=[];
   for(const m of matches.values()){
     if(!guarded(m)){if(m?.pendingRollback)delete m.pendingRollback;continue;}
-    const last=lastFeedAt(m), stale=last>0&&now-last>staleMs;
+    // A match the working live list no longer carries has left the feed (finished or removed): not a feed fault.
+    const listWorking=listOkAt>0&&now-listOkAt<=staleMs, dropped=listWorking&&(m.seenAt??0)<listOkAt-30_000&&now-(m.detailAt??0)>staleMs;
+    const last=lastFeedAt(m), stale=!dropped&&last>0&&now-last>staleMs;
     if(stale&&!m.tech?.stale){
       const r=openIncident(db,m,'STALE_FEED',now,last,{lastFeedAt:last},fence);
       m.tech={kind:'STALE_FEED',since:now,stale:true,until:Infinity,lastFeedAt:last,incident:r.incident.id};
