@@ -34,6 +34,10 @@ test('no live odds means no placement; both match controls enforce their scope a
  try{
   for(let i=0;;i++){try{if((await call('/api/matches')).json.matches.some(x=>x.id===fixture.id))break;}catch(e){if(i>=100)throw e;}if(i>=100)throw Error('Fixture not loaded');await delay(30);}
   const [root,a,b,p,q]=await Promise.all(['root','admin-a','admin-b','user-a','user-b'].map(login));assert.ok(root&&a&&b&&p&&q);
+  assert.equal((await call('/api/market-odds',p)).status,403);
+  assert.equal((await call('/api/market-odds',a)).status,200);
+  assert.equal((await call('/api/market-odds',root)).status,200);
+  assert.equal((await call('/api/market-odds?mid=match-a&refresh=1',p)).status,200);
   const initial=(await detail(p)).json.match;
   assert.deepEqual(initial.ballTimeline[0].balls,[{label:'0.1',result:'0',code:'dot'},{label:'0.2',result:'4',code:'four'}]);
   assert.deepEqual((await detail(root)).json.match.ballTimeline,initial.ballTimeline);

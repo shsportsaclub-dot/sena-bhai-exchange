@@ -49,9 +49,20 @@ test('guest entry still works after the login session check fails', async () => 
   assert.equal(storage.has('sb_tok'),false);
 });
 
-test('opening a match selects its TV panel even after hiding TV on the previous match', () => {
-  const {context} = openApp('?demo=1', null, p=>new Promise(()=>{}));
-  assert.equal(vm.runInNewContext("render = () => {}; st.tv = false; open('match-b'); st.tv",context),true);
+test('each match opens with Live TV off, and the TV icon toggles playback', () => {
+  const {context} = openApp('?demo=1', null, ()=>new Promise(()=>{}));
+  const state=vm.runInNewContext(`
+    st.tv=true; render=()=>{}; open('match-b');
+    CUR={id:'match-b',league:'BBL',teams:[{n:'A'},{n:'B'}],inn:0,sc:[{b:0}],batFirst:0,markets:[]};
+    const off=match(); S.claimTv(); const on=match(); S.claimTv(); const again=match();
+    st.tv=true; openSport('x:football:1'); [off,on,again,st.tv];
+  `,context);
+  for(const html of [state[0],state[2]]){
+    assert.match(html,/class="match-tv-toggle"[^>]*aria-checked="false"[^>]*onclick="S.claimTv\(\)/);
+    assert.doesNotMatch(html,/<iframe|Full view/);
+  }
+  assert.match(state[1],/aria-checked="true"[\s\S]*<iframe/);
+  assert.equal(state[3],false);
 });
 
 test('a late response for the previous match cannot replace the new match broadcast', async () => {
@@ -68,7 +79,7 @@ test('a late response for the previous match cannot replace the new match broadc
 test('the match panel renders only its assigned authorized video or the animated live score, never a demo video', () => {
   const {context} = openApp('?demo=1', null, ()=>new Promise(()=>{}));
   const assigned = vm.runInNewContext(`
-    ME = {role:'user'};
+    S.claimTv(); ME = {role:'user'};
     CUR = {id:'match-a', league:'Test', teams:[{n:'A'},{n:'B'}], inn:0, sc:[{b:0}], batFirst:0, markets:[], tvVideoId:'abcdefghijk'};
     match();
   `,context);
@@ -112,6 +123,8 @@ test('Guest uses signed-in home and match templates without enabling account act
   vm.runInNewContext("open('one')",context);
   await new Promise(resolve=>setImmediate(resolve));
   assert.match(get('#view').innerHTML,/id="sb"/);
+  assert.equal(requests.some(([path])=>path.includes('watch-options')),false);
+  context.S.claimTv();await new Promise(resolve=>setImmediate(resolve));
   vm.runInNewContext("go('ledger')",context);
   assert.match(get('#view').innerHTML,/Sign in to view your account/);
   // the public Live TV guide is the only other request; no account request and no sign-in header
@@ -297,7 +310,7 @@ test('the match card itself opens its fixture and keeps a native keyboard button
 test('the verified FanCode link is limited to the exact real Nepal–Kuwait fixture', () => {
   const {context}=openApp('?demo=1',null,()=>new Promise(()=>{}));
   const available=vm.runInNewContext(`
-    CUR={id:'ykm529f2c07cb',league:'Qualifier',teams:[{n:'Nepal'},{n:'Kuwait'}],inn:0,sc:[{b:0}],batFirst:0,markets:[]};
+    st.tv=true; CUR={id:'ykm529f2c07cb',league:'Qualifier',teams:[{n:'Nepal'},{n:'Kuwait'}],inn:0,sc:[{b:0}],batFirst:0,markets:[]};
     match();
   `,context);
   assert.match(available,/href="https:\/\/www\.fancode\.com\/[^"]*4251201\/live-match-info"/);
@@ -311,7 +324,7 @@ test('the verified FanCode link is limited to the exact real Nepal–Kuwait fixt
 test('approved IPTV displays a same-origin video-only frame and does not expose a remote iframe', () => {
   const {context}=openApp('?demo=1',null,()=>new Promise(()=>{}));
   const content=vm.runInNewContext(`
-    CUR={id:'ykm529f2c07cb',iptvAvailable:true,league:'Qualifier',teams:[{n:'Nepal'},{n:'Kuwait'}],inn:0,sc:[{b:0}],batFirst:0,markets:[]};
+    st.tv=true; CUR={id:'ykm529f2c07cb',iptvAvailable:true,league:'Qualifier',teams:[{n:'Nepal'},{n:'Kuwait'}],inn:0,sc:[{b:0}],batFirst:0,markets:[]};
     match();
   `,context);
   assert.match(content,/src="\/match-video\.html\?id=ykm529f2c07cb"/);
@@ -389,25 +402,27 @@ test('signed-in Home opens only the tapped Lay selection, without submitting poi
   }
 });
 
-test('Odds is a separate read-only signed-in tab; it does not fetch on Home or Guest', async ()=>{
+test('Odds tab is staff-only and does not fetch automatically for guests', async ()=>{
   const calls=[];
   const now=Date.now(), row={id:'fx',teams:['Team One','Team Two'],startTime:new Date(now).toISOString(),
     updatedAt:now-1000,expiresAt:now+59_000,runners:[{name:'Team One',back:1.72,lay:1.74},{name:'Team Two',back:2.01,lay:2.04}]};
   const {context,get}=openApp('','test-token',async (path,opts)=>{
     calls.push([path,opts.method]);
-    if(path==='/api/me') return response({me:{id:'player',role:'user',pts:1000}});
+    if(path==='/api/me') return response({me:{id:'reviewer',role:'admin',pts:0}});
     if(path==='/api/market-odds') return response({configured:true,matches:[row],retryAt:null});
     if(path==='/api/market-odds?refresh=1') return response({configured:true,matches:[],retryAt:now+300_000});
-    return response({source:'live',matches:[]});
+    return response({source:'live',matches:[],users:[]});
   });
   const tick=()=>new Promise(r=>setImmediate(r));
   await tick();
   assert.match(get('#tabs').innerHTML,/S\.go\('odds'\)/);
   assert.equal(calls.some(([p])=>p.includes('market-odds')),false);
   context.S.go('odds');await tick();
-  assert.match(get('#view').innerHTML,/Betfair Exchange[\s\S]*Team One[\s\S]*Back 1\.72[\s\S]*Lay 1\.74[\s\S]*Team Two[\s\S]*Back 2\.01/);
-  assert.doesNotMatch(get('#view').innerHTML,/onclick="S\.(place|slipOpen|openHomeQuote)|id="stk"/);
-  assert.equal(vm.runInNewContext("ODDS.data.matches[0].expiresAt=Date.now()-1; oddsV().includes('1.72')",context),false);
+  assert.match(get('#view').innerHTML,/Betfair Exchange[\s\S]*Team One[\s\S]*>Back 72<[\s\S]*Team Two[\s\S]*>Lay 1\.04</);
+  assert.doesNotMatch(get('#view').innerHTML,/onclick="S\.(place|slipOpen|openHomeQuote)|id="stk"|Lay 74|Back 1\.01/);
+  const expired=vm.runInNewContext("ODDS.data.matches[0].expiresAt=Date.now()-1; oddsV()",context);
+  assert.doesNotMatch(expired,/Back 72|Lay 1\.04/);
+  assert.equal((expired.match(/home-price-placeholder/g)||[]).length,2);
   await context.S.loadOdds(true);
   assert.ok(calls.some(([p,m])=>p==='/api/market-odds?refresh=1'&&m==='GET'));
   assert.equal(calls.some(([,m])=>m==='POST'),false);
@@ -625,8 +640,8 @@ test('match review displays only its scoped placement totals and separates Fancy
 test('match-level Suspend and Resume labels respect Super Admin override',()=>{
  const {context}=openApp('?demo=1',null,async()=>response({source:'live',matches:[]}));
  const render=source=>vm.runInNewContext(source,context);
- assert.match(render("GUEST=false; ME={role:'super'}; matchSuspensionControl({rateControl:{ownSuspended:false}})"),/All users[\s\S]*Suspend placement/);
- assert.match(render("ME={role:'admin'}; matchSuspensionControl({rateControl:{ownSuspended:true,suspended:true}})"),/Your users only[\s\S]*Resume placement/);
+ assert.match(render("GUEST=false; ME={role:'super'}; matchSuspensionControl({rateControl:{ownSuspended:false}})"),/All users[\s\S]*Suspend Odds/);
+ assert.match(render("ME={role:'admin'}; matchSuspensionControl({rateControl:{ownSuspended:true,suspended:true}})"),/Your users only[\s\S]*Resume Odds/);
  assert.match(render("matchSuspensionControl({rateControl:{ownSuspended:true,suspended:true,globalSuspended:true}})"),/Suspended by Super Admin[\s\S]*disabled/);
  assert.equal(render("ME={role:'user'}; matchSuspensionControl({rateControl:{ownSuspended:false}})"),'');
 });
@@ -861,4 +876,20 @@ test('Home puts one compact market price directly under its own team name and ke
  assert.equal((missing.match(/home-price-placeholder/g)||[]).length,2);
  assert.match(missing,/Suspended/);
  assert.doesNotMatch(closed,/score-single-quote|home-price-placeholder|Suspended/);
+});
+
+test('players get Results instead of the management Odds page',()=>{
+ const {context,get}=openApp('?demo=1',null,()=>new Promise(()=>{}));
+ vm.runInNewContext(`GUEST=false;ME={role:'user',pts:0}; SOURCE='live'; nav();`,context);
+ assert.match(get('#tabs').innerHTML,/S\.go\('home','done'\)[^>]*>[\s\S]*?Results/);
+ assert.doesNotMatch(get('#tabs').innerHTML,/S\.go\('odds'\)/);
+ assert.equal(vm.runInNewContext("go('odds');st.tab",context),'home');
+});
+
+test('staff match controls appear together above the score: match visibility left and odds suspension right',()=>{
+ const {context}=openApp('?demo=1',null,()=>new Promise(()=>{}));
+ const markup=vm.runInNewContext(`GUEST=false;ME={role:'admin'}; const f={id:'staff-fixture',teams:[{n:'A'},{n:'B'}],visibilityControl:{hidden:false,ownHidden:false},rateControl:{suspended:false,ownSuspended:false}};reviewLivePanel(f)`,context);
+ assert.match(markup,/id="review-match-controls"[\s\S]*Match On\/Off[\s\S]*S\.setVisibility\(false\)[\s\S]*Odds[\s\S]*S\.setMatchSuspension\(true\)[\s\S]*id="review-summary"/);
+ assert.equal((markup.match(/S\.setVisibility/g)||[]).length,1);
+ assert.equal((markup.match(/S\.setMatchSuspension/g)||[]).length,1);
 });
