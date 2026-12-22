@@ -264,6 +264,7 @@ async function runProviderAudit(){
   const row=out.matches.find(m=>m.id===candidate.id);
   console.info('SENA_ODDS_SAMPLE '+JSON.stringify({fixtureId:candidate.id,verifiedPair:!!row?.runners,checkedAt:out.checkedAt,retryAt:out.retryAt,requests:marketOddsTab.diagnostics()}));
 }
+let sportbexSampled=false;
 const watching = new Map();   // match id -> last time someone opened it
 async function loop() {
   await refreshList();
@@ -271,6 +272,7 @@ async function loop() {
     providerAuditStarted=true;
     void runProviderAudit().catch(()=>console.info('SENA_ODDS_CATALOG {"state":"audit-failed"}'));
   }
+  if(!sportbexSampled&&db.sportbex&&feed.source==='live'&&matches.size){sportbexSampled=true;void sportbexSample().catch(()=>console.info('SENA_SPORTBEX_SAMPLE {"state":"failed"}'));}
   const need = new Set([...watching].filter(([, t]) => Date.now() - t < 60e3).map(([id]) => id));
   for (const b of db.bets) if (!b.st) need.add(b.mid);
   for (const id of need) { const m = matches.get(id); if (m && m.live && !m.ended || m && m.live && db.bets.some(b => !b.st && b.mid === id)) await refreshDetail(m); }
@@ -822,6 +824,13 @@ R['POST /api/admin/odds-key'] = superOnly(async (me, b) => {
 // Never sent back: only the address and the key's last 4 characters.
 const sportbexInfo = () => { const c=db.sportbex; return c ? {on:true,base:c.base,ending:c.key?c.key.slice(-4):'',savedAt:c.savedAt??null,competitions:c.competitions??null} : {on:false,base:SPORTBEX_TRIAL,ending:''}; };
 R['GET /api/admin/sportbex'] = superOnly(() => [200, sportbexInfo()]);
+// After a save: read live prices for the started matches once and log what came back (no key in the log)
+async function sportbexSample(){
+  const live=[...matches.values()].filter(m=>m.started&&!m.ended);
+  const out=await marketOddsTab.read(()=>live,true,null);
+  const priced=out.matches.filter(m=>m.runners).map(m=>({id:m.id,runners:m.runners.map(x=>[x.name,x.back??null,x.lay??null])}));
+  console.info('SENA_SPORTBEX_SAMPLE '+JSON.stringify({live:live.length,priced,engines:marketOddsTab.diagnostics().map(d=>({sportKey:d.sportKey,state:d.state,httpStatus:d.httpStatus}))}));
+}
 R['POST /api/admin/sportbex'] = superOnly(async (me, b) => {
   if (b.remove === true) { delete db.sportbex; return await flush() ? [200, sportbexInfo()] : [503, {error:'Storage unavailable; not removed'}]; }
   const base = sportbexBase(typeof b.base === 'string' && b.base.trim() ? b.base : SPORTBEX_TRIAL), key = typeof b.key === 'string' ? b.key.trim() : '';
@@ -832,7 +841,10 @@ R['POST /api/admin/sportbex'] = superOnly(async (me, b) => {
   if (r.status === 401 || r.status === 403) return [400, {error:'Sportbex did not accept this key (or this server is not on its allowed list yet)'}];
   if (!r.ok) return [502, {error:'Sportbex answered '+r.status+'. Try again in a minute.'}];
   db.sportbex = {base, key, savedAt: Date.now(), competitions: r.competitions};
-  return await flush() ? [200, sportbexInfo()] : [503, {error:'Storage unavailable; not saved'}];
+  const saved = await flush();
+  console.info('SENA_SPORTBEX '+JSON.stringify({saved, competitions: r.competitions??null}));
+  if (saved) void sportbexSample().catch(()=>console.info('SENA_SPORTBEX_SAMPLE {"state":"failed"}'));
+  return saved ? [200, sportbexInfo()] : [503, {error:'Storage unavailable; not saved'}];
 });
 R['POST /api/admin/my-whatsapp'] = admin(async (me, b) => {
   if (me.role !== 'super') return [403, { error: 'Super Admin only' }];
@@ -1098,7 +1110,7 @@ http.createServer(async (req, res) => {
     try { const [c, o] = await R[key](req, body, res); if(!res.destroyed)return send(c, o); } catch (e) { console.error(e); return send(500, { error: 'Server error' }); }
   }
   if (u.pathname.startsWith('/api/')) return send(404, { error: 'Not found' });
-  if (u.pathname === '/health') return send(200, { ok: true, source: feed.source, matches: matches.size, marketOddsEnabled: marketOddsTab.configured });
+  if (u.pathname === '/health') return send(200, { ok: true, source: feed.source, matches: matches.size, marketOddsEnabled: marketOddsTab.configured, sportbex: !!(db.sportbex&&sportbexBase(db.sportbex.base)) });
   let f = path.normalize(path.join(DIR, 'public', u.pathname === '/' ? 'index.html' : u.pathname));
   if (!f.startsWith(path.join(DIR, 'public'))) { res.writeHead(403); return res.end(); }
   fs.readFile(f, (e, d) => { if (e) return webRelease.shell(req,res);
