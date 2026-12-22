@@ -806,3 +806,13 @@ html[data-match-theme=day] .wa-options button,html[data-match-theme=day] .wa-qui
 .fancy-declare .fd-runs{width:64px;padding:6px;border-radius:8px;border:1px solid #ffffff30;background:transparent;color:inherit;text-align:center}
 .fancy-declare .fd-done{grid-column:2/5;text-align:right;color:var(--good,#22c55e)}
 .fancy-pick .fancy-state{display:block;font-size:11px;color:#f5a524;font-weight:700}
+/* Ball running / suspended: prices stay on screen, greyed and locked, with the reason over them */
+.susp::after{content:"SUSPENDED";background:#0c091873;color:#ff4d6d;text-shadow:0 1px 2px #000;font:900 13px system-ui;letter-spacing:.18em}
+.susp[data-susp-label]::after{content:attr(data-susp-label)}
+.susp .px,.susp .fx{filter:grayscale(.85) brightness(.75);opacity:.6;pointer-events:none}
+[data-match-theme=day] .susp::after{background:#f4fafb80}
+/* Exchange depth: the outer two Back and Lay levels with volume, read only */
+.depth-cell{cursor:default}
+.depth-cell b{font-size:.92em}
+.px small{display:block;font-size:10px;font-weight:600;opacity:.75;line-height:1.1}
+.score-pair-quote.held{filter:grayscale(.8);opacity:.55}

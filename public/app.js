@@ -971,12 +971,13 @@ function sbar(m,showTeamNames=false) {
   const now=Date.now(), live=freshExchange(m);
   const sides=m.teams.map((team,index)=>{
     // the same Back and Lay as the Match Odds table, from the same verified quote, shown in full
-    const quote=live?mcQuote(m,team.n,now):null;
+    const heldRow=!live&&m.heldOdds?m.mo?.run?.find(r=>r.n===team.n):null;
+    const quote=live?mcQuote(m,team.n,now):heldRow?[{label:'Back',style:'bk',price:heldRow.b[0]},{label:'Lay',style:'ly',price:heldRow.l[0]}]:null;
     const label=team.n, code=teamCode(team);
     return `<div class="compact-side" aria-label="${esc(label)}">${index===current?'<span class="score-batting-dot" role="img" aria-label="Batting now" title="Batting now"></span>':''}
       ${mcLogo(mcKey(label),team,m)}
       <strong class="compact-team-code" title="${esc(label)}">${esc(code)}</strong>
-      ${quote?`<span class="mc-rates score-pair-quote">${quote.map(q=>`<span class="${q.style}" aria-label="${q.label} ${q.price}">${q.label==='Back'?'B':'L'} ${q.price}</span>`).join('')}</span>`:''}${!quote&&!GUEST&&!isClosed(m)?(m.marketState?.status==='SUSPENDED'?'<small class="score-no-price susp-px" aria-label="Odds suspended">SUSPENDED</small>':'<small class="score-no-price" aria-label="Odds unavailable">—</small>'):''}</div>`;
+      ${quote?`<span class="mc-rates score-pair-quote${heldRow?' held':''}">${quote.map(q=>`<span class="${q.style}" aria-label="${q.label} ${q.price}">${q.label==='Back'?'B':'L'} ${q.price}</span>`).join('')}</span>`:''}${!quote&&!GUEST&&!isClosed(m)?(m.marketState?.status==='SUSPENDED'?'<small class="score-no-price susp-px" aria-label="Odds suspended">SUSPENDED</small>':'<small class="score-no-price" aria-label="Odds unavailable">—</small>'):''}</div>`;
   });
   const {crr,projection,chase,comparison}=scoreMetrics(m);
   const scoreText=r=>Number.isSafeInteger(r?.r)&&Number.isSafeInteger(r?.w)?`${r.r}-${r.w}`:'—';
@@ -1109,7 +1110,8 @@ function ballTimelineV(m){
   // after each over: that over's own runs (and wickets) in brackets, the team total at the end of the over under it
   const score=g=>g.score?`<span class="timeline-over-sum"><b class="timeline-over-score">(${esc(g.score)})</b>${g.total?`<small class="timeline-over-total">${esc(String(g.total).replace('-','/'))}</small>`:''}</span>`:'';
   const group=(name,balls,extra='')=>`<div class="timeline-over"><span class="timeline-over-label">${name}</span><ol>${balls}</ol>${extra}</div>`;
-  const currentScore=g=>g.stage!=='super'&&g.inning===m.inn+1?recent.find(r=>r.over===g.over)??{}:{};
+  const allScores=Array.isArray(m.overScores)?m.overScores:[];
+  const currentScore=g=>g.stage==='super'?{}:allScores.find(r=>r.inning===g.inning&&r.over===g.over)??(g.inning===m.inn+1?recent.find(r=>r.over===g.over)??{}:{});
   let content=rows.map(g=>group(`${g.stage==='super'?'Super Over · ':''}Innings ${esc(g.inning)} · Over ${esc(g.over)}`,g.balls.map(b=>ball(b.result,b.code,b.label)).join(''),score(currentScore(g))+divider(g))).join('');
   if(!content&&recent.length)content=recent.map((g,i)=>group('Over '+esc(g.over),g.balls.map(x=>ball(x,rawClass(x))).join(''),score(g)+(i<recent.length-1?divider({...g,complete:true}):''))).join('');
   if(!content&&Array.isArray(m.strip)&&m.strip.length)content=group('Recent balls',m.strip.map(x=>ball(x,rawClass(x))).join(''));
@@ -1241,16 +1243,22 @@ function match() {
     if(!f.rows.length)return `<div class="mk fancy-view"><div class="mkh">Fancy / Session<small>${f.state==='error'?'Fancy lines not available from the exchange right now':'No fancy lines open right now'}</small></div></div>`;
     return `<div class="mk fancy-view"><div class="mkh">Fancy / Session<small>Live lines · view only</small></div><div class="fhd"><span>Session</span><span class="no">NO</span><span class="yes">YES</span></div>${f.rows.map(r=>`<div class="run ${r.susp?'susp':''}"><div class="n">${esc(r.n)}${r.susp&&r.status?`<small class="fancy-state">${esc(r.status)}</small>`:''}</div><div class="fx no"><b>${r.no??'—'}</b><small>${r.noRate??''}</small></div><div class="fx yes"><b>${r.yes??'—'}</b><small>${r.yesRate??''}</small></div></div>`).join('')}</div>`;};
   const view=details=>matchTvDock(m,frame,placeholder)+'<div class="match-tv-details">'+details+tvLinks+'</div>';
-  if (m.oddsSource==='exchange'&&(GUEST||!mayPick(m))) return view(h+(GUEST&&freshExchange(m)&&!m.susp?reviewOdds(m,'exchange'):'')+fancyBox(m)+fancyDeclareBox(m));
+  const lockedMarkets=!GUEST&&ME?.role==='user'&&(m.markets??[]).length>0&&!isClosed(m)&&(freshExchange(m)||m.heldOdds===true||m.susp);
+  if (m.oddsSource==='exchange'&&(GUEST||!mayPick(m)&&!lockedMarkets)) return view(h+(GUEST&&freshExchange(m)&&!m.susp?reviewOdds(m,'exchange'):'')+fancyBox(m)+fancyDeclareBox(m));
 
   h += m.oddsSource==='exchange'?'<p class="sub">Verified market rates · points only</p>':'<p class="sub" aria-label="Demo odds">Demo odds</p>';
+  const suspLabel = String(m.marketState?.status === 'SUSPENDED' && m.marketState?.label ? m.marketState.label : 'Suspended').toUpperCase();
   for (const mk of m.markets ?? []) {
     const off = m.susp;
-    if (mk.type === 'fancy') { h += `<div class="mk${mk.exchange ? ' fancy-pick' : ''}"><div class="mkh">${mk.name}<small>${mk.exchange ? 'Live lines · rate per 100' : 'Even points · 1:1'}</small></div><div class="fhd"><span>Session</span><span class="no">NO</span><span class="yes">YES</span></div>`; mk.run.forEach((r, ri) => { h += `<div class="run ${off || r.susp ? 'susp' : ''}"><div class="n">${esc(r.n)}${r.susp && r.status ? `<small class="fancy-state">${esc(r.status)}</small>` : ''}</div>${r.no == null ? '<span></span>' : px(mk, ri, 'no', r.no, mk.exchange ? String(r.noRate ?? 100) : '100')}${r.yes == null ? '<span></span>' : px(mk, ri, 'yes', r.yes, mk.exchange ? String(r.yesRate ?? 100) : '100')}</div>`; }); h += '</div>'; continue; }
-    const d = mk.type === 'odds' && m.oddsSource !== 'exchange';
+    if (mk.type === 'fancy') { h += `<div class="mk${mk.exchange ? ' fancy-pick' : ''}"><div class="mkh">${mk.name}<small>${mk.exchange ? 'Live lines · rate per 100' : 'Even points · 1:1'}</small></div><div class="fhd"><span>Session</span><span class="no">NO</span><span class="yes">YES</span></div>`; mk.run.forEach((r, ri) => { h += `<div class="run ${off || r.susp ? 'susp' : ''}"${off || r.susp ? ` data-susp-label="${esc(off ? suspLabel : (r.status || 'SUSPENDED'))}"` : ''}><div class="n">${esc(r.n)}${r.susp && r.status ? `<small class="fancy-state">${esc(r.status)}</small>` : ''}</div>${r.no == null ? '<span></span>' : px(mk, ri, 'no', r.no, mk.exchange ? String(r.noRate ?? 100) : '100')}${r.yes == null ? '<span></span>' : px(mk, ri, 'yes', r.yes, mk.exchange ? String(r.yesRate ?? 100) : '100')}</div>`; }); h += '</div>'; continue; }
+    const depth = mk.type === 'odds' && m.oddsSource === 'exchange' && mk.run.some(r => r.depth);
+    const d = mk.type === 'odds' && m.oddsSource !== 'exchange' || depth;
+    const vol = n => !Number.isFinite(n) ? '' : n >= 1e5 ? (n / 1e5).toFixed(1) + 'L' : n >= 1000 ? (n / 1000).toFixed(1) + 'K' : String(Math.round(n));
+    const lvl = (r, kind, i) => (kind === 'back' ? r.depth?.b : r.depth?.l)?.[i] ?? null;
+    const depthCell = (r, kind, i) => { const x = lvl(r, kind, i); return `<span class="px ${kind === 'back' ? 'bk' : 'ly'} dim depth-cell" aria-hidden="true"><b>${x ? x[0] : ''}</b><small>${x ? vol(x[1]) : ''}</small></span>`; };
     h += `<div class="mk"><div class="mkh">${mk.name}<small>${mk.type === 'bm' ? 'Rate per 100 points' : 'Back / Lay'}</small></div><div class="mkhd ${d ? 'd' : ''}"><span></span>${d ? '<span></span><span></span>' : ''}<span class="hb">BACK</span><span class="hl">LAY</span>${d ? '<span></span><span></span>' : ''}</div>`;
     mk.run.forEach((r, ri) => { const has = MINE.some(b => !b.st && b.mk === mk.key), pl = plOf(mk.key, r.n);
-      h += `<div class="run ${d ? 'd' : ''} ${off || r.susp ? 'susp' : ''}"><div><div class="n">${esc(r.n)}</div>${has ? `<div class="pnl ${pl >= 0 ? 'pos' : 'neg'}">${pl >= 0 ? '+' : ''}${fmt(pl)}</div>` : ''}<div class="draft-outcome" data-draft-market="${esc(mk.key)}" data-draft-runner="${esc(r.n)}">${draftOutcomeBadge(mk.key,r.n)}</div></div>` + (d ? px(mk, ri, 'back', r.b[2], '', 2) + px(mk, ri, 'back', r.b[1], '', 1) : '') + px(mk, ri, 'back', r.b[0]) + px(mk, ri, 'lay', r.l[0]) + (d ? px(mk, ri, 'lay', r.l[1], '', 1) + px(mk, ri, 'lay', r.l[2], '', 2) : '') + `</div>`; });
+      h += `<div class="run ${d ? 'd' : ''} ${off || r.susp ? 'susp' : ''}"${off || r.susp ? ` data-susp-label="${esc(suspLabel)}"` : ''}><div><div class="n">${esc(r.n)}</div>${has ? `<div class="pnl ${pl >= 0 ? 'pos' : 'neg'}">${pl >= 0 ? '+' : ''}${fmt(pl)}</div>` : ''}<div class="draft-outcome" data-draft-market="${esc(mk.key)}" data-draft-runner="${esc(r.n)}">${draftOutcomeBadge(mk.key,r.n)}</div></div>` + (depth ? depthCell(r, 'back', 2) + depthCell(r, 'back', 1) : d ? px(mk, ri, 'back', r.b[2], '', 2) + px(mk, ri, 'back', r.b[1], '', 1) : '') + px(mk, ri, 'back', r.b[0], depth ? vol(lvl(r, 'back', 0)?.[1]) : undefined) + px(mk, ri, 'lay', r.l[0], depth ? vol(lvl(r, 'lay', 0)?.[1]) : undefined) + (depth ? depthCell(r, 'lay', 1) + depthCell(r, 'lay', 2) : d ? px(mk, ri, 'lay', r.l[1], '', 1) + px(mk, ri, 'lay', r.l[2], '', 2) : '') + `</div>`; });
     h += '</div>';
   }
   return view(h+((m.markets??[]).some(x=>x.key==='sbf')?'':fancyBox(m))+fancyDeclareBox(m));
