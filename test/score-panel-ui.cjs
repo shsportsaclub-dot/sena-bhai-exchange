@@ -89,8 +89,13 @@ const journal = () => ({ journal: { started: true, ended: false, checkedAt: f.ch
     // Overs live in the one scoreboard strip (ball timeline) since the strip redesign; the panel keeps batters and bowler.
     await p.waitForSelector('.ball-timeline', { timeout: 10000 }).catch(() => {});
     const strip = await p.$eval('.ball-timeline', e => e.innerText.replace(/\s+/g, ' ')).catch(() => '');
-    ok(/Over 1[\s\S]*\(3-0\)[\s\S]*Over 2[\s\S]*\(5-1\)/.test(strip) && !/\(3-0\)|\(5-1\)/.test(t), 'last two overs with the score after each, in the scoreboard strip: ' + strip);
+    ok(/Over 1[\s\S]*\(3\)\s*3\/0[\s\S]*Over 2[\s\S]*\(2-1\)\s*5\/1/.test(strip) && !/\(3\)|\(2-1\)/.test(t), 'each over shows its own runs in brackets with the team total under it: ' + strip);
+    ok(await p.$$eval('.ball-timeline li.timeline-ball', l => l.length >= 13 && l.every(e => { const r = getComputedStyle(e); return parseFloat(r.borderTopLeftRadius) >= 12 && Math.abs(e.offsetWidth - e.offsetHeight) <= 1; })), 'every ball in the over strip is a round ball');
     ok(/No live rates/.test(await p.$eval('#match-odds-status', e => e.innerText)), 'no exchange rate: says No live rates, not Suspended');
+    const codes = await p.$$eval('#sb .compact-team-code', l => l.map(e => e.innerText.trim()));
+    ok(codes.join() === 'PHI,THAI', 'short team codes under the logos, not full names: ' + codes);
+    const logos = await p.$$eval('#sb .compact-side .mc-logo', l => l.map(e => [e.offsetWidth, e.offsetHeight]));
+    ok(logos.length === 2 && logos.every(([w, h]) => w >= 60 && h >= 44) && logos[0][0] === logos[1][0], 'both logos large and the same size: ' + JSON.stringify(logos));
     await wait(500); await p.screenshot({ path: OUT + '/01-score-panel-night.jpg', type: 'jpeg', quality: 72 });
 
     f.code = 'in_play';

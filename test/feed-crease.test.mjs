@@ -31,7 +31,7 @@ test('score panel data: batters with 4s, 6s, SR and strike; bowler of the last b
  const x=feed.matches.get(m.id);
  assert.deepEqual(x.batters.map(b=>[b.name,b.r,b.b,b.f,b.x,b.sr,b.s]),[['Yodsak Saranonnakkun',0,10,0,0,0,false],['Chaloemwong Chatphaisan',4,4,1,0,100,true]]);
  assert.equal(x.bowler.name,'Kulwinderjeet Singh');
- assert.deepEqual(x.recentOvers.map(g=>g.balls.join(',')+' ('+g.score+')'),['wk,wk,4,0,0,wd,wd,0 (11-3)','0,wd,0,0,0,0,0 (12-3)']);
+ assert.deepEqual(x.recentOvers.map(g=>g.balls.join(',')+' ('+g.score+') '+g.total),['wk,wk,4,0,0,wd,wd,0 (6-2) 11-3','0,wd,0,0,0,0,0 (1) 12-3']);
  assert.ok(!x.strip.includes('W')||x.strip.indexOf('W')<2,'first-innings balls are not mixed into this innings strip');
  assert.equal(x.strip.length,15);
 });

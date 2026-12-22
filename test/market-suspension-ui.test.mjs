@@ -23,7 +23,7 @@ test('an automatic suspension shows SUSPENDED with its reason, on the panel and 
   assert.doesNotMatch(page,/Refresh match odds/,'no odds refresh while the market is held');
   assert.match(page,new RegExp('<span class="susp-reason">'+label.replace('/','\\/')+'</span>'));
   assert.match(page,note);
-  for(const name of ['Team A','Team B'])assert.match(page,new RegExp(name+'</strong>\\s*<small class="score-no-price susp-px"[^>]*>SUSPENDED'));
+  for(const name of ['Team A','Team B'])assert.match(page,new RegExp('title="'+name+'">[^<]*</strong>\\s*<small class="score-no-price susp-px"[^>]*>SUSPENDED'));
   assert.doesNotMatch(page,/slipOpen|<table/);
  }
 });

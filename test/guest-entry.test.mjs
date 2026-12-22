@@ -839,11 +839,12 @@ test('review shows red team names and its own verified odds beside each team, wi
 test('compact score puts team badges and odds beside the scores and highlights the current batting side',()=>{
  const {context}=openApp('?demo=1',null,async()=>response({matches:[]}));
  const html=vm.runInNewContext(`GUEST=false;ME={role:'admin'};const now=Date.now(); const m={id:'score-test',started:true,fmt:'T20',inn:1,batFirst:0,teams:[{n:'India',s:'IND'},{n:'Australia',s:'AUS'}],sc:[{r:170,w:5,b:120},{r:91,w:2,b:63}],comparison:{r:80,w:1,b:63},chase:{target:171,runsLeft:80,ballsLeft:57,rrr:8.42,r:91,b:63},oddsAvailable:true,oddsExpiresAt:now+50000,marketOdds:{updatedAt:now,expiresAt:now+50000,runners:[{name:'India',back:1.67,lay:1.68},{name:'Australia',back:2.5,lay:2.54}]}};sbar(m)`,context);
- assert.match(html,/aria-label="India"[\s\S]*\/flags\/in\.svg[\s\S]*Back 67/);
+ assert.match(html,/aria-label="India"[\s\S]*\/flags\/in\.svg[\s\S]*>IND<[\s\S]*B 1\.67[\s\S]*L 1\.68/,'same Back and Lay as the Match Odds table, in full, with the short code');
  assert.match(html,/91-2[\s\S]*CRR 8\.67[\s\S]*RRR 8\.42[\s\S]*80 runs left[\s\S]*57 balls left/);
  assert.match(html,/aria-label="Australia"[\s\S]*Batting now[\s\S]*\/flags\/au\.svg/);
- assert.equal((html.match(/class="(?:bk|ly)"/g)||[]).length,2);
- assert.match(html,/aria-label="Australia"[\s\S]*Lay 1\.54/);
+ assert.equal((html.match(/class="(?:bk|ly)"/g)||[]).length,4,'Back and Lay for both teams');
+ assert.match(html,/aria-label="Australia"[\s\S]*>AUS<[\s\S]*B 2\.5<[\s\S]*L 2\.54</);
+ assert.doesNotMatch(html,/compact-team-name/,'the full name is not repeated under the logo');
  assert.match(html,/At 10\.3 overs[\s\S]*80-1[\s\S]*91-2/);
 });
 

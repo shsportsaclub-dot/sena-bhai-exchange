@@ -962,17 +962,20 @@ async function loadTechAlerts(){
   try{const j=await api('/api/technical-alerts');paintTechTicker(j.alerts);}catch{}
 }
 function sbar(m,showTeamNames=false) {
+  // Short team code under a logo: the feed's own short name (2-6 letters), else the initials.
+  const teamCode=team=>{const s=String(team?.s||'').trim();return s&&s.length<=6?s.toUpperCase():String(team?.n||'').split(/\s+/).filter(Boolean).slice(0,3).map(w=>w[0]).join('').toUpperCase()||'—';};
   const s=m.sc?.[m.inn], underway=!!(m.started||s?.b>0);
   const inactive=/\b(?:innings break|rain delay|stumps|lunch|tea break|match suspended)\b/i.test(m.status??'');
   const current=underway&&!isClosed(m)&&!inactive&&[0,1].includes(m.batFirst)&&[0,1].includes(m.inn)?(m.inn===0?m.batFirst:1-m.batFirst):-1;
-  const quotes=compactMarketQuotes(m,Date.now());
+  const now=Date.now(), live=freshExchange(m);
   const sides=m.teams.map((team,index)=>{
-    const quote=quotes.find(r=>r.team===team.n);
-    const label=team.n;
+    // the same Back and Lay as the Match Odds table, from the same verified quote, shown in full
+    const quote=live?mcQuote(m,team.n,now):null;
+    const label=team.n, code=teamCode(team);
     return `<div class="compact-side" aria-label="${esc(label)}">${index===current?'<span class="score-batting-dot" role="img" aria-label="Batting now" title="Batting now"></span>':''}
       ${mcLogo(mcKey(label),team,m)}
-      ${showTeamNames?`<strong class="compact-team-name">${esc(label)}</strong>`:""}
-      ${compactMarketBadge(quote)}${!quote&&!GUEST&&!isClosed(m)?(m.marketState?.status==='SUSPENDED'?'<small class="score-no-price susp-px" aria-label="Odds suspended">SUSPENDED</small>':'<small class="score-no-price" aria-label="Odds unavailable">—</small>'):''}</div>`;
+      <strong class="compact-team-code" title="${esc(label)}">${esc(code)}</strong>
+      ${quote?`<span class="mc-rates score-pair-quote">${quote.map(q=>`<span class="${q.style}" aria-label="${q.label} ${q.price}">${q.label==='Back'?'B':'L'} ${q.price}</span>`).join('')}</span>`:''}${!quote&&!GUEST&&!isClosed(m)?(m.marketState?.status==='SUSPENDED'?'<small class="score-no-price susp-px" aria-label="Odds suspended">SUSPENDED</small>':'<small class="score-no-price" aria-label="Odds unavailable">—</small>'):''}</div>`;
   });
   const {crr,projection,chase,comparison}=scoreMetrics(m);
   const scoreText=r=>Number.isSafeInteger(r?.r)&&Number.isSafeInteger(r?.w)?`${r.r}-${r.w}`:'—';
@@ -1096,12 +1099,15 @@ function ballTimelineV(m){
   const recent=Array.isArray(m.recentOvers)?m.recentOvers.filter(g=>Array.isArray(g?.balls)&&g.balls.length):[];
   const ballClass=new Set(['four','six','out','dot','wide','no-ball','extras']);
   const rawClass=x=>{const t=String(x).toLowerCase();return t==='w'||t==='wk'?'out':t==='4'?'four':t==='6'?'six':t==='0'?'dot':/wd|wide/.test(t)?'wide':/nb|no.ball/.test(t)?'no-ball':/lb|b$/.test(t)?'extras':'';};
-  const ball=(result,code,label='')=>`<li class="${ballClass.has(code)?'timeline-'+code:''}">${label?`<small>${esc(label)}</small>`:''}<b>${esc(result)}</b></li>`;
+  // each delivery is a round ball with its result inside; the over.ball number is its tooltip
+  const ballText=r=>{const t=String(r).replace(/\s*·\s*/g,' ').trim();return /^W\b/i.test(t)||t==='wk'?'W':t;};
+  const ball=(result,code,label='')=>`<li class="timeline-ball ${ballClass.has(code)?'timeline-'+code:'timeline-runs'}"${label?` title="${esc(label)}" aria-label="${esc(label+': '+result)}"`:''}><b>${esc(ballText(result))}</b></li>`;
   const divider=g=>g.complete?`<span class="timeline-end" role="separator" aria-label="End of over ${esc(g.over)}" title="End of over ${esc(g.over)}">│</span>`:'';
-  const score=g=>g.score?`<b class="timeline-over-score">(${esc(g.score)})</b>`:'';
+  // after each over: that over's own runs (and wickets) in brackets, the team total at the end of the over under it
+  const score=g=>g.score?`<span class="timeline-over-sum"><b class="timeline-over-score">(${esc(g.score)})</b>${g.total?`<small class="timeline-over-total">${esc(String(g.total).replace('-','/'))}</small>`:''}</span>`:'';
   const group=(name,balls,extra='')=>`<div class="timeline-over"><span class="timeline-over-label">${name}</span><ol>${balls}</ol>${extra}</div>`;
-  const currentScore=g=>g.stage!=='super'&&g.inning===m.inn+1?recent.find(r=>r.over===g.over)?.score:null;
-  let content=rows.map(g=>group(`${g.stage==='super'?'Super Over · ':''}Innings ${esc(g.inning)} · Over ${esc(g.over)}`,g.balls.map(b=>ball(b.result,b.code,b.label)).join(''),score({score:currentScore(g)})+divider(g))).join('');
+  const currentScore=g=>g.stage!=='super'&&g.inning===m.inn+1?recent.find(r=>r.over===g.over)??{}:{};
+  let content=rows.map(g=>group(`${g.stage==='super'?'Super Over · ':''}Innings ${esc(g.inning)} · Over ${esc(g.over)}`,g.balls.map(b=>ball(b.result,b.code,b.label)).join(''),score(currentScore(g))+divider(g))).join('');
   if(!content&&recent.length)content=recent.map((g,i)=>group('Over '+esc(g.over),g.balls.map(x=>ball(x,rawClass(x))).join(''),score(g)+(i<recent.length-1?divider({...g,complete:true}):''))).join('');
   if(!content&&Array.isArray(m.strip)&&m.strip.length)content=group('Recent balls',m.strip.map(x=>ball(x,rawClass(x))).join(''));
   if(!content)content=`<span class="timeline-empty">${m.started?'No verified deliveries in the feed.':'Waiting for the first recorded ball.'}</span>`;

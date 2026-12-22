@@ -63,7 +63,7 @@ test('a re-bowled delivery after a wide is the newest ball, not the wide',()=>{
  assert.equal(m.scoreEvent.id,'2.2.6.2');
 });
 
-test('last two overs read like 0,2,0,4,wd,wk,6 (13-1) | 0,0,0,1,2,0 (14-1)',()=>{
+test('each over shows its own runs in brackets and the team total under it: (13-1) 13/1 | (3) 16/1',()=>{
  const B=(id,over,ball,f,score)=>({id,inning:2,over,ball,...f,score});
  const balls=[
   B('2.1.1',1,1,{runs:0},'0/0'),B('2.1.2',1,2,{runs:2},'2/0'),B('2.1.3',1,3,{runs:0},'2/0'),B('2.1.4',1,4,{runs:4,four:true},'6/0'),
@@ -71,7 +71,8 @@ test('last two overs read like 0,2,0,4,wd,wk,6 (13-1) | 0,0,0,1,2,0 (14-1)',()=>
   B('2.2.3',2,3,{runs:0},'13/1'),B('2.2.1',2,1,{runs:0},'13/1'),B('2.2.2',2,2,{runs:0},'13/1'),B('2.2.4',2,4,{runs:1},'14/1'),B('2.2.5',2,5,{runs:2},'16/1'),B('2.2.6',2,6,{runs:0},'16/1'),
   {id:'1.19.6',inning:1,over:19,ball:6,runs:0,score:'122/9'}];
  const got=overlay.recentOvers(balls,2,2);
- assert.equal(got.map(g=>g.balls.join(',')+' ('+g.score+')').join(' | '),'0,2,0,4,wd,wk,6 (13-1) | 0,0,0,1,2,0 (16-1)');
+ assert.equal(got.map(g=>g.balls.join(',')+' ('+g.score+')').join(' | '),'0,2,0,4,wd,wk,6 (13-1) | 0,0,0,1,2,0 (3)');
+ assert.deepEqual(got.map(g=>g.total),['13-1','16-1'],'the team total after each over is still kept');
  assert.deepEqual(got.map(g=>g.over),[2,3]);
  assert.equal(overlay.recentOvers(balls,1,2)[0].balls.join(),'0');
  assert.deepEqual(overlay.recentOvers(balls,3,2),[]);
