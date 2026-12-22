@@ -677,7 +677,7 @@ function fixtureStrip() {
       const key=mcKey(t.n), logo=mcLogo(key,t,m), q=quotes[i];
       return `<span class="fixture-team"><span class="fixture-team-head">${logo}<strong>${esc(short)}</strong></span>${mcQuoteMarkup(q,true)}</span>`;
     };
-    return `<button type="button" class="fixture-chip" aria-label="${esc(name)} · ${status}" ${description?`aria-description="${esc(description)}"`:''} data-match-id="${esc(m.id)}" onclick="S.open(this.dataset.matchId)"><small>${status}</small><span class="fixture-versus">${m.teams.map(team).join('<span class="fixture-vs" aria-hidden="true">VS</span>')}</span></button>`;
+    return `<button type="button" class="fixture-chip" aria-label="${esc(name)} · ${status}" ${description?`aria-description="${esc(description)}"`:''} data-match-id="${esc(m.id)}" onclick="S.open(this.dataset.matchId)"><small>${status}</small>${upcomingScheduleMeta(m,now,true)}<span class="fixture-versus">${m.teams.map(team).join('<span class="fixture-vs" aria-hidden="true">VS</span>')}</span></button>`;
   }).join('')}</div></section>`;
 }
 window.addEventListener?.('resize',()=>{if(st.tab==='home'&&(ME||GUEST))render();});
@@ -755,6 +755,36 @@ function mcKey(name){return String(name??'').toLowerCase().replace(/[^a-z0-9]+/g
 const FIXTURE_FLAGS={india:'in','sri-lanka':'lk','south-africa':'za','new-zealand':'nz',bangladesh:'bd',australia:'au',england:'gb-eng',pakistan:'pk',afghanistan:'af',ireland:'ie',zimbabwe:'zw',nepal:'np',canada:'ca',uganda:'ug',kuwait:'kw'};
 function mcTime(m){const t=m.time||'';return Date.parse(/^\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d)?$/.test(t)?t+'Z':t);}
 function mcDate(ms,opts){return Number.isFinite(ms)?new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',...opts}).format(ms):'Date unavailable';}
+// Schedule time is UTC when the feed omits a timezone. A date-only record is not a known start time.
+function matchStartAt(m){
+  const t=typeof m?.time==='string'?m.time.trim():'';
+  if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:?\d{2})?$/i.test(t))return NaN;
+  return Date.parse(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(t)?t:t+'Z');
+}
+function countdownText(start,now=Date.now()){
+  const ms=start-now;
+  if(!Number.isFinite(ms)||ms<=0||ms>4*3600e3)return null;
+  const seconds=Math.ceil(ms/1000),pad=n=>String(n).padStart(2,'0');
+  return [pad(Math.floor(seconds/3600)),pad(Math.floor(seconds%3600/60)),pad(seconds%60)].join(':');
+}
+function upcomingScheduleMeta(m,now=Date.now(),compact=false){
+  if(!m||m.started||m.live||isClosed(m))return '';
+  const start=matchStartAt(m), exact=Number.isFinite(start), date=mcTime(m);
+  const stamp=exact?mcDate(start,{day:'numeric',month:'short',hour:'numeric',minute:'2-digit',hour12:true}).replace(/\b(am|pm)\b/gi,m=>m.toUpperCase())+' IST':
+    Number.isFinite(date)?mcDate(date,{day:'numeric',month:'short'})+' · Time TBC':'Start time TBC';
+  const left=`<span class="schedule-start">${esc(stamp)}</span>`;
+  const remaining=countdownText(start,now);
+  const timer=exact?`<span class="match-countdown" data-start-at="${start}"${remaining===null?' hidden':''}><span class="countdown-label">Starts in</span> <b class="countdown-value">${remaining||''}</b></span>`:'';
+  return `<span class="mc-meta match-schedule${compact?' schedule-compact':''}">${left}${timer}</span>`;
+}
+function updateMatchCountdowns(now=Date.now()){
+  for(const el of document.querySelectorAll?.('[data-start-at]')??[]){
+    const remaining=countdownText(Number(el.dataset.startAt),now);
+    el.hidden=remaining===null;
+    const label=el.querySelector?.('.countdown-value');
+    if(label&&remaining!==null&&label.textContent!==remaining)label.textContent=remaining;
+  }
+}
 function mcLeague(name){return /big bash league|\bbbl\b/i.test(name)&&!/women|wbbl/i.test(name)?'bbl':/vijay hazare/i.test(name)?'vijay-hazare':/icc cricket world cup qualifier|icc world test championship/i.test(name)?'icc':'';}
 function mcLogo(key,team,fixture){
   const checked=team?teamLogoSource(fixture,team):null;
@@ -830,7 +860,7 @@ function mcCard(m){
     ?m.susp?'<p class="mc-status">Match Odds · Suspended</p>':!quotes.length?'<p class="mc-status">Match Odds · No live rates</p>':''
     :!m.teams.some(t=>mcQuote(m,t.n,now))?'<p class="mc-status">Market odds unavailable</p>':'<p class="mc-status">Verified market odds · view only</p>';
   const points=closed||test||m.oddsSource==='exchange'||!mayPick(m)||!rows.length?'':`<details class="mc-points" data-points-id="${esc(m.id)}"><summary>Points rates · not market odds</summary><div class="home-quotes" aria-label="Points rates"><div class="home-quote-head"><span>Team</span><span>Back</span><span>Lay</span></div>${rows.map(r=>`<div class="home-quote-row"><span class="home-quote-runner">${esc(r.n)}</span>${homeQuote(m,r,'back')}${homeQuote(m,r,'lay')}</div>`).join('')}</div></details>`;
-  return `<article class="mc-match" data-match-id="${esc(m.id)}"><div class="mc-meta">${Number.isFinite(time)?mcDate(time,{hour:'numeric',minute:'2-digit'})+' IST':''} ${test?'· Test Match':''} ${m.started&&!closed?' <span class="live">LIVE</span>':''}</div><button type="button" class="home-match-open" data-match-id="${esc(m.id)}" onclick="S.open(this.dataset.matchId)">${mcTeamPair(m,now,quotes)}</button>${status?`<p class="mc-status">${esc(status)}</p>`:''}${marketNote}${points}</article>`;
+  return `<article class="mc-match" data-match-id="${esc(m.id)}">${!m.started&&!closed?upcomingScheduleMeta(m,now)+(test?'<span class="sub">Test Match</span>':''):`<div class="mc-meta">${Number.isFinite(time)?mcDate(time,{hour:'numeric',minute:'2-digit'})+' IST':''} ${test?'· Test Match':''} ${m.started&&!closed?' <span class="live">LIVE</span>':''}</div>`}<button type="button" class="home-match-open" data-match-id="${esc(m.id)}" onclick="S.open(this.dataset.matchId)">${mcTeamPair(m,now,quotes)}</button>${status?`<p class="mc-status">${esc(status)}</p>`:''}${marketNote}${points}</article>`;
 }
 function mcLayout(list,finished){
   const dateOptions={day:'numeric',month:'long',year:'numeric',weekday:'long'};
@@ -1161,7 +1191,7 @@ async function refreshMatchOdds(){
 }
 function match() {
   const m = CUR; if (!m) return `<button class="back" onclick="S.go('home')">‹ Back</button><div class="card empty">Loading match…</div>`;
-  let h = `<button class="back" onclick="S.go('home')">‹ ${esc(m.league)}</button><div class="mtitle">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</div>` + (/\btest\b/i.test(m.fmt)?'<div class="card score-test-board">'+esc(line(m)||'Innings scores unavailable')+scoreBannerHTML(m)+'</div>':sbar(m,true)) + ballTimelineV(m) + creasePanel(m) + `<div class="status">${esc(m.status)}</div>`;
+  let h = `<button class="back" onclick="S.go('home')">‹ ${esc(m.league)}</button><div class="mtitle">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</div>` + upcomingScheduleMeta(m) + (/\btest\b/i.test(m.fmt)?'<div class="card score-test-board">'+esc(line(m)||'Innings scores unavailable')+scoreBannerHTML(m)+'</div>':sbar(m,true)) + ballTimelineV(m) + creasePanel(m) + `<div class="status">${esc(m.status)}</div>`;
   h+=matchOddsStatus(m);
   if(ME?.role==='user'&&!isClosed(m)){
     const rows=matchOutcomePreview(MINE.filter(b=>b.mid===m.id),m.teams.map(t=>t.n));
@@ -1549,7 +1579,7 @@ function reviewMatchCard(m) {
   const info = isClosed(m) ? 'Odds closed' : m.susp ? 'Market suspended' : 'Odds unavailable';
   const dashboardMarket=freshExchange(m)?m:{...m,marketOdds:null}, now=Date.now();
   return `<article class="card review-match-card" data-match-id="${esc(m.id)}" onclick="S.reviewMatch(this.dataset.matchId)">
-    <div class="review-card-top">${m.oddsSource==='exchange'?'<button type="button" class="home-match-open">'+mcTeamPair(dashboardMarket,now)+'</button>':'<button type="button" class="mini-btn">'+esc(m.teams.map(t=>t.n).join(' v '))+'</button>'}
+    ${upcomingScheduleMeta(m,now)}<div class="review-card-top">${m.oddsSource==='exchange'?'<button type="button" class="home-match-open">'+mcTeamPair(dashboardMarket,now)+'</button>':'<button type="button" class="mini-btn">'+esc(m.teams.map(t=>t.n).join(' v '))+'</button>'}
       <span class="sub">${state}</span></div>
     <p class="sub">${esc(m.league)}</p>
     <p class="review-card-score">${esc(score || m.status || (m.started && !isClosed(m) ? 'Score unavailable' : ''))}</p>
@@ -1664,7 +1694,7 @@ function reviewLivePanel(m) {
   const visibility=matchVisibilityControl(detail), suspension=matchSuspensionControl(detail);
   const controls=management()?`<section class="review-match-controls" id="review-match-controls" aria-label="Match controls">
     ${visibility||'<div class="sub">Loading match visibility…</div>'}${suspension||'<div class="sub">Loading odds controls…</div>'}</section>`:'';
-  return `${controls}<section id="review-summary" tabindex="-1" aria-label="Match score"><h2>Match score</h2>${board}${ballTimelineV(detail)}
+  return `${controls}<section id="review-summary" tabindex="-1" aria-label="Match score"><h2>Match score</h2>${upcomingScheduleMeta(detail)}${board}${ballTimelineV(detail)}
     <p class="sub">${esc(detail.status || '')}${current?.error ? ' · Updates unavailable' : ''}</p>${!isClosed(detail)?teamOutcomePanel(current?.error?null:current?.teamOutcomes,true,current?.error?{...detail,oddsAvailable:false}:detail):''}</section>
     ${reviewPlacementTotals(current?.placementSummary??review.summary)}${technicalIncidentsCard(current?.technicalIncidents)}
     ${isClosed(detail)||/\btest\b/i.test(detail.fmt)?'':reviewMatchTv(m,current)}
@@ -2353,7 +2383,7 @@ function sportBar(m){
 }
 function sportListV(sp){
   if(!sp.leagues.length)return '<h2>'+esc(sp.name)+'</h2><div class="card empty">No matches right now.</div>';
-  return '<h2>'+esc(sp.name)+'</h2><div class="mc-layout">'+sp.leagues.map(l=>`<section class="mc-league"><h4>${sportMark(sp.id)}<span>${esc(l.league)}</span></h4>${l.matches.map(m=>{const [a,b]=String(m.f||m.t).split(' v ');return `<button type="button" class="mc-match sl-row" data-id="${esc(m.id)}" onclick="S.openSport(this.dataset.id)"><p class="mc-meta">${m.live?'<span class="sm-live">LIVE</span>':m.ended?'Finished':esc(mcDate(Date.parse(m.time),{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})+' IST')}</p><span class="mc-duel"><span class="mc-team">${esc(a||'')}</span><span class="mc-vs">VS</span><span class="mc-team">${esc(b||'')}</span></span></button>`}).join('')}</section>`).join('')+'</div>';
+  return '<h2>'+esc(sp.name)+'</h2><div class="mc-layout">'+sp.leagues.map(l=>`<section class="mc-league"><h4>${sportMark(sp.id)}<span>${esc(l.league)}</span></h4>${l.matches.map(m=>{const [a,b]=String(m.f||m.t).split(' v ');return `<button type="button" class="mc-match sl-row" data-id="${esc(m.id)}" onclick="S.openSport(this.dataset.id)">${m.live?'<p class="mc-meta"><span class="sm-live">LIVE</span></p>':m.ended?'<p class="mc-meta">Finished</p>':upcomingScheduleMeta(m)}<span class="mc-duel"><span class="mc-team">${esc(a||'')}</span><span class="mc-vs">VS</span><span class="mc-team">${esc(b||'')}</span></span></button>`}).join('')}</section>`).join('')+'</div>';
 }
 // Match Odds for other sports: same verified exchange price, Back / Lay, suspend and close rules as cricket.
 function sportMarketV(m){
@@ -2384,7 +2414,7 @@ function smatchV(){
   if(!m)return `<button class="back" onclick="S.go('home')">‹ Back</button><div class="card empty">Loading match…</div>`;
   if(m.missing)return `<button class="back" onclick="S.go('home')">‹ Back</button><div class="card empty">This match is no longer in the live list.</div>`;
   const nm=(SPORTS?.sports?.find(s=>s.id===m.sport)?.name)||m.sport;
-  let h=`<button class="back" onclick="S.go('home')">‹ ${esc(m.league||nm)}</button><div class="mtitle">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</div>`;
+  let h=`<button class="back" onclick="S.go('home')">‹ ${esc(m.league||nm)}</button><div class="mtitle">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</div>${upcomingScheduleMeta(m)}`;
   const side=(t,i)=>`<div class="sm-team${t.winner?' win':''}">${t.img&&/^https:\/\//.test(t.img)?`<img src="${esc(t.img)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">`:`<span class="sm-ini">${esc((t.s||t.n).slice(0,3).toUpperCase())}</span>`}<b>${esc(t.n)}</b><strong>${esc(scoreText(m,t))}</strong></div>`;
   h+=`<div class="card sm-board"><div class="sm-top"><span class="sm-sport">${sportMark(m.sport)}${esc(nm)}</span>${m.live?'<span class="sm-live">LIVE</span>':`<span class="sm-st">${esc(m.status||'')}</span>`}</div>${side(m.teams[0],0)}${side(m.teams[1],1)}${m.live&&m.status?`<div class="sm-st">${esc(m.status)}</div>`:''}${m.venue?`<div class="sm-st">${esc(m.venue)}</div>`:''}</div>`;
   h+=sportMarketV(m);
@@ -2430,6 +2460,7 @@ function render() {
 }
 setInterval(() => {
   if (document.hidden || (!ME && !GUEST)) return;
+  updateMatchCountdowns();
   const visible = st.tab === 'match' ? [CUR] : st.tab === 'home' ? LIST :
     st.tab === 'review' ? (review.match ? [reviewFeed?.detail] : LIST) : [];
   let changed = false;

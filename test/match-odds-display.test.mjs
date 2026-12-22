@@ -11,7 +11,7 @@ const render=(fields,guest=false)=>{
  const ctx=vm.createContext({CUR:{...fixture,...fields},GUEST:guest,ME:guest?null:{role:'user',pts:0},st:{tv:false},MINE:[],matchOddsRefresh:null,oddsChangeNoticeId:null,
   esc:s=>String(s??'').replaceAll('<','&lt;'),fmt:String,isResult:()=>false,line:()=>'',scoreBannerHTML:()=>'',mcLogo:()=>'',mcKey:s=>s,scoreMetrics,selectCompactPrices,formatCompactPrice,ballTimelineV:()=>'',matchOutcomePreview:()=>[],teamOutcomePanel:()=>'',matchReceipts:()=>'',matchTvDock:()=>''});
  vm.runInContext('const isClosed=m=>!!(m?.ended||m?.marketClosed);',ctx);
- return vm.runInContext(part('const freshExchange =','function mcTeamPair(')+part('function sbar(','function px(')+part('function matchOddsStatus(','async function refreshMatchOdds(')+part('function reviewOdds(','function teamOutcomePanel(')+part('function match()','const pointSign =')+'\nmatch()',ctx);
+ return vm.runInContext(part('function mcTime(','function mcLeague(')+part('const freshExchange =','function mcTeamPair(')+part('function sbar(','function px(')+part('function matchOddsStatus(','async function refreshMatchOdds(')+part('function reviewOdds(','function teamOutcomePanel(')+part('function match()','const pointSign =')+'\nmatch()',ctx);
 };
 test('paused Match Odds use one quiet placeholder below each name and no fake grid',()=>{
  for(const fields of [{},{susp:true},{susp:true,rateSuspended:true}]){
