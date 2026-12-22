@@ -864,7 +864,7 @@ function bookmakerFor(m,rows){
 // Exchange Fancy and Bookmaker as markets the player can pick: fancy lines (YES/NO at a line, rate per 100) and Bookmaker (rate per 100)
 function exchangeMarkets(f){
   const mk=[];if(!f)return mk;
-  const rows=(f.rows||[]).filter(r=>r.no!=null||r.yes!=null);
+  const rows=(f.rows||[]).filter(r=>r.no!=null||r.yes!=null||r.susp);
   if(rows.length)mk.push({key:'sbf',name:'Fancy / Session',type:'fancy',exchange:true,run:rows.map(r=>({key:r.key,n:r.n,no:r.no,yes:r.yes,noRate:r.noRate??100,yesRate:r.yesRate??100,susp:!!r.susp,status:r.status}))});
   if(f.bookmaker?.length===2)mk.push({key:'sbbm',name:'Bookmaker',type:'bm',exchange:true,run:f.bookmaker.map(r=>({n:r.n,b:[r.back??'—'],l:[r.lay??'—'],susp:!!r.susp||r.back==null||r.lay==null}))});
   return mk;
