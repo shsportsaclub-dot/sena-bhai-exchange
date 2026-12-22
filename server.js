@@ -22,6 +22,7 @@ import { createWebRelease } from './web-release.mjs';
 import { retainedPlacements,historyDates } from './history-retention.mjs';
 import { createPointNotices,normalizeMobile } from './point-notices.mjs';
 import {createPlacementFence,technicalSettlementNotice} from './placement-suspension.mjs';
+import {chatList,readRoom,sendMessage,systemNote,unreadTotal,dropRooms,openRoom} from './chat.mjs';
 const pointNotices=createPointNotices(), placementFence=createPlacementFence();
 const iptvSync = createProgrammeSync({
   config:process.env.SENA_IPTV_PROGRAMMES_JSON,
@@ -96,9 +97,12 @@ function session(req) {
   let o; try { o = JSON.parse(Buffer.from(p, 'base64url').toString()); } catch { return null; }
   if (!o || !Number.isSafeInteger(o.t) || typeof o.id !== 'string' || !Object.hasOwn(db.users, o.id)) return null;
   const lastActive = o.a ?? o.t, now = Date.now();
-  if (!Number.isSafeInteger(lastActive) || lastActive < o.t || lastActive > now + 30000 || now >= lastActive + SESSION_IDLE_MS) return null;
-  const u = db.users[o.id]; if (!u || u.blocked || (o.v ?? 0) !== (u.pwVersion ?? 0) || (u.pwAt && o.t < u.pwAt)) return null;
-  return { u, issuedAt: o.t, expiresAt: lastActive + SESSION_IDLE_MS };
+  const u = db.users[o.id];
+  // Admin and Super Admin stay signed in on their device until Logout (or a password change, block or delete).
+  const staff = u?.role === 'admin' || u?.role === 'super';
+  if (!Number.isSafeInteger(lastActive) || lastActive < o.t || lastActive > now + 30000 || (!staff && now >= lastActive + SESSION_IDLE_MS)) return null;
+  if (!u || u.blocked || u.deletedAt || (o.v ?? 0) !== (u.pwVersion ?? 0) || (u.pwAt && o.t < u.pwAt)) return null;
+  return { u, issuedAt: o.t, expiresAt: staff ? null : lastActive + SESSION_IDLE_MS };
 }
 const who = req => session(req)?.u ?? null;
 const today = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);   // India day
@@ -260,10 +264,43 @@ R['GET /api/me'] = (req) => {
   daily(current.u);
   return [200, { me:pub(current.u),helplineUrl:playerHelpline(current.u),expiresAt:current.expiresAt,serverNow:Date.now() }];
 };
+/* ---------- chat: WhatsApp-style room with the account's Admin ---------- */
+const chatSeenAt=new Map(); // account id -> last chat poll (online and delivered ticks; memory only)
+const chatOnline=id=>Date.now()-(chatSeenAt.get(id)||0)<25_000;
+function chatWhatsApp(me,peer){
+  if(me.role==='user')return playerHelpline(me);            // the Player's own Admin number, only while that Helpline is active
+  const mobile=peer.role==='admin'?helplineNumber(peer)||peer.mobile:peer.mobile;
+  return /^\+[1-9]\d{7,14}$/.test(mobile||'')?'https://wa.me/'+mobile.slice(1):null;
+}
+const chatUser=req=>{const u=who(req);if(u)chatSeenAt.set(u.id,Date.now());return u;};
+R['GET /api/chat/rooms'] = (req) => {
+  const me=chatUser(req); if(!me)return [401,{error:'Please log in again'}];
+  return [200,{rooms:chatList(db,me,{whatsapp:peer=>chatWhatsApp(me,peer),online:chatOnline}),unread:unreadTotal(db,me),helplineUrl:playerHelpline(me)}];
+};
+R['GET /api/chat/room'] = (req,b) => {
+  const me=chatUser(req); if(!me)return [401,{error:'Please log in again'}];
+  const r=readRoom(db,me,b.id,{delivered:id=>chatSeenAt.get(id)||0});
+  if(!r)return [404,{error:'Chat not found'}];
+  if(r.changed)save();
+  const peer=openRoom(db,me,b.id).peer;
+  return [200,{room:{...r.room,online:chatOnline(peer.id),whatsapp:chatWhatsApp(me,peer)},msgs:r.msgs,peerSeen:r.peerSeen,peerGot:r.peerGot,unread:unreadTotal(db,me)}];
+};
+R['POST /api/chat/send'] = async (req,b) => {
+  const me=chatUser(req); if(!me)return [401,{error:'Please log in again'}];
+  const before=JSON.stringify(db.chats?.[b.room]??null);
+  const [code,out]=sendMessage(db,me,b.room,b,Date.now(),()=>crypto.randomUUID());
+  if(code!==200||out.duplicate)return [code,out];
+  if(await flush())return [200,out];
+  if(db.chats){const prior=JSON.parse(before);if(prior)db.chats[b.room]=prior;else delete db.chats[b.room];}
+  return [503,{error:'Storage unavailable; message not sent'}];
+};
+function chatNoteForPlayers(managerId,text){
+  for(const x of Object.values(db.users))if(x.role==='user'&&!x.deletedAt&&x.by===managerId)systemNote(db,x,text,Date.now(),()=>crypto.randomUUID());
+}
 R['POST /api/session/activity'] = (req) => {
   const current = session(req); if (!current) return [401, { error: 'Please log in again' }];
   const now = Date.now();
-  return [200, { token: sign(current.u.id, current.issuedAt, now), expiresAt: now + SESSION_IDLE_MS, serverNow: now }];
+  return [200, { token: sign(current.u.id, current.issuedAt, now), expiresAt: current.expiresAt===null ? null : now + SESSION_IDLE_MS, serverNow: now }];
 };
 R['POST /api/password'] = (req, b) => {
   const u = who(req); if (!u) return [401, { error: 'Login' }];
@@ -599,6 +636,7 @@ R['POST /api/admin/create'] = admin(async (me, b) => {
   if(mobile===null)return [400,{error:'Enter a 10-digit Indian mobile or an international number starting with +'}];
   if(mobile&&Object.values(db.users).some(u=>!u.deletedAt&&u.mobile===mobile))return [409,{error:'This mobile number cannot be assigned'}];
   const u = newUser(id, pw, role, String(b.name || '').trim().slice(0, 30) || id); u.by = me.id; u.needsPasswordChange = true;if(mobile)u.mobile=mobile;
+  systemNote(db,u,'Chat ready with '+(me.name||me.id)+(me.role==='super'?' (Super Admin)':' (Admin)'),Date.now(),()=>crypto.randomUUID());
   return await flush() ? [200,{user:pub(u),password:pw}] : [503,{error:'Storage unavailable; account not confirmed'}];
 });
 R['POST /api/admin/whatsapp-helpline'] = admin(async(me,b)=>{
@@ -611,7 +649,7 @@ R['POST /api/admin/whatsapp-helpline'] = admin(async(me,b)=>{
   if(mobile===null)return [400,{error:'Enter a 10-digit Indian number or use + and the country code'}];
   if(mobile&&Object.values(db.users).some(u=>u.id!==manager.id&&!u.deletedAt&&u.mobile===mobile))return [409,{error:'This mobile number cannot be assigned'}];
   const previous={...manager};
-  if(mobile){manager.mobile=mobile;manager.helplineMobile=mobile;delete manager.helplineDisabled;}
+  if(mobile){manager.mobile=mobile;manager.helplineMobile=mobile;delete manager.helplineDisabled;if(previous.helplineMobile!==mobile)chatNoteForPlayers(manager.id,'Helpline WhatsApp number updated');}
   else{delete manager.helplineMobile;manager.helplineDisabled=true;}
   if(await flush())return [200,{helplineMobile:mobile}];
   if(db.users[manager.id]===manager)db.users[manager.id]=previous;
@@ -648,6 +686,7 @@ R['POST /api/admin/whatsapp-status'] = admin(async(me,b)=>{
     if(Object.values(db.users).some(u=>u.id!==manager.id&&!u.deletedAt&&u.mobile===mobile))return [409,{error:'This mobile number cannot be assigned'}];
     manager.mobile=mobile;manager.helplineMobile=mobile;manager.helplineStatusBy=me.id;
     manager.helplineReactivatedAt=Date.now();delete manager.helplineRequest;delete manager.helplineDisabled;delete manager.helplineSuspendedAt;
+    chatNoteForPlayers(manager.id,'Helpline WhatsApp number updated');
   }
   if(await flush())return [200,{user:pub(manager)}];
   if(db.users[manager.id]===manager)db.users[manager.id]=previous;
@@ -744,8 +783,10 @@ R['POST /api/admin/delete-account'] = admin(async (me,b) => {
     return [409,{error:'This Admin still manages active player accounts'}];
   const removed={id:u.id,role:u.role,by:u.by,created:u.created,deletedAt:Date.now(),deletedBy:me.id,blocked:true,pts:0,won:0,lost:0,n:0};
   // Keep the immutable ID and ownership only, so retained history cannot attach to a new login.
-  db.users[u.id]=removed;
+  const rooms=db.chats?JSON.stringify(db.chats):null;
+  db.users[u.id]=removed;dropRooms(db,u.id);
   if(await flush())return [200,{deleted:true}];
+  if(rooms)db.chats=JSON.parse(rooms);
   if(db.users[u.id]===removed)db.users[u.id]=u;
   return [503,{error:'Storage unavailable; account deletion not confirmed'}];
 });

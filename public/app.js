@@ -7,6 +7,7 @@ import { createBlackjack, DEAL_POINTS } from './blackjack-demo.mjs';
 import { nextWebUrl, validWebRevision } from './web-update.mjs';
 import {scoreMetrics,selectCompactPrices,formatCompactPrice} from './compact-score.mjs';
 import {pointReceipt, matchPointScenarios, matchOutcomePreview} from './points-receipt.mjs';
+import { createChat } from './chat.mjs';
 const $ = s => document.querySelector(s), fmt = n => Math.round(n || 0).toLocaleString('en-IN');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pendingGrants = new Map();
@@ -54,12 +55,14 @@ async function api(p, body, autoLogout = true) {
   } finally { if(body) pendingWrites--; }
 }
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove('on'), 2600); }
-window.S = { go, open, openSport, sideOpenMatch, sideToggle, toggleMatchTheme, pageFixtures, closeProfile, profileGo, openHomeQuote, claimTv, tvFullView, showVirtual: () => { st.virtual = true; render(); }, wtHow: open => { st.wtHow = !!open; }, slipOpen, slipClose, place, setStake, addStake, logout, exitGuest, arcadeAction, sport, filterSports, reviewMatch, reviewBack, loadReview, filterReview, jumpReview, loadOdds, setMatchSuspension, setVisibility, refreshMatchOdds, adm: {} };
+const CHAT = createChat({ api, esc, toast, me: () => (GUEST ? null : ME), active: () => st.tab === 'chat' && !!ME && !GUEST, onUnread: () => { if (ME && !GUEST) nav(); } });
+window.S = { chat: CHAT.actions, go, open, openSport, sideOpenMatch, sideToggle, toggleMatchTheme, pageFixtures, closeProfile, profileGo, openHomeQuote, claimTv, tvFullView, showVirtual: () => { st.virtual = true; render(); }, wtHow: open => { st.wtHow = !!open; }, slipOpen, slipClose, place, setStake, addStake, logout, exitGuest, arcadeAction, sport, filterSports, reviewMatch, reviewBack, loadReview, filterReview, jumpReview, loadOdds, setMatchSuspension, setVisibility, refreshMatchOdds, adm: {} };
 
 /* ---------- idle session ---------- */
 const SESSION_PACE_MS = 5000;
 let idleEnd = 0, idleTimer, touchTimer, lastTouchSent = 0, touching = false, sessionEpoch = 0;
 function setIdleClock(result) {
+  if (result && result.expiresAt === null) { idleEnd = 0; clearTimeout(idleTimer); return; } // Admin / Super Admin: signed in until Logout
   if (!Number.isFinite(result?.expiresAt) || !Number.isFinite(result?.serverNow)) return;
   const end = Date.now() + Math.max(0, result.expiresAt - result.serverNow);
   idleEnd = Math.max(idleEnd, end);
@@ -310,7 +313,7 @@ function exitGuest() {
   if (new URLSearchParams(location.search).get('demo') === '1') { location.assign(location.pathname); return; }
   boot();
 }
-function logout(notice = '') { HELPLINE=null; stopPointNotices(); $('#wal').open = false; resetArcade(); sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; PW_LATER = false; pendingGrants.clear(); ledger={entries:[],accounts:[]};ledgerSeq++; NEWCRED = null; BETS = []; BETS_PAGE={}; betsRequest++; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; accountsError = ''; review = { match: null, bets: [] }; reviewFeed = null; reviewSeq++; TOKEN = null; ME = null; ls.set('tok', null); $('#sport-drawer').open = false; $('#sport-drawer').hidden = $('#mc-theme').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
+function logout(notice = '') { HELPLINE=null; CHAT.stop(); stopPointNotices(); $('#wal').open = false; resetArcade(); sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; PW_LATER = false; pendingGrants.clear(); ledger={entries:[],accounts:[]};ledgerSeq++; NEWCRED = null; BETS = []; BETS_PAGE={}; betsRequest++; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; accountsError = ''; review = { match: null, bets: [] }; reviewFeed = null; reviewSeq++; TOKEN = null; ME = null; ls.set('tok', null); $('#sport-drawer').open = false; $('#sport-drawer').hidden = $('#mc-theme').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
 function start() {
   if($('#profile-photo-status'))$('#profile-photo-status').textContent='';
   $('#account-signout').textContent = 'Logout';
@@ -328,6 +331,7 @@ function start() {
     go('admin');
     if (ME.role === 'super') void loadList(); // Used by the existing Live TV match selector.
   } else {go('home');startPointNotices();}
+  CHAT.start();
 }
 
 /* ---------- data ---------- */
@@ -541,7 +545,7 @@ function scoreBannerHTML(m){
 }
 
 /* ---------- navigation ---------- */
-function go(tab, f) { if (ME?.helplineLocked&&tab!=='admin')return; if (tab === 'arcade' || (['admin','review','odds'].includes(tab) && !management()) || (management() && !['admin','review','ledger','board','odds','tv','rules'].includes(tab)) || (GUEST && !['home','bets','ledger','rules'].includes(tab))) return; if(tab!=='admin'&&st.tab==='admin')NEWCRED=null; st.tab = tab; if (tab === 'odds') ODDS = {busy:true,data:null,error:false,retryReady:false}; if(tab==='bets') {if(f==null)BETS_PAGE={};st.betFilter=['open','settled'].includes(f)?f:'all';} else if (tab === 'home') st.filter = f ?? null; if (tab !== 'match') { st.mid = null; CUR = null; } slipClose(); render(); scrollTo(0, 0); if (tab === 'home' || tab === 'review') loadList(); if (GUEST) return; if (tab === 'bets') bets(); if (tab === 'board') board(); if (tab === 'admin') admin(); if (tab === 'ledger') loadLedger(); if (tab === 'odds') {loadOdds();loadList();} }
+function go(tab, f) { if (ME?.helplineLocked&&tab!=='admin')return; if (tab === 'arcade' || (['admin','review','odds'].includes(tab) && !management()) || (management() && !['admin','review','ledger','board','odds','tv','rules','chat'].includes(tab)) || (GUEST && !['home','bets','ledger','rules'].includes(tab))) return; if(tab!=='admin'&&st.tab==='admin')NEWCRED=null; st.tab = tab; if (tab === 'odds') ODDS = {busy:true,data:null,error:false,retryReady:false}; if(tab==='bets') {if(f==null)BETS_PAGE={};st.betFilter=['open','settled'].includes(f)?f:'all';} else if (tab === 'home') st.filter = f ?? null; if (tab !== 'match') { st.mid = null; CUR = null; } slipClose(); render(); scrollTo(0, 0); if (tab === 'home' || tab === 'review') loadList(); if (GUEST) return; if (tab === 'bets') bets(); if (tab === 'board') board(); if (tab === 'admin') admin(); if (tab === 'ledger') loadLedger(); if (tab === 'odds') {loadOdds();loadList();} }
 function open(id) { if (management()) return; if(oddsChangeNoticeId!==id)oddsChangeNoticeId=null; matchOddsRefresh=null; USED=0; slipClose(); matchViewEpoch++; st.virtual = false; st.tv = false; st.tab = 'match'; st.mid = id; CUR = null; activeBallBanner = null; render(); scrollTo(0, 0); return loadMatch(); }
 async function openHomeQuote(event, button) {
   event.stopPropagation();
@@ -674,15 +678,17 @@ function nav() {
     sports._active=active;
     sports.innerHTML=filters.map(([k,n,indicator])=>`<button class="${active===k?'on':''}" onclick="S.go('home','${k}')" type="button" data-sport-filter="${k}" aria-pressed="${active===k}">${indicator?`<span aria-hidden="true">${indicator}</span>`:sportMark(k)}<span>${n}</span></button>`).join('');
   }
-  const I = { results:'<path d="M5 3h14v18H5V3zm2 2v14h10V5H7zm2 3h6v2H9zm0 4h4v2H9zm0 4h6v1H9z"/>', odds:'<path d="M3 20h18v1H3zm2-2V9h3v9zm5 0V5h3v13zm5 0v-6h3v6z"/>', ledger:'<path d="M4 3h16v18H4z M7 7v2h10V7zm0 5v2h10v-2z"/>', home: '<path d="M3 11l9-8 9 8v10h-6v-6H9v6H3z"/>', bets: '<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/>', board: '<path d="M4 21V10h4v11zm6 0V4h4v17zm6 0v-7h4v7z"/>', rules: '<path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/>', admin: '<path d="M12 12a4 4 0 100-8 4 4 0 000 8zm-8 9c0-4 4-6 8-6s8 2 8 6z"/>' };
+  const I = { results:'<path d="M5 3h14v18H5V3zm2 2v14h10V5H7zm2 3h6v2H9zm0 4h4v2H9zm0 4h6v1H9z"/>', odds:'<path d="M3 20h18v1H3zm2-2V9h3v9zm5 0V5h3v13zm5 0v-6h3v6z"/>', ledger:'<path d="M4 3h16v18H4z M7 7v2h10V7zm0 5v2h10v-2z"/>', home: '<path d="M3 11l9-8 9 8v10h-6v-6H9v6H3z"/>', bets: '<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/>', board: '<path d="M4 21V10h4v11zm6 0V4h4v17zm6 0v-7h4v7z"/>', rules: '<path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/>', admin: '<path d="M12 12a4 4 0 100-8 4 4 0 000 8zm-8 9c0-4 4-6 8-6s8 2 8 6z"/>', chat: '<path d="M12 2.5a9.5 9.5 0 00-8.2 14.3L2.5 21.5l4.8-1.3A9.5 9.5 0 1012 2.5zM7.5 10.8h9v1.7h-9zm0-3.2h9v1.7h-9zm0 6.4h6v1.7h-6z"/>' };
   const tabs = management()
     ? [['admin', ME.role === 'super' ? 'Super Admin' : 'Admin'], ['review', 'Match Centre'], ['ledger', 'Ledger'], ['board', 'Account']]
     : [['home', 'Home'], ['bets', 'My Bets'], ['ledger','Ledger'], ['rules', 'Rules']];
   if (!GUEST) tabs.splice(management() ? 2 : 1, 0, management()?['odds','Odds']:['results','Results']);
+  if (!GUEST) tabs.splice(management() ? 1 : 3, 0, ['chat', management() ? 'Chats' : 'Chat']);
+  const unread = !GUEST ? CHAT.unread() : 0;
   const resultsActive=st.tab==='home'&&st.filter==='done'&&!GUEST;
   $('#tabs').innerHTML = tabs.map(([k, n]) => {
     const selected=k==='results'?resultsActive:k==='home'?!resultsActive&&(st.tab==='home'||st.tab==='match'):st.tab===k;
-    return `<button class="${selected?'on':''}" onclick="${k==='results'?"S.go('home','done')":"S.go('"+k+"')"}"><svg viewBox="0 0 24 24" fill="currentColor">${I[k] || I.home}</svg>${n}</button>`;
+    return `<button class="${selected?'on':''}" onclick="${k==='results'?"S.go('home','done')":"S.go('"+k+"')"}"><svg viewBox="0 0 24 24" fill="currentColor">${I[k] || I.home}</svg>${n}${k === 'chat' && unread ? `<em class="tab-badge" aria-label="${unread} unread">${unread > 99 ? '99+' : unread}</em>` : ''}</button>`;
   }).join('');
 }
 
@@ -1215,7 +1221,7 @@ function rulesV() { return `${playerHelplineMarkup()}${webAppInstall()}<div clas
   <p>A free prediction game for friends. Nothing here has cash value.</p></div></div>
   <section class="card form" aria-labelledby="whatsapp-rules"><div class="rules"><h2 id="whatsapp-rules">WhatsApp welcome and helpline</h2>
   <ol><li><b>Admin:</b> Enter the user’s WhatsApp number in Create User. After creating the account, choose WhatsApp Welcome, check the recipient and press Send in WhatsApp. The message includes the user name, login ID, sign-in link and a thank-you. Use Copy Password to share the temporary password privately and separately.</li>
-  <li><b>User:</b> Tap Helpline to open a WhatsApp chat with the Admin who created your account. Press Send in WhatsApp to send your message.</li>
+  <li><b>User:</b> Tap Helpline to open a WhatsApp chat with the Admin who created your account. Press Send in WhatsApp to send your message. You can also message your Admin any time in Chat inside Sena Bhai.</li>
   <li><b>Super Admin:</b> If an Admin’s WhatsApp number is blocked, mark it WhatsApp unavailable. The Admin can request reactivation with a working number. The Super Admin saves the new number to reactivate the panel and update the Helpline for that Admin’s users. Blocks are not detected automatically.</li></ol></div></section>`; }
 /* ---------- account ledger ---------- */
 const ledgerTime = at => new Date(at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit',hour12:true}).replace(/\b(am|pm)\b/i,s=>s.toUpperCase())+' IST';
@@ -2177,9 +2183,11 @@ function smatchV(){
 setInterval(()=>{if(document.hidden||(!ME&&!GUEST))return;if(st.tab==='smatch')loadSportMatch();loadSports();},20000);
 function render() {
   if (!ME && !GUEST) return; nav(); wallet();
+  $('#sports').hidden = management() || st.tab === 'chat';
+  if (st.tab === 'chat' && $('#wa-host')) { $('#side').innerHTML = ''; return; } // the open chat paints itself; keep the typing box and keyboard
   const reminder = ME?.needsPasswordChange && !ME.helplineLocked && !PW_LATER ? '<div class="form" role="status"><b>You signed in with a temporary password.</b><p class="sub">Choose your own password, or continue and change it later.</p><button class="btn" onclick="S.adm.pwNow()">Change password</button> <button class="btn ghost" onclick="S.adm.pwLater()">Later</button></div>' : '';
   const guestAccount = GUEST && (st.tab === 'bets' || st.tab === 'ledger');
-  const html = guestAccount ? '<div class="card empty">Sign in to view your account.<br><button type="button" class="btn ghost" onclick="S.exitGuest()">Sign in</button></div>' : reminder + { home, match, smatch: smatchV, bets: betsV, ledger: ledgerV, board: boardV, rules: rulesV, admin: adminV, review: reviewV, odds: oddsV, tv: tvChannelsV }[st.tab]();
+  const html = guestAccount ? '<div class="card empty">Sign in to view your account.<br><button type="button" class="btn ghost" onclick="S.exitGuest()">Sign in</button></div>' : reminder + { home, match, smatch: smatchV, bets: betsV, ledger: ledgerV, board: boardV, rules: rulesV, admin: adminV, review: reviewV, odds: oddsV, tv: tvChannelsV, chat: () => CHAT.view() }[st.tab]();
   const openPoints=[...document.querySelectorAll?.('.mc-points[open]')??[]].map(x=>x.dataset.pointsId);
   const earlierMatch=$('#view .timeline-earlier[open]')?.dataset?.timelineMatch;
   const keepCashOutOpen = $('#view .cashout-preview')?.open;
@@ -2200,6 +2208,7 @@ function render() {
   $('#side').innerHTML = '';
   paintSide();loadSports();
   sendLiveTvScore();
+  if (st.tab === 'chat') CHAT.mounted();
 }
 setInterval(() => {
   if (document.hidden || (!ME && !GUEST)) return;
