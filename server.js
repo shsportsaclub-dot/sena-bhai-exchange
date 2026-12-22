@@ -774,6 +774,7 @@ R['POST /api/admin/create'] = admin(async (me, b) => {
   const role = b.role === 'admin' ? 'admin' : 'user', pw = String(b.password || '') || randPw();
   if (!validPassword(pw, role)) return [400, { error: passwordRule(role) }];
   const mobile=normalizeMobile(b.mobile);
+  if(mobile!==null&&mobile.startsWith('+91')&&!/^\+91\d{10}$/.test(mobile))return [400,{error:'Enter 10 digits after India country code +91'}];
   if(mobile===null)return [400,{error:'Enter a 10-digit Indian mobile or an international number starting with +'}];
   if(!mobile)return [400,{error:'Mobile number is required'}];
   if(Object.values(db.users).some(u=>!u.deletedAt&&u.mobile===mobile))return [409,{error:'This mobile number cannot be assigned'}];
@@ -839,6 +840,7 @@ R['POST /api/admin/account-mobile'] = admin(async(me,b)=>{
   if(!u||u.deletedAt||(!ownPlayer(me,u)&&!(me.role==='super'&&u.role==='admin')))return [404,{error:'No such account you manage'}];
   if(typeof b.mobile!=='string')return [400,{error:'Enter a mobile number or leave it blank to remove it'}];
   const mobile=normalizeMobile(b.mobile);
+  if(mobile!==null&&mobile.startsWith('+91')&&!/^\+91\d{10}$/.test(mobile))return [400,{error:'Enter 10 digits after India country code +91'}];
   if(mobile===null)return [400,{error:'Enter a 10-digit Indian mobile or an international number starting with +'}];
   if(mobile&&Object.values(db.users).some(v=>v.id!==u.id&&!v.deletedAt&&v.mobile===mobile))return [409,{error:'This mobile number cannot be assigned'}];
   const before=u.mobile;

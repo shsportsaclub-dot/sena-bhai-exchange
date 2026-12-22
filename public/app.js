@@ -1860,7 +1860,7 @@ function adminV() {
   return `${heading}${accountsError ? retry : ''}${owner?listing:''}
     <h2 id="user-accounts">Create Account</h2><div class="form"><p class="sub"><button class="mini-btn" type="button" onclick="S.go('rules')">Rules: WhatsApp welcome and helpline</button></p>${credentialV()}
     <div class="two"><div><label for="cn">Name</label><input id="cn" placeholder="Account name"></div><div><label for="ci">Login ID</label><input id="ci" placeholder="e.g. ravi01" autocapitalize="none"></div></div>
-    <label for="mobile-number">Mobile / WhatsApp number (required)</label><input id="mobile-number" type="tel" required placeholder="10 digits or + country code" autocomplete="tel">${owner?'<p class="sub">For Admin accounts, use the WhatsApp number their players may contact.</p>':''}<label for="cp">Temporary password (optional)</label>${passwordInput('cp','autocomplete="new-password" placeholder="Leave blank for a unique password"')}<div class="sub">User: 6+ characters. Admin: 10+. Both need a capital letter and a number.</div>
+    <label for="mobile-number">Mobile / WhatsApp number (required)</label><input id="mobile-number" type="tel" required value="+91" placeholder="+91 followed by 10 digits" autocomplete="tel">${owner?'<p class="sub">For Admin accounts, use the WhatsApp number their players may contact.</p>':''}<label for="cp">Temporary password (optional)</label>${passwordInput('cp','autocomplete="new-password" placeholder="Leave blank for a unique password"')}<div class="sub">User: 6+ characters. Admin: 10+. Both need a capital letter and a number.</div>
     <div class="err" id="cerr" role="status"></div><button class="btn" onclick="S.adm.create('user')">Create User</button> ${owner ? `<button class="btn ghost" onclick="S.adm.create('admin')">Create Admin</button>` : ''}</div>
     ${owner?'':listing}
     ${historyV()}${owner ? liveTvAdminV() + iptvAdminV() : ''}`;
@@ -1876,8 +1876,8 @@ S.adm.create = async role => {
   const epoch=sessionEpoch;
   try{
     const phone=$('#mobile-number'), mobile=phone.value.trim();
-    if(!mobile){
-      $('#cerr').textContent='Mobile number is required';
+    if(!mobile||mobile==='+91'){
+      $('#cerr').textContent='Enter the mobile number after +91';
       phone.focus();
       return;
     }
@@ -1921,7 +1921,7 @@ S.adm.deleteAccount=async(button,id)=>{
 };
 S.adm.mobile=async(button,id)=>{
   const user=ADM?.users.find(u=>u.id===id);if(!user)return;
-  const value=prompt('Mobile number for '+user.name+' (10 Indian digits or + country code). Leave blank to remove.',user.mobile||'');
+  const value=prompt('Mobile number for '+user.name+' (+91 followed by 10 Indian digits, or another country code). Leave blank to remove.',user.mobile||'+91');
   if(value===null)return;
   button.disabled=true;
   try{await api('/api/admin/account-mobile',{id,mobile:value});await admin();toast(value.trim()?'Mobile number saved':'Mobile number removed');}
