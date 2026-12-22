@@ -6,6 +6,34 @@
 <meta name="theme-color" content="#1a0d38">
 <meta name="sena-web-revision" content="__SENA_WEB_REVISION__">
 <title>Sena Bhai · Free Points Exchange</title>
+<link rel="preload" as="image" href="/sena-splash.webp?art=seena-v3" fetchpriority="high">
+<script>try{var t=localStorage.getItem('sb_match_theme');document.documentElement.setAttribute('data-match-theme',t==='day'?'day':'night')}catch(e){}</script>
+<style>
+/* Opening screen: the Seena Bhai Exchange logo flashes in on every open, then the site shows. */
+#splash{position:fixed;inset:0;z-index:2147483000;display:grid;place-items:center;overflow:hidden;
+  background:radial-gradient(120% 90% at 50% 42%,#3a1670 0%,#1a0d38 46%,#07040f 100%);
+}
+#splash.go{animation:sp-out .42s ease-in 1.75s forwards}
+html[data-match-theme=day] #splash{background:radial-gradient(120% 90% at 50% 42%,#ffffff 0%,#f4efff 50%,#e4dcf7 100%)}
+#splash .sp-logo{position:relative;width:min(80vw,560px);aspect-ratio:2203/1393}
+#splash .sp-logo img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:0;
+  filter:drop-shadow(0 10px 26px #000a)}
+#splash.go .sp-logo img{animation:sp-in .8s cubic-bezier(.2,.9,.25,1.25) .08s forwards}
+html[data-match-theme=day] #splash .sp-logo img{filter:drop-shadow(0 10px 22px #3a167055)}
+#splash .sp-glow{position:absolute;left:50%;top:46%;width:150%;aspect-ratio:1;translate:-50% -50%;border-radius:50%;opacity:0;
+  background:radial-gradient(circle,#fff 0%,#ffe9a6cc 18%,#ff3d6a44 40%,transparent 66%)}
+#splash.go .sp-glow{animation:sp-flash .7s ease-out .62s}
+#splash .sp-shine{position:absolute;inset:0;pointer-events:none;
+  -webkit-mask:url(/sena-splash.webp?art=seena-v3) center/contain no-repeat;mask:url(/sena-splash.webp?art=seena-v3) center/contain no-repeat}
+#splash .sp-shine::before{content:"";position:absolute;inset:-10% auto -10% -60%;width:45%;transform:skewX(-22deg);
+  background:linear-gradient(90deg,transparent,#fff8 35%,#fff 50%,#fff8 65%,transparent);opacity:0}
+#splash.go .sp-shine::before{animation:sp-sweep .62s ease-in-out .9s forwards}
+@keyframes sp-in{0%{opacity:0;transform:scale(.55);filter:blur(10px) drop-shadow(0 10px 26px #000a)}70%{opacity:1;transform:scale(1.06);filter:blur(0) drop-shadow(0 10px 26px #000a)}100%{opacity:1;transform:scale(1)}}
+@keyframes sp-flash{0%{opacity:0;transform:scale(.6)}25%{opacity:.95}100%{opacity:0;transform:scale(1.15)}}
+@keyframes sp-sweep{0%{left:-60%;opacity:1}100%{left:125%;opacity:1}}
+@keyframes sp-out{to{opacity:0;visibility:hidden}}
+@media (prefers-reduced-motion:reduce){#splash.go{animation-delay:.9s}#splash.go .sp-logo img{animation:none;opacity:1}#splash .sp-glow,#splash .sp-shine{display:none}}
+</style>
 <link rel="stylesheet" href="style.css?v=__SENA_WEB_REVISION__">
 <link rel="stylesheet" href="fixture-logos.css?v=__SENA_WEB_REVISION__">
 <link rel="manifest" href="/manifest.webmanifest?v=__SENA_WEB_REVISION__">
@@ -17,6 +45,12 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/sena-tab-32.png?v=__SENA_WEB_REVISION__">
 </head>
 <body>
+<div id="splash" aria-hidden="true"><div class="sp-logo"><div class="sp-glow"></div><img src="/sena-splash.webp?art=seena-v3" alt="" decoding="sync"><div class="sp-shine"></div></div></div>
+<script>(function(){var s=document.getElementById('splash'),i=s.querySelector('img'),on=false;
+function done(){if(s.parentNode)s.parentNode.removeChild(s)}
+function go(){if(on)return;on=true;s.className='go';setTimeout(done,2600)}
+s.addEventListener('animationend',function(e){if(e.target===s)done()});
+if(i.complete)go();else{i.onload=go;i.onerror=go;setTimeout(go,1200)}setTimeout(done,4500)})()</script>
 <header id="hdr">
   <details id="sport-drawer" class="sport-drawer" hidden>
     <summary aria-label="All Sports"><span aria-hidden="true">☰</span></summary>
@@ -29,7 +63,7 @@
     </section>
   </details>
   <button id="header-install-logo" class="header-install-logo" type="button" aria-label="Install Seena Bhai from logo" aria-controls="header-install-help" aria-expanded="false" onclick="S.installWebApp(this)">
-    <img class="logo" src="logo.png?art=seena-exchange" alt="Seena Bhai">
+    <img class="logo" src="logo.png?art=seena-exchange-v3" alt="Seena Bhai">
   </button>
   <div class="header-install-help" id="header-install-help" hidden>
     <p id="header-install-instructions" role="status"></p><button type="button" class="mini-btn" aria-label="Close install help" onclick="S.closeInstallHelp()">×</button>

@@ -52,14 +52,14 @@ test('login shell installs as a web app and preserves the old signed APK endpoin
   assert.match(html,/<link rel="manifest" href="\/manifest.webmanifest\?v=[^"]+"/);
   assert.match(html,/<link rel="apple-touch-icon"[^>]+sena-touch-180\.png/);
   assert.match(html,/<link rel="icon"[^>]+sena-tab-32\.png/);
-  assert.match(html,/src="logo.png\?art=seena-exchange"/);
+  assert.match(html,/src="logo.png\?art=seena-exchange-v3"/);
   const mf=await fetch(base+'/manifest.webmanifest');
   assert.match(mf.headers.get('content-type'),/application\/manifest\+json/);
   const m=await mf.json();
   assert.equal(m.start_url,'/');assert.equal(m.scope,'/');assert.equal(m.display,'standalone');
   assert.equal(m.short_name,'Sena Bhai');
   assert.ok(m.icons.some(x=>x.purpose==='maskable'));
-  assert.ok(m.icons.every(x=>new URL(x.src,base).searchParams.get("art")==="seena-launcher-v2"));
+  assert.ok(m.icons.every(x=>new URL(x.src,base).searchParams.get("art")==="seena-launcher-v3"));
   for(const icon of [...m.icons,{src:'/sena-touch-180.png',sizes:'180x180'},{src:'/sena-tab-32.png',sizes:'32x32'}]){
     const png=await fetch(new URL(icon.src,base));assert.equal(png.headers.get('content-type'),'image/png');
     const bytes=Buffer.from(await png.arrayBuffer()),[w,h]=icon.sizes.split('x').map(Number);

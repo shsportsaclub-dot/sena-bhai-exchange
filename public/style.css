@@ -566,3 +566,29 @@ html:has(.match-tv-dock .tvbox.is-theater){overflow:hidden}
 .score-single-quote.mc-rates{padding:0;background:none}.score-single-quote.mc-rates .bk{background:#8dd5ff;color:#10283c}.score-single-quote.mc-rates .ly{background:#ffc2d3;color:#3f1730}.score-single-quote.mc-rates span{font-weight:850;padding:2px 5px;border-radius:4px}
 
 .match-odds-status{padding:8px 10px;margin:6px 0}.match-odds-status p{margin:3px 0 5px}.match-odds-status button{min-height:34px}
+/* IP TV channels */
+.sn-tv{color:var(--gold)}
+.tvch-now{margin:8px 0 4px;font-size:15px}
+.tvch-group h3{margin:14px 0 8px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--mu)}
+.tvch-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px}
+.tvch{display:flex;flex-direction:column;align-items:center;gap:6px;min-height:104px;padding:12px 8px;border:1px solid var(--ln);border-radius:12px;background:var(--pn);color:var(--tx);text-align:center;cursor:pointer}
+.tvch:hover{border-color:var(--gold)}
+.tvch.on{border-color:var(--gold);box-shadow:0 0 0 2px var(--gold) inset;background:var(--pn2)}
+.tvch img{width:56px;height:40px;object-fit:contain}
+.tvch-ico{font-size:28px;line-height:40px}
+.tvch b{font-size:13px;line-height:1.2}
+.tvch-test,.tvch-lic{font-size:10px;font-weight:800;letter-spacing:.08em;padding:2px 7px;border-radius:99px}
+.tvch-test{background:#e8b94a33;color:var(--gold);border:1px solid var(--gold)}
+.tvch-lic{background:#e3122c22;color:var(--red);border:1px solid var(--red)}
+.iptv-desk h3{margin:16px 0 6px;font-size:15px;color:var(--gold)}
+.iptv-desk textarea{width:100%;font:12px/1.4 ui-monospace,monospace}
+.iptv-result{margin-top:8px;padding:8px 10px;border:1px solid var(--ln);border-radius:10px;background:var(--pn2)}
+.iptv-result ul{margin:6px 0 0;padding-left:18px;font-size:12px;color:var(--mu)}
+.iptv-list{list-style:none;margin:8px 0 0;padding:0}
+.iptv-list li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--ln)}
+.iptv-list li small{color:var(--mu)}
+.iptv-preview{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:14px;background:#000c}
+.iptv-preview[hidden]{display:none}
+.iptv-preview-box{width:min(760px,100%);background:var(--pn);border:1px solid var(--ln);border-radius:14px;padding:10px}
+.iptv-preview .tvbox{aspect-ratio:16/9;background:#000;border-radius:10px;overflow:hidden}
+.iptv-preview iframe{width:100%;height:100%;border:0;display:block}
