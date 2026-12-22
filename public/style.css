@@ -867,3 +867,9 @@ html[data-match-theme=day] .wa-options button,html[data-match-theme=day] .wa-qui
 /* Desktop score card: batter and bowler lines start at their own edge */
 .desk-crease .dc-bat{text-align:left}
 .desk-crease .dc-bat small,.desk-crease .dc-bowl small{display:inline}
+
+/* line icons in the sport row and side menu (no emoji) */
+#sports .ht-ico,.sn-inplay .ht-ico,.tv-head .ht-ico{flex:none;width:17px;height:17px}
+#sports .ht-live,.sn-inplay .ht-live{flex:none;display:inline-block;width:9px;height:9px}
+#sports button.on .ht-ico{stroke:var(--gold)}
+.tv-head{display:flex;align-items:center;gap:8px}

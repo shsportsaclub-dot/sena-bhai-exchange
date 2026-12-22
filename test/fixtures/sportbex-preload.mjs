@@ -10,6 +10,8 @@ globalThis.fetch=async(url,options={})=>{
   const key=options.headers?.['sportbex-api-key']||'';
   if(log)appendFileSync(log,u.pathname+' '+(key?key.slice(-4):'-')+'\n');
   if(u.hostname==='trial-api.sportbex.com'&&(!key||key.startsWith('bad')))return json({status:false,message:'Invalid API key'},401);
+  {let limited=false;try{limited=!!process.env.SENA_TEST_SPORTBEX_STATE&&readFileSync(process.env.SENA_TEST_SPORTBEX_STATE,'utf8').trim()==='RATELIMIT';}catch{}
+   if(limited&&u.hostname==='trial-api.sportbex.com')return new Response('{"message":"Too many requests"}',{status:429,headers:{'content-type':'application/json','retry-after':'2'}});}
   const p=u.pathname;
   if(p==='/api/betfair/competition-list/4')return json([{competition:{id:'10957170',name:'Vijay Hazare Trophy'},competitionRegion:'IND',marketCount:39}]);
   if(p==='/api/betfair/event-list/4/10957170')return json([{event:{id:'777',name:spec.home+' v '+spec.away,countryCode:'GB',timezone:'GMT',openDate:spec.time},isPremiumActive:'1',marketCount:3}]);

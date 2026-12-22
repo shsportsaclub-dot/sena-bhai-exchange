@@ -2,7 +2,12 @@
 // so matching, freshness and the Back/Lay checks stay exactly as they are for The Odds API.
 // Docs: competition-list/{sport} → event-list/{sport}/{competition} → market-all-list/{event} → listMarketBook (10 markets per call).
 import {exchangeTeamKey} from './exchange-odds.mjs';
-const FANCY_TTL=5_000, LIST_TTL=300_000, LIMIT=4*1024*1024, WINDOW_BEFORE=36*3600_000;
+const FANCY_TTL=5_000, LIST_TTL=300_000, LIST_RETRY=60_000, LIMIT=4*1024*1024, WINDOW_BEFORE=36*3600_000;
+// One gate per Sportbex account: calls go one at a time with a small gap, and after "too many requests" (429)
+// every reader waits (Retry-After, else 15 s doubling to 5 min) instead of asking again and staying blocked.
+const gates=new Map();
+function gateFor(id){if(!gates.has(id))gates.set(id,{until:0,strikes:0,chain:Promise.resolve(),last:0});return gates.get(id);}
+export function sportbexCooling(base,key=''){const g=gates.get(sportbexBase(base)+'|'+key);return g&&g.until>Date.now()?g.until:0;}
 // Betfair event type ids, which Sportbex uses as sportId
 export const SPORTBEX_SPORTS={cricket:4,football:1,soccer:1,tennis:2,basketball:7522,hockey:7524,baseball:7511,rugby:5};
 export const SPORTBEX_TRIAL='https://trial-api.sportbex.com';
@@ -69,20 +74,33 @@ export function sportbexBookmaker(raw){
   return out.slice(0,10);
 }
 
-export function createSportbexFeed({base,key='',sport='cricket',ahead=sport==='cricket'?7*86400_000:6*3600_000,fetchImpl=fetch,now=Date.now}={}){
+export function createSportbexFeed({base,key='',sport='cricket',ahead=sport==='cricket'?7*86400_000:6*3600_000,fetchImpl=fetch,now=Date.now,spacing=fetchImpl===fetch?150:0}={}){
   const root=sportbexBase(typeof base==='function'?base():base), sportId=SPORTBEX_SPORTS[sport];
   const headers={accept:'application/json',...(key?{'sportbex-api-key':key}:{})};
   let lists={at:-Infinity,events:new Map(),markets:[]}, calls=0;
   const marketOf=new Map(); // event id -> its Match Odds market (or null); market ids never change, so ask once
   const bookCache=new Map(); // market id -> {at, status, openAt, runners:{selectionId:{back:[[price,size]x3], lay:[...]}}} (last ladders kept while suspended)
+  const gate=gateFor(root+'|'+key);
   async function get(path,body){
+    if(Date.now()<gate.until){const e=Error('Sportbex cooling down after 429');e.status=429;e.cooling=true;throw e;}
+    const turn=gate.chain.then(async()=>{const wait=gate.last+spacing-Date.now();if(wait>0)await new Promise(ok=>setTimeout(ok,wait));});
+    gate.chain=turn.catch(()=>{});await turn;
+    if(Date.now()<gate.until){const e=Error('Sportbex cooling down after 429');e.status=429;e.cooling=true;throw e;}
+    gate.last=Date.now();
     calls++;const r=await fetchImpl(root+path,{method:body?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(8000),
       headers:body?{...headers,'content-type':'application/json'}:headers,...(body?{body:JSON.stringify(body)}:{})});
+    if(r.status===429){const ra=Number(r.headers?.get?.('retry-after'));gate.strikes=Math.min(gate.strikes+1,6);
+      gate.until=Date.now()+(ra>0&&ra<=600?ra*1000:Math.min(300_000,15_000*2**(gate.strikes-1)));}
+    else if(r.ok)gate.strikes=0;
     if(!r.ok){await r.body?.cancel?.();const e=Error('Sportbex HTTP '+r.status);e.status=r.status;throw e;}
     const text=await r.text();if(text.length>LIMIT)throw Error('Sportbex answer too large');
     const j=JSON.parse(text);return Array.isArray(j)?j:Array.isArray(j?.data)?j.data:j?.data??j;
   }
+  // A failed list load keeps the lists we already have and tries again in a minute, not on every read.
   async function loadLists(at){
+    try{await loadListsNow(at);}catch(e){if(!lists.markets.length)throw e;lists={...lists,at:at-LIST_TTL+LIST_RETRY};}
+  }
+  async function loadListsNow(at){
     const comps=await get('/api/betfair/competition-list/'+sportId);
     const events=new Map(),markets=[];
     for(const c of Array.isArray(comps)?comps:[]){const cid=c?.competition?.id??c?.id;if(cid==null)continue;

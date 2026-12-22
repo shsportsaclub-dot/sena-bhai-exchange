@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sportbexFancy } from '../sportbex-feed.mjs';
+import { sportbexFancy, createSportbexFeed } from '../sportbex-feed.mjs';
 
 test('fancy rows read objects and JSON-text rows; NO is the lay line, YES the back line', () => {
   const rows = sportbexFancy({ bookmaker: [], fancy: [
@@ -41,4 +41,14 @@ test('cash out locks the same result on both teams at the current lay price', ()
   const mo = [{ id: 'm', mk: 'mo', type: 'odds', kind: 'back', runner: 'A', rate: 2.0, stake: 100, st: null }];
   assert.equal(cashoutValue(mo, 'mo', ['A', 'B'], n => ({ A: 1.5, B: 3 })[n]).value, 33);   // backed at 2.0, now 1.5: lay 66.67 → +33 either way
   assert.equal(cashoutValue([], 'mo', ['A', 'B'], () => 2), null);
+});
+
+test('a 429 from Sportbex makes every reader wait instead of asking again', async () => {
+  let n=0;const fetchImpl=async()=>{n++;return new Response('slow down',{status:429,headers:{'retry-after':'30'}});};
+  const feed=createSportbexFeed({base:'https://rate-limit-test.example',key:'k429',fetchImpl,spacing:0});
+  const a=await feed.fancy(['A','B'],'2026-12-22T08:15:00Z');
+  assert.equal(a.state,'error');assert.equal(n,1);
+  const b=await feed.fancy(['A','B'],'2026-12-22T08:15:00Z');const r=await feed.respond();
+  assert.equal(b.state,'error');assert.equal(r.status,429);
+  assert.equal(n,1,'no more calls while cooling down');
 });
