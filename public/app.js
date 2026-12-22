@@ -2385,12 +2385,40 @@ function slipClose() { $('#slip').className = 'slip'; slip = null; paintQuoteCho
 
 /* ---------- render loop ---------- */
 /* ---------- all sports: side menu (sports > competitions > matches, live first) and the score page for sports other than cricket ---------- */
+// Match-start alerts on this phone, for every sport: once when a match is 15 minutes away, once when it goes live.
+const START_SOON_MS=15*60e3, START_FRESH_MS=10*60e3, startSeen=new Map();
+function matchStartAlerts(data,now=Date.now()){
+  const out=[];
+  for(const sport of data?.sports??[])for(const league of sport?.leagues??[])for(const m of league?.matches??[]){
+    if(!m?.id||m.ended)continue;
+    const start=matchStartAt(m),was=startSeen.get(m.id),key='start-alert:'+m.id,done=ls.get(key)||'';
+    startSeen.set(m.id,!!m.live);
+    let stage=null;
+    if(m.live){if(done!=='live'&&(was===false||(Number.isFinite(start)&&now>=start&&now-start<START_FRESH_MS)))stage='live';}
+    else if(!done&&Number.isFinite(start)&&start>now&&start-now<=START_SOON_MS)stage='soon';
+    if(stage){ls.set(key,stage);out.push({id:m.id,sport:sport.id,name:String(m.f||m.t||'Match'),stage,start});}
+  }
+  return out;
+}
+function startAlertText(a,now=Date.now()){
+  return a.stage==='live'?a.name+' has started · Live now':a.name+' starts in '+Math.max(1,Math.ceil((a.start-now)/60e3))+' min';
+}
+function showStartAlerts(alerts,now=Date.now()){
+  if(!alerts?.length||management())return;
+  const live=alerts.filter(a=>a.stage==='live'),list=live.length?live:alerts,first=list[0];
+  toast('🔔 '+startAlertText(first,now)+(list.length>1?' · +'+(list.length-1)+' more':''));
+  const bar=$('#start-alert');if(!bar)return;
+  bar.innerHTML=list.slice(0,3).map(a=>`<button type="button" class="start-alert-item${a.stage==='live'?' is-live':''}" data-alert-id="${esc(a.id)}" data-alert-sport="${esc(a.sport)}" onclick="S.openStartAlert(this.dataset.alertId,this.dataset.alertSport)"><b>${a.stage==='live'?'LIVE':'SOON'}</b> ${esc(startAlertText(a,now))}</button>`).join('')+'<button type="button" class="start-alert-close" aria-label="Close" onclick="S.closeStartAlert()">×</button>';
+  bar.hidden=false;clearTimeout(bar._t);bar._t=setTimeout(()=>{bar.hidden=true;},20000);
+}
+function closeStartAlert(){const bar=$('#start-alert');if(bar)bar.hidden=true;}
+function openStartAlert(id,sport){closeStartAlert();if(sport==='cricket')return open(id);if(typeof openSportMatch==='function')return openSportMatch(id);}
 let SPORTS=null, SPORTS_AT=0, SMATCH=null;
 const sideOpen=new Map([['cricket',true]]);
 async function loadSports(force=false){
   if(!ME||GUEST)return;   // guest and demo previews make no extra requests
   if(!force&&SPORTS_AT&&Date.now()-SPORTS_AT<60e3)return;SPORTS_AT=Date.now();
-  try{const j=await api('/api/sports',undefined,false);if(!Array.isArray(j?.sports))return;const before=JSON.stringify(SPORTS);SPORTS=j;if(JSON.stringify(j)!==before){paintSide();if(!$('#sport-search')?.value)filterSports('');}}catch{}
+  try{const j=await api('/api/sports',undefined,false);if(!Array.isArray(j?.sports))return;const before=JSON.stringify(SPORTS);SPORTS=j;showStartAlerts(matchStartAlerts(j));if(JSON.stringify(j)!==before){paintSide();if(!$('#sport-search')?.value)filterSports('');}}catch{}
 }
 const SIDE_KEY={cricket:'all'};
 function sideTree(query=''){
