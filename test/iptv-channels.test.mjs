@@ -129,7 +129,14 @@ test('server: Super Admin adds, imports and attaches channels; the match Live TV
     assert.equal((await call('/api/admin/iptv', s)).defaultChannelId, club2.id, 'saving a channel as default replaces the old default');
     await call('/api/admin/iptv/channel', s, { id: club2.id, isDefault: false });
     assert.equal((await call('/api/admin/iptv', s)).defaultChannelId, null, 'the default can be turned off');
-    await call('/api/admin/iptv/channel', s, { id: club2.id, isDefault: true });
+    // the separate default route sets and clears it the same way
+    await call('/api/admin/iptv/default', a, { channel: club2.id }, 403);
+    await call('/api/admin/iptv/default', s, { channel: 'test-mux' }, 404);
+    await call('/api/admin/iptv/default', s, { channel: 'nope' }, 404);
+    assert.equal((await call('/api/admin/iptv/default', s, { channel: town.id })).defaultChannelId, town.id);
+    assert.equal((await call('/api/admin/iptv', s)).defaultChannelId, town.id);
+    assert.equal((await call('/api/admin/iptv/default', s, { channel: '' })).defaultChannelId, null);
+    await call('/api/admin/iptv/default', s, { channel: club2.id });
     await call('/api/admin/iptv/channel', s, { id: club2.id, remove: true });
     assert.equal((await call('/api/admin/iptv', s)).defaultChannelId, null, 'removing the default channel clears the default');
 
