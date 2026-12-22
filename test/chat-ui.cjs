@@ -70,6 +70,10 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     await shot(page.a, '03-admin-chat-list');
     await page.a.click('[data-chat-room="ravi~kiran"]'); await page.a.waitForSelector('#wa-room .wa-msg.in'); await wait(3500);
     ok(await page.p.$('.wa-msg.out .wa-tick.seen'), 'Player sees blue ticks after the Admin opened the chat');
+    // The open room refreshes in the background; the message box must stay the same element (keyboard stays open).
+    await page.a.focus('#wa-input'); await page.a.type('#wa-input', 'Do'); await page.a.evaluate(() => { document.getElementById('wa-input').dataset.keep = '1'; });
+    await wait(11000);
+    ok(await page.a.evaluate(() => document.getElementById('wa-input')?.dataset.keep === '1' && document.activeElement?.id === 'wa-input'), 'message box and keyboard focus survive the background refresh');
     await page.a.fill('#wa-input', 'Done 👍 1000 points added. All the best!'); await page.a.click('.wa-send'); await wait(3500);
     ok(/1000 points added/.test(await page.p.textContent('#wa-msgs')), 'Player receives the Admin’s reply');
     await page.p.fill('#wa-input', 'Thank you anna 🙏'); await page.p.click('.wa-send'); await wait(3500);
