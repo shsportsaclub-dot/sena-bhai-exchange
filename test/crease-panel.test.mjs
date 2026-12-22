@@ -28,14 +28,11 @@ test('striker first: name runs (balls) 4s 6s SR, then the other batter; bowler r
  assert.match(t,/Daniel Smith 10\/3 \(2\.3\)/);
 });
 
-test('last two overs with the team score after each: 0,wd,0,0,0,0,0 (12-3) | wk,1,0,wd (14-4)',()=>{
- const t=text(ctx.creasePanel(live));
- assert.match(t,/0,wd,0,0,0,0,0 \(12-3\) \| wk,1,0,wd \(14-4\)/);
+test('crease panel stays dedicated to the batters and bowler; overs are rendered in the scoreboard strip',()=>{
  const html=ctx.creasePanel(live);
- assert.match(html,/<i class="ov-wk">wk<\/i>/);
- assert.match(html,/<i class="ov-ex">wd<\/i>/);
+ assert.doesNotMatch(html,/crease-overs|ov-group|12-3|14-4/);
+ assert.match(html,/Daniel Smith/);
 });
-
 test('first innings: the team batting first is the batting side',()=>{
  const t=text(ctx.creasePanel({...live,inn:0}));
  assert.match(t,/^PHI Batting/);
