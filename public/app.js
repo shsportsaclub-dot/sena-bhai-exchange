@@ -785,10 +785,13 @@ function compactMarketBadge(quote){
   return `<span class="mc-rates score-single-quote"><span class="${quote.style}"${binding}>${quote.label} ${esc(shown)}</span></span>`;
 }
 
-function mcTeamPair(m,now){
+function mcTeamPair(m,now,homeQuotes=null){
+  const teamPrice=t=>homeQuotes===null?mcQuoteMarkup(mcQuote(m,t.n,now)):
+    compactMarketBadge(homeQuotes.find(q=>q.team===t.n))||
+    '<small class="home-price-placeholder" aria-label="Odds unavailable">—</small>';
   const teams=(m.teams??[]).slice(0,2).map(t=>{
-    const q=mcQuote(m,t.n,now);
-    return '<span class="mc-team">'+mcLogo(mcKey(t.n),t,m)+'<span class="mc-team-copy"><strong>'+esc(t.n)+'</strong>'+mcQuoteMarkup(q)+'</span></span>';
+    const style=homeQuotes===null?'mc-team-copy':'mc-team-copy mc-team-home';
+    return '<span class="mc-team">'+mcLogo(mcKey(t.n),t,m)+'<span class="'+style+'"><strong>'+esc(t.n)+'</strong>'+teamPrice(t)+'</span></span>';
   });
   return '<span class="mc-duel">'+teams.join('<span class="mc-vs">VS</span>')+'</span>';
 }
@@ -796,8 +799,13 @@ function mcCard(m){
   const now=Date.now(), closed=isClosed(m), test=/\btest\b/i.test(m.fmt), rows=m.mo?.run??[];
   const time=mcTime(m), score=line(m)||'';
   const status=isResult(m)?[score,m.status].filter(Boolean).join(' · '):(score||m.status||'');
+  const exchangeHome=m.oddsSource==='exchange'&&!closed;
+  const quotes=exchangeHome?(test?[]:compactMarketQuotes(m,now)):null;
+  const marketNote=closed?'':exchangeHome
+    ?m.susp||!quotes.length?'<p class="mc-status">Match Odds · Suspended</p>':''
+    :!m.teams.some(t=>mcQuote(m,t.n,now))?'<p class="mc-status">Market odds unavailable</p>':'<p class="mc-status">Verified market odds · view only</p>';
   const points=closed||test||m.oddsSource==='exchange'||!mayPick(m)||!rows.length?'':`<details class="mc-points" data-points-id="${esc(m.id)}"><summary>Points rates · not market odds</summary><div class="home-quotes" aria-label="Points rates"><div class="home-quote-head"><span>Team</span><span>Back</span><span>Lay</span></div>${rows.map(r=>`<div class="home-quote-row"><span class="home-quote-runner">${esc(r.n)}</span>${homeQuote(m,r,'back')}${homeQuote(m,r,'lay')}</div>`).join('')}</div></details>`;
-  return `<article class="mc-match" data-match-id="${esc(m.id)}"><div class="mc-meta">${Number.isFinite(time)?mcDate(time,{hour:'numeric',minute:'2-digit'})+' IST':''} ${test?'· Test Match':''} ${m.started&&!closed?' <span class="live">LIVE</span>':''}</div><button type="button" class="home-match-open" data-match-id="${esc(m.id)}" onclick="S.open(this.dataset.matchId)">${mcTeamPair(m,now)}</button>${status?`<p class="mc-status">${esc(status)}</p>`:''}${closed?'':!m.teams.some(t=>mcQuote(m,t.n,now))?'<p class="mc-status">Market odds unavailable</p>':'<p class="mc-status">Verified market odds · view only</p>'}${points}</article>`;
+  return `<article class="mc-match" data-match-id="${esc(m.id)}"><div class="mc-meta">${Number.isFinite(time)?mcDate(time,{hour:'numeric',minute:'2-digit'})+' IST':''} ${test?'· Test Match':''} ${m.started&&!closed?' <span class="live">LIVE</span>':''}</div><button type="button" class="home-match-open" data-match-id="${esc(m.id)}" onclick="S.open(this.dataset.matchId)">${mcTeamPair(m,now,quotes)}</button>${status?`<p class="mc-status">${esc(status)}</p>`:''}${marketNote}${points}</article>`;
 }
 function mcLayout(list,finished){
   const dateOptions={day:'numeric',month:'long',year:'numeric',weekday:'long'};

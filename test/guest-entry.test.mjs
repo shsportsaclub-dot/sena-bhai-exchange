@@ -484,12 +484,12 @@ test('one quote group per team shows only that team’s available exchange price
      teams:[{n:'Adelaide Strikers',s:'ADS'},{n:'Sydney Thunder',s:'SYT'}],
      mo:{run:[{n:'Adelaide Strikers',b:[1.76],l:[1.82]}]},
      marketOdds:{updatedAt:now-100,expiresAt:now+60000,runners:[
-       {name:'Sydney Thunder',back:0,lay:2.32},{name:'Draw',back:9.99,lay:10},{name:'Adelaide Strikers',back:1.76,lay:null}]}};
+       {name:'Sydney Thunder',back:2.30,lay:2.32},{name:'Draw',back:9.99,lay:10},{name:'Adelaide Strikers',back:1.76,lay:1.82}]}};
    LIST=[f]; [mcCard(f),fixtureStrip()]
  `,context);
- assert.match(card,/Adelaide Strikers[^]*?Back 1\.76[^]*?class="mc-vs"[^]*?Sydney Thunder[^]*?Lay 2\.32/);
+ assert.match(card,/Adelaide Strikers[^]*?Back 76[^]*?class="mc-vs"[^]*?Sydney Thunder[^]*?Lay 1\.32/);
  assert.doesNotMatch(card,/Lay null|Back 0|9\.99|Choose Back|mc-points|1\.82/);
- assert.equal((card.match(/class="mc-rates"/g)||[]).length,2);
+ assert.equal((card.match(/class="mc-rates score-single-quote"/g)||[]).length,2);
  assert.match(ticker,/ADS[^]*?title="Back 1\.76"[^]*?class="fixture-vs"[^]*?SYT[^]*?title="Lay 2\.32"/);
  assert.doesNotMatch(ticker,/null|undefined|title="Back 0"|title="Lay 10"/);
 });
@@ -841,4 +841,24 @@ test('user match always explains missing Odds above FanCode and places verified 
  assert.match(missing,/id="match-odds-status"[\s\S]*No fresh Back\/Lay rates[\s\S]*Refresh match odds[\s\S]*FanCode/);
  assert.match(fresh,/Match Odds[\s\S]*data-quote-choice[\s\S]*FanCode/);
  assert.doesNotMatch(missing,/data-quote-choice/);
+});
+
+test('Home puts one compact market price directly under its own team name and keeps placeholders when suspended',()=>{
+ const {context}=openApp('?demo=1',null,()=>new Promise(()=>{}));
+ const [live,suspended,missing,closed]=vm.runInNewContext(`
+  GUEST=false; ME={role:'user'}; const now=Date.now();
+  const f={id:'home-prices',fmt:'T20',league:'Big Bash',started:false,sc:[{b:0}],oddsSource:'exchange',oddsAvailable:true,oddsExpiresAt:now+50000,
+    teams:[{n:'Sydney Sixers'},{n:'Melbourne Renegades'}],
+    marketOdds:{updatedAt:now,expiresAt:now+50000,runners:[
+      {name:'Melbourne Renegades',back:2.50,lay:2.54},{name:'Sydney Sixers',back:1.67,lay:1.68}]}};
+  [mcCard(f),mcCard({...f,susp:true,rateSuspended:true}),mcCard({...f,marketOdds:null}),mcCard({...f,ended:true})]
+ `,context);
+ assert.match(live,/<strong>Sydney Sixers<\/strong><span class="mc-rates score-single-quote"><span class="bk"[^>]*>Back 67</);
+ assert.match(live,/<strong>Melbourne Renegades<\/strong><span class="mc-rates score-single-quote"><span class="ly"[^>]*>Lay 1\.54</);
+ assert.equal((live.match(/score-single-quote/g)||[]).length,2);
+ assert.match(suspended,/Back 67[\s\S]*Lay 1\.54[\s\S]*Suspended/);
+ assert.doesNotMatch(suspended,/data-quote-choice|openHomeQuote/);
+ assert.equal((missing.match(/home-price-placeholder/g)||[]).length,2);
+ assert.match(missing,/Suspended/);
+ assert.doesNotMatch(closed,/score-single-quote|home-price-placeholder|Suspended/);
 });
