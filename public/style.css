@@ -93,6 +93,13 @@ th{color:var(--mu);font-size:11px;border:0}
 .tag.b{background:var(--back);color:#10223a}.tag.l{background:var(--lay);color:#10223a}
 .toast{position:fixed;top:64px;left:50%;transform:translateX(-50%);z-index:50;background:#1d1538;border:1px solid var(--gold);padding:10px 16px;border-radius:10px;font-weight:700;opacity:0;transition:.3s;pointer-events:none;max-width:90%}
 .toast.on{opacity:1}
+/* match-start alerts: a bar under the header, each match is a tap that opens it */
+.start-alert{position:fixed;top:64px;left:8px;right:8px;z-index:49;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px;border-radius:12px;background:var(--pn,#1d1538);border:1px solid var(--gold);box-shadow:0 8px 24px rgba(0,0,0,.45)}
+.start-alert[hidden]{display:none}
+.start-alert-item{flex:1 1 100%;display:flex;gap:8px;align-items:center;text-align:left;padding:8px 10px;border-radius:9px;border:1px solid var(--ln);background:var(--pn2);color:var(--tx);font:600 14px system-ui;cursor:pointer}
+.start-alert-item b{font-size:11px;letter-spacing:.06em;padding:2px 6px;border-radius:6px;background:var(--gold);color:#1a1200}
+.start-alert-item.is-live b{background:#e53935;color:#fff}
+.start-alert-close{position:absolute;top:-10px;right:-6px;width:28px;height:28px;border-radius:50%;border:1px solid var(--gold);background:#1d1538;color:var(--tx);font:700 16px system-ui;cursor:pointer}
 .rules li{margin:0 0 8px 18px;color:#ddd3f5}
 .rules p{color:var(--mu);margin:6px 0 10px}
 .lock{display:flex;gap:10px;align-items:flex-start;background:#0c2a1a;border:1px solid #1e7a47;border-radius:12px;padding:12px;margin-bottom:10px;font-size:13px}
