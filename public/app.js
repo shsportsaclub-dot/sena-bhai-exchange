@@ -234,7 +234,7 @@ async function boot(notice = '') {
   ${need?'':`<div id="player-sign-in-pin" hidden><label for="sign-in-code-entry">Enter the code shown below</label><div class="screen-code-row"><output id="sign-in-code-display" aria-live="polite" hidden></output><button type="button" class="mini-btn" id="sign-in-code-refresh">Generate PIN</button></div>
   <input id="sign-in-code-entry" inputmode="numeric" maxlength="6" autocomplete="off" disabled aria-describedby="screen-code-note"><p id="screen-code-note" class="sub">Generate the on-screen PIN. Not an SMS code.</p></div>`}
   <div class="err" id="err" role="status">${esc(notice)}</div><button class="btn" id="go">${need ? 'Create admin' : 'Login'}</button>
-  <button type="button" class="btn ghost" id="guest" style="margin-top:8px">Continue as Guest</button>
+  <button type="button" class="btn ghost" id="guest" style="margin-top:8px">Continue as a Demo User</button>
   <p class="sub" style="margin-top:12px">Free points game for friends. No money.<br>${need ? 'This first account becomes the main admin.' : 'Ask your admin for an ID and password.'}</p>${webAppInstall()}</div>`;
   let needsPin=false,pinTicket='',busy=false,edited=0;
   const clearPin=(hide=false)=>{
