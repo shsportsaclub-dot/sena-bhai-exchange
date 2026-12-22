@@ -846,3 +846,24 @@ html[data-match-theme=day] .wa-options button,html[data-match-theme=day] .wa-qui
  .layout,.layout:has(#side:empty){display:grid;grid-template-columns:minmax(0,1fr);margin-left:272px;margin-right:16px;max-width:1240px}
  #sidenav{position:fixed;left:0;top:var(--sn-top,72px);bottom:56px;width:258px;max-height:none;border-radius:0;border-width:0 1px 0 0;z-index:6}
 }
+/* Clean, flat ball chips: round, one solid colour per result, crisp text */
+.timeline-over li.timeline-ball{width:24px;height:24px;border:0;background:#2563eb;color:#fff;box-shadow:0 1px 2px #0006}
+.timeline-over li.timeline-ball b{font-size:11px;font-weight:800;color:#fff}
+.timeline-over li.timeline-dot{background:#475569}
+.timeline-over li.timeline-four{background:#f59e0b}.timeline-over li.timeline-four b{color:#1f1300}
+.timeline-over li.timeline-six{background:#16a34a}
+.timeline-over li.timeline-out{background:#dc2626}
+.timeline-over li.timeline-wide,.timeline-over li.timeline-no-ball,.timeline-over li.timeline-extras{background:#0891b2}
+.timeline-over .timeline-wide b,.timeline-over .timeline-no-ball b,.timeline-over .timeline-extras b{color:#fff}
+.timeline-over-label{font-weight:700;letter-spacing:.02em}
+/* Sport icons: a clean line glyph, no plate, rim or shine */
+.sport-mark .sena-icon-frame,.sport-mark .sena-icon-track,.sport-mark .sena-icon-accent,.sport-mark .sena-icon-shine,.sport-mark .sena-icon-surface{display:none}
+.sport-mark .sena-icon-glyph{stroke:currentColor;stroke-width:2;filter:none}
+.sport-mark{color:#e9d8ff}
+[data-match-theme=day] .sport-mark{color:#3b2a6b}
+/* Home tab icons: line icons in the tab colour */
+.ht-ico{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.home-tab.on .ht-ico{stroke:var(--gold)}
+/* Desktop score card: batter and bowler lines start at their own edge */
+.desk-crease .dc-bat{text-align:left}
+.desk-crease .dc-bat small,.desk-crease .dc-bowl small{display:inline}
