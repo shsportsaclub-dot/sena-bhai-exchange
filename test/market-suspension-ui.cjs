@@ -64,13 +64,21 @@ const journal = () => ({ journal: { started: true, ended: false, checkedAt: Date
 
     const shot = async (reason, file, msg) => {
       await p.waitForSelector('#match-odds-status[data-suspend-reason="' + reason + '"]', { timeout: 15000 });
-      ok(await p.$('.px:not([disabled])') === null && (await p.$eval('.susp-badge', e => e.textContent)) === 'SUSPENDED', msg);
+      ok(await p.$('.px:not([disabled])') === null && (await p.$$eval('.score-no-price.susp-px', x => x.map(e => e.textContent))).join() === 'SUSPENDED,SUSPENDED', msg);
       await wait(400); await p.screenshot({ path: OUT + '/' + file });
     };
+    const showTicker = async pg => pg.evaluate(() => { const a = document.querySelector('#tech-ticker-text')?.getAnimations?.()[0]; if (a) { a.pause(); a.currentTime = a.effect.getComputedTiming().duration * 0.42; } });
     const reopen = async () => p.waitForSelector('.px.bk:not([disabled]), #match-odds-status[data-market-status="OPEN"]', { timeout: 30000 });
     ball(1); await shot('BALL_RUNNING', '03-ball-running.png', 'every ball: Match Odds SUSPENDED · Ball running, nothing can be pressed');
     const homeSusp = await call('/api/matches', ravi); ok(homeSusp.json.matches.find(m => m.id === MID).marketState.reason === 'BALL_RUNNING', 'home list carries the same suspension');
     await reopen(); ok(true, 'market reopens by itself after the ball');
+    ball(4);
+    await until(async () => (await call('/api/matches', ravi)).json.matches.find(m => m.id === MID)?.marketState?.status === 'SUSPENDED');
+    await p.evaluate(() => S.go('home'));
+    await p.waitForFunction(() => document.querySelectorAll('.home-price-placeholder.susp-px').length >= 2, null, { timeout: 25000 });
+    ok(true, 'home: both teams show SUSPENDED during the ball');
+    await wait(300); await p.screenshot({ path: OUT + '/03b-home-suspended.png' });
+    await p.evaluate(id => S.open(id), MID); await reopen();
     feed.w++; ball(0, { wicket: true }); await shot('WICKET', '04-wicket.png', 'wicket: suspended with reason Wicket');
     await reopen();
     // Two placements made just after the feed stopped answering (server has not noticed yet).
@@ -83,7 +91,7 @@ const journal = () => ({ journal: { started: true, ended: false, checkedAt: Date
     await p.waitForSelector('#match-odds-status[data-suspend-reason="TECHNICAL"]', { timeout: 20000 });
     await p.waitForSelector('#tech-ticker:not([hidden])', { timeout: 15000 });
     ok(/live score feed interrupted/.test(await p.$eval('#tech-ticker-text', e => e.textContent)), 'red notice bar shows the technical issue');
-    await wait(1200); await p.screenshot({ path: OUT + '/07-stale-feed-ticker-night.png' });
+    await wait(800); await showTicker(p); await p.screenshot({ path: OUT + '/07-stale-feed-ticker-night.png' }); await p.evaluate(() => document.querySelector('#tech-ticker-text')?.getAnimations?.()[0]?.play());
     const meR = await until(async () => { const m = (await call('/api/me', ravi)).json.me; return m.pts === 5000 && m; });
     const meK = (await call('/api/me', kiran)).json.me;
     ok(meK.pts === 5000, 'Lay liability ' + layRisk + ' returned in full; both players back to 5000');
@@ -105,7 +113,7 @@ const journal = () => ({ journal: { started: true, ended: false, checkedAt: Date
     await day.waitForSelector('#tech-ticker:not([hidden])', { timeout: 15000 });
     await day.waitForSelector('#match-odds-status[data-suspend-reason="TECHNICAL"]', { timeout: 15000 });
     ok(await day.evaluate(() => document.documentElement.dataset.matchTheme === 'day'), 'notice bar in Day mode');
-    await wait(1200); await day.screenshot({ path: OUT + '/10-stale-feed-ticker-day.png' });
+    await wait(800); await showTicker(day); await day.screenshot({ path: OUT + '/10-stale-feed-ticker-day.png' });
     await day.close();
 
     // Super Admin: the record of what was voided
@@ -131,7 +139,7 @@ const journal = () => ({ journal: { started: true, ended: false, checkedAt: Date
     await p.evaluate(id => S.open(id), MID);
     await p.waitForSelector('#tech-ticker.resolved:not([hidden])', { timeout: 45000 });
     await reopen(); ok(true, 'feed restored: market opens again, notice turns green');
-    await wait(1500); await p.screenshot({ path: OUT + '/12-feed-restored.png' });
+    await wait(800); await showTicker(p); await p.screenshot({ path: OUT + '/12-feed-restored.png' }); await p.evaluate(() => document.querySelector('#tech-ticker-text')?.getAnimations?.()[0]?.play());
     feed.phase = 'review'; await shot('REVIEW', '05-review.png', 'third umpire review: suspended with reason');
     feed.phase = null; await reopen();
     feed.status = 'Rain stops play'; await shot('RAIN', '06-rain.png', 'rain stoppage: suspended with reason');

@@ -684,5 +684,4 @@ html[data-match-theme=day] .wa-row:active,html[data-match-theme=day] .wa-row:hov
 .tech-incidents ul{margin:6px 0;padding-left:18px}
 .tech-incident+.tech-incident{border-top:1px solid var(--ln);margin-top:8px;padding-top:8px}
 .market-held .match-odds-copy>b{text-transform:uppercase;color:var(--red);letter-spacing:.04em}
-.match-odds-status .susp-badge{align-self:center;border:2px solid var(--red);color:#fff;background:rgba(227,18,44,.88);font-weight:800;letter-spacing:.14em;padding:5px 12px;border-radius:6px;font-size:13px;white-space:nowrap}
-.score-no-price.susp-px{display:inline-block;padding:2px 6px;border-radius:5px;margin-top:2px}
+.score-no-price.susp-px,.home-price-placeholder.susp-px{display:inline-block;padding:2px 6px;border-radius:5px;margin-top:2px}

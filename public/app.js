@@ -488,7 +488,7 @@ function stopPointNotices(){
 function paintPointNotices(){
   const list=$('#point-notices-list');if(!list)return;
   list.innerHTML=noticeItems.length?noticeItems.slice(0,12).map(n=>n.kind==='technical-void'?
-    `<p><b class="pos">↺ +${fmt(n.amount)} pts</b> · Technical issue · ${esc(n.match)}<small>${n.cause==='SCORE_ROLLBACK'?'The score was corrected':'The live score feed was interrupted'}. Your placement was voided and its points returned in full. · ${esc(ledgerTime(n.at))}${Number.isFinite(n.balanceAfter)?' · Balance after: '+fmt(n.balanceAfter)+' pts':''}</small></p>`:n.kind==='technical'?
+    `<p><b class="pos">↺ +${fmt(n.amount)} pts</b> · Technical issue · ${esc(n.match)}<br><small>${n.cause==='SCORE_ROLLBACK'?'The score was corrected':'The live score feed was interrupted'}. Your placement was voided and its points returned in full. · ${esc(ledgerTime(n.at))}${Number.isFinite(n.balanceAfter)?' · Balance after: '+fmt(n.balanceAfter)+' pts':''}</small></p>`:n.kind==='technical'?
     `<p><b>Technical issue</b> · ${esc(n.match)}<small>Placement overlapped market suspension and has settled. Check your match receipt. · ${esc(ledgerTime(n.at))}</small></p>`:`<p><b class="${n.kind==='added'?'pos':'neg'}">${n.kind==='added'?'↑ +':'↓ −'}${fmt(n.amount)} pts</b> · ${n.kind==='added'?'Added':'Returned'}<small>${esc(ledgerTime(n.at))}${Number.isFinite(n.balanceAfter)?' · Balance after: '+fmt(n.balanceAfter)+' pts':''}</small></p>`).join(''):'<p class="sub">No points notifications yet.</p>';
 }
 function startPointNotices(){
@@ -802,7 +802,8 @@ function compactMarketBadge(quote){
 }
 
 function mcTeamPair(m,now,homeQuotes=null){
-  const teamPrice=t=>homeQuotes===null?mcQuoteMarkup(mcQuote(m,t.n,now)):
+  const held=m.marketState?.status==='SUSPENDED'&&!isClosed(m)&&!GUEST;
+  const teamPrice=t=>held?'<small class="home-price-placeholder susp-px" aria-label="Odds suspended">SUSPENDED</small>':homeQuotes===null?mcQuoteMarkup(mcQuote(m,t.n,now)):
     compactMarketBadge(homeQuotes.find(q=>q.team===t.n))||
     '<small class="home-price-placeholder" aria-label="Odds unavailable">—</small>';
   const teams=(m.teams??[]).slice(0,2).map(t=>{
@@ -1058,8 +1059,8 @@ function matchOddsStatus(m){
   const held=m.rateSuspended||m.marketState?.status==='SUSPENDED', tech=m.marketState?.reason==='TECHNICAL';
   const reason=m.rateSuspended?'Management':m.marketState?.label;
   return `<section class="match-odds-status${held?' market-held':''}${tech?' market-tech':''}" id="match-odds-status" aria-label="Match odds status" data-market-status="${esc(m.marketState?.status||'')}" data-suspend-reason="${esc(m.rateSuspended?'MANAGEMENT':m.marketState?.reason||'')}">
-    <div class="match-odds-copy"><b>Match Odds · Suspended</b>${held&&reason?` <span class="susp-reason">${esc(reason)}</span>`:''}<p role="status">${esc(note)}${when}</p></div>${held?'<span class="susp-badge" role="img" aria-label="Market suspended">SUSPENDED</span>':''}
-    ${!scoreOnly&&!fresh&&!GUEST&&ME?.role==='user'&&!state?.uncovered?`<button type="button" class="mini-btn" onclick="S.refreshMatchOdds()" ${cooling||state?.busy?'disabled':''}>${state?.busy?'Checking odds…':'Refresh match odds'}</button>`:''}</section>`;
+    <div class="match-odds-copy"><b>Match Odds · Suspended</b>${held&&reason?` <span class="susp-reason">${esc(reason)}</span>`:''}<p role="status">${esc(note)}${when}</p></div>
+    ${!scoreOnly&&!fresh&&!held&&!GUEST&&ME?.role==='user'&&!state?.uncovered?`<button type="button" class="mini-btn" onclick="S.refreshMatchOdds()" ${cooling||state?.busy?'disabled':''}>${state?.busy?'Checking odds…':'Refresh match odds'}</button>`:''}</section>`;
 }
 function suspendNote(state){
   return ({BALL_RUNNING:'Ball running. Match Odds reopen after the delivery.',WICKET:'Wicket. Match Odds reopen when the next batter is in.',REVIEW:'Third umpire review in progress.',RAIN:'Play stopped for rain or weather.',INNINGS_BREAK:'Innings break.',TECHNICAL:'Technical issue with the live score. Points placed during the issue are returned in full.',MANAGEMENT:'Placement is suspended by management.'})[state?.reason]||'Placement is temporarily suspended.';

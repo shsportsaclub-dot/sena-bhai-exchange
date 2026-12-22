@@ -20,7 +20,7 @@ test('an automatic suspension shows SUSPENDED with its reason, on the panel and 
   const page=render({susp:true,marketState:{status:'SUSPENDED',reason,label}});
   assert.match(page,/data-market-status="SUSPENDED"/);
   assert.match(page,new RegExp('data-suspend-reason="'+reason+'"'));
-  assert.match(page,/<span class="susp-badge"[^>]*>SUSPENDED<\/span>/);
+  assert.doesNotMatch(page,/Refresh match odds/,'no odds refresh while the market is held');
   assert.match(page,new RegExp('<span class="susp-reason">'+label.replace('/','\\/')+'</span>'));
   assert.match(page,note);
   for(const name of ['Team A','Team B'])assert.match(page,new RegExp(name+'</strong>\\s*<small class="score-no-price susp-px"[^>]*>SUSPENDED'));
@@ -29,7 +29,7 @@ test('an automatic suspension shows SUSPENDED with its reason, on the panel and 
 });
 test('without an automatic suspension the quiet placeholder stays as before',()=>{
  const page=render({susp:true});
- assert.doesNotMatch(page,/susp-badge|susp-px/);
+ assert.doesNotMatch(page,/susp-px/);
 });
 test('the red technical notice bar sits under the header, scrolls, and has Day and Night styles',()=>{
  assert.match(html,/<\/header>\n<div id="tech-ticker" class="tech-ticker" role="alert"[^>]*hidden><span id="tech-ticker-text"><\/span><\/div>/);
