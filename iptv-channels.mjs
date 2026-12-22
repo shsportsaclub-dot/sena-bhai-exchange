@@ -107,3 +107,35 @@ export function channelById(db, id, free = []) {
   const c = db.iptv?.channels?.[id];
   return c ? { id: c.id, name: c.name, group: c.group || 'Licensed channels', url: c.url, test: false } : null;
 }
+
+// Live matches with no channel of their own: pick the Super Admin's best saved channel by what the match is.
+// Order: team name or series in the channel's name or group, then the sport, then the default channel.
+// Whole words only, team names of 4+ letters (never short codes like "IND"), years and generic words ignored.
+const words = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+const has = (hay, phrase) => !!phrase && (' ' + hay + ' ').includes(' ' + phrase + ' ');
+const SERIES_NOISE = /\b(19|20)\d\d(\s+\d\d)?\b|\b(season|edition|men s|mens|women s|womens|tour of|series|trophy|cup|league|t20i?|odi|test|match|matches|the|of|and)\b/g;
+export const SPORT_WORDS = { cricket: ['cricket'], football: ['football', 'soccer'], tennis: ['tennis'], basketball: ['basketball', 'nba'], hockey: ['hockey', 'nhl'], baseball: ['baseball', 'mlb'], rugby: ['rugby'] };
+export function pickChannel(db, match = {}) {
+  const own = Object.values(db.iptv?.channels || {}).filter(c => c && !c.test && !c.free).sort((a, b) => (a.at || 0) - (b.at || 0));
+  const text = own.map(c => ({ c, t: words(c.name) + ' | ' + words(c.group) }));
+  const teams = (match.teams || []).map(t => words(t?.n || t?.name || t)).filter(t => t.replace(/ /g, '').length >= 4 && !/^(team|tbc|tbd)\b/.test(t));
+  const league = words(match.league || match.series);
+  const seriesFull = league.replace(/\b(19|20)\d\d(\s+\d\d)?\b/g, ' ').replace(/\s+/g, ' ').trim();
+  const seriesCore = league.replace(SERIES_NOISE, ' ').replace(/\s+/g, ' ').trim();
+  const acronym = (() => { const w = seriesFull.split(' ').filter(x => /^[a-z]/.test(x)); return w.length >= 3 ? w.map(x => x[0]).join('') : ''; })();
+  let best = null;
+  for (const { c, t } of text) {
+    let score = 0;
+    for (const team of teams) if (has(t, team)) score += 2;
+    if (seriesFull.length >= 5 && has(t, seriesFull)) score += 3;
+    else if (seriesCore.replace(/ /g, '').length >= 5 && seriesCore.split(' ').length >= 2 && has(t, seriesCore)) score += 3;
+    else if (acronym.length >= 3 && has(t, acronym)) score += 2;
+    if (score && (!best || score > best.score)) best = { c, score };
+  }
+  if (best) return { id: best.c.id, by: 'match' };
+  const sport = SPORT_WORDS[String(match.sport || 'cricket').toLowerCase()] || [];
+  const bySport = text.find(({ t }) => sport.some(w => has(t, w)));
+  if (bySport) return { id: bySport.c.id, by: 'sport' };
+  const d = db.iptv?.defaultChannelId;
+  return d && Object.hasOwn(db.iptv?.channels || {}, d) && !db.iptv.channels[d].test ? { id: d, by: 'default' } : null;
+}
