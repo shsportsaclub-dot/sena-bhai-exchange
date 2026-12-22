@@ -1,6 +1,7 @@
 import {createHash} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import {gzipSync} from 'node:zlib';
 import {validWebRevision} from './public/web-update.mjs';
 
 const ANDROID_DOWNLOAD='/downloads/SenaBhai-test.apk';
@@ -18,6 +19,7 @@ export function createWebRelease(dir, renderCommit) {
   };
   const revision=validWebRevision(renderCommit)?renderCommit:fallbackHash();
   const html=Buffer.from(index.replaceAll('__SENA_WEB_REVISION__',revision));
+  const htmlGz=gzipSync(html,{level:9});   // the page carries the opening logo inline, so send it compressed
   let reviewHtml=null;
   try{reviewHtml=fs.readFileSync(path.join(dir,'previews','match-centre.html'));}catch{}
   let signedApk=null;
@@ -26,8 +28,9 @@ export function createWebRelease(dir, renderCommit) {
     if(createHash('sha256').update(bytes).digest('hex')===EXPECTED_APK_SHA) signedApk=bytes;
   } catch { /* Keep the web service up; the APK endpoint fails explicitly. */ }
   function shell(req,res) {
-    res.writeHead(200,{'content-type':'text/html; charset=utf-8','content-length':html.length,'cache-control':'no-store'});
-    res.end(req.method==='HEAD'?undefined:html);
+    const gz=/\bgzip\b/.test(String(req.headers['accept-encoding']||'')), body=gz?htmlGz:html;
+    res.writeHead(200,{'content-type':'text/html; charset=utf-8','content-length':body.length,'cache-control':'no-store','vary':'accept-encoding',...(gz?{'content-encoding':'gzip'}:{})});
+    res.end(req.method==='HEAD'?undefined:body);
   }
   function serve(req,res,pathname) {
     if(req.method!=='GET'&&req.method!=='HEAD') return false;

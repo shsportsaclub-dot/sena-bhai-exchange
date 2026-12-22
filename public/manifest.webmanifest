@@ -6,7 +6,7 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#100820",
+  "background_color": "#1a0d38",
   "theme_color": "#1a0d38",
   "icons": [
     { "src": "/sena-icon-192.png?art=seena-launcher-v3", "sizes": "192x192", "type": "image/png", "purpose": "any" },
