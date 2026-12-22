@@ -7,15 +7,15 @@
 import { isIP } from 'node:net';
 
 export const TEST_CHANNELS = [
-  { id: 'test-live', name: 'Akamai live test channel', group: 'Test channels', test: true,
-    url: 'https://cph-p2p-msl.akamaized.net/hls/live/2000341/test/master.m3u8',
-    note: 'Public live test stream that Akamai publishes for player testing. Not a match.' },
-  { id: 'test-apple', name: 'Apple HLS test stream', group: 'Test channels', test: true,
-    url: 'https://devstreaming-cdn.apple.com/videos/streaming/examples/img_bipbop_adv_example_fmp4/master.m3u8',
-    note: 'Public test stream from Apple\'s HLS examples. Not a match.' },
+  { id: 'test-live', name: 'Live test channel', group: 'Test channels', test: true,
+    url: 'https://demo.unified-streaming.com/k8s/live/stable/scte35.isml/.m3u8',
+    note: 'Public live test signal (clock and colour bars) that Unified Streaming runs for player testing. Not a match.' },
   { id: 'test-mux', name: 'Mux test stream', group: 'Test channels', test: true,
     url: 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8',
     note: 'Public test stream from Mux (Big Buck Bunny, open licence). Not a match.' },
+  { id: 'test-tos', name: 'Tears of Steel test stream', group: 'Test channels', test: true,
+    url: 'https://demo.unified-streaming.com/k8s/features/stable/video/tears-of-steel/tears-of-steel.ism/.m3u8',
+    note: 'Public test stream from Unified Streaming (Tears of Steel, open licence). Not a match.' },
 ];
 
 // Paid sports and entertainment broadcasters: never imported from a public playlist.

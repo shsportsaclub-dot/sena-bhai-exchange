@@ -29,7 +29,7 @@ const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); console.log('ok 
     const route = async ctx => {
       await ctx.route(/espncdn|youtube|googlevideo/, r => r.abort());
       await ctx.route(/cdn\.jsdelivr\.net\/npm\/hls\.js@1\.6\.15/, r => r.fulfill({ body: hlsJs, headers: { 'content-type': 'text/javascript', 'access-control-allow-origin': '*' } }));
-      await ctx.route(u => /(^|\.)(streams\.example\.org|akamaized\.net|devstreaming-cdn\.apple\.com|test-streams\.mux\.dev)$/.test(u.hostname), r => {
+      await ctx.route(u => /(^|\.)(streams\.example\.org|unified-streaming\.com|test-streams\.mux\.dev)$/.test(u.hostname), r => {
         const name = path.basename(new URL(r.request().url()).pathname), file = path.join(process.env.HLS_DIR, name.endsWith('.m3u8') ? 'index.m3u8' : name);
         if (!fs.existsSync(file)) return r.fulfill({ status: 404, body: '' });
         r.fulfill({ body: fs.readFileSync(file), headers: { 'content-type': name.endsWith('.m3u8') ? 'application/vnd.apple.mpegurl' : 'video/mp2t', 'access-control-allow-origin': '*' } });
@@ -47,9 +47,12 @@ const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); console.log('ok 
     await phone.addInitScript(t => { try { localStorage.setItem('sb_tok', t); } catch {} }, u);
     let p = await phone.newPage();
     await p.goto(B + '/', { waitUntil: 'commit' });
-    await p.waitForSelector('#splash.go');
+    await p.waitForSelector('#splash');
     ok(await p.$('#splash') !== null, 'opening logo screen shows when the site opens');
+    ok(await p.evaluate(() => /^url\("?data:image\/webp/.test(getComputedStyle(document.querySelector('#splash .sp-img')).backgroundImage)), 'the logo is inside the page, so nothing waits for a download');
     const at = ms => p.evaluate(ms => { for (const x of document.getAnimations()) { x.pause(); x.currentTime = ms; } }, ms);
+    await at(0); const first = await p.screenshot({ path: OUT + '/0-opening-first-frame.png', clip: { x: 95, y: 300, width: 200, height: 160 } });
+    ok(first.length > 9000, 'the very first frame already shows the logo (not a plain dark screen)');
     await at(420); await p.screenshot({ path: OUT + '/1-opening-zoom.png' });
     await at(1150); await p.screenshot({ path: OUT + '/2-opening-flash.png' });
     await p.evaluate(() => { for (const x of document.getAnimations()) x.play(); });
@@ -78,7 +81,7 @@ const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); console.log('ok 
     // Phone, Day: opening screen in Day mode
     await phone.addInitScript(() => { try { localStorage.setItem('sb_match_theme', 'day'); } catch {} });
     p = await phone.newPage(); await p.goto(B + '/', { waitUntil: 'commit' });
-    await p.waitForSelector('#splash.go'); await p.evaluate(() => { for (const x of document.getAnimations()) { x.pause(); x.currentTime = 1150; } }); await p.screenshot({ path: OUT + '/8-opening-day.png' });
+    await p.waitForSelector('#splash'); await p.evaluate(() => { for (const x of document.getAnimations()) { x.pause(); x.currentTime = 1150; } }); await p.screenshot({ path: OUT + '/8-opening-day.png' });
     await p.evaluate(() => { for (const x of document.getAnimations()) x.play(); });
     ok(await p.evaluate(() => document.documentElement.dataset.matchTheme === 'day'), 'opening screen follows Day mode');
 
