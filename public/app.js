@@ -368,8 +368,10 @@ async function loadMatch() {
     const event=CUR.scoreEvent;
     if(isClosed(CUR)||CUR.scorePhase||!event) activeBallBanner=null;
     else if(prev&&event.id&&event.id!==prev.scoreEvent?.id){
-      const banner={mid,event,expiresAt:Date.now()+3100};activeBallBanner=banner;
-      setTimeout(()=>{if(activeBallBanner===banner){activeBallBanner=null;if(st.tab==='match'&&st.mid===mid)render();}},3100);
+      // Each new delivery: BALL RUNNING first, then the result (FOUR, SIX, OUT...), while Match Odds hold for the ball.
+      const t0=Date.now(),banner={mid,event,runningUntil:t0+BALL_RUN_MS,expiresAt:t0+BALL_RUN_MS+BALL_RESULT_MS};activeBallBanner=banner;
+      setTimeout(()=>{if(activeBallBanner===banner&&st.tab==='match'&&st.mid===mid)render();},BALL_RUN_MS);
+      setTimeout(()=>{if(activeBallBanner===banner){activeBallBanner=null;if(st.tab==='match'&&st.mid===mid)render();}},BALL_RUN_MS+BALL_RESULT_MS);
     }
     if(st.tab==='match')render();
     if (isClosed(CUR)) {
@@ -544,10 +546,12 @@ function profileGo(tab,f){
 }
 window.addEventListener?.('keydown',e=>{if(e.key!=='Escape')return;if($('#wal')?.open){e.preventDefault();closeProfile();}else if($('#sport-drawer')?.open){e.preventDefault();$('#sport-drawer').open=false;$('#sport-drawer > summary')?.focus?.({preventScroll:true});}});
 $('#wal')?.addEventListener?.('toggle',()=>{if($('#wal').open)$('#profile-close')?.focus?.({preventScroll:true});});
+const BALL_RUN_MS=1400,BALL_RESULT_MS=3600;
 const SCORE_BANNER_CODES=new Set(['running','review','out','wide','no-ball','extras','four','six','dot','runs']);
 function scoreBannerHTML(m){
   if(!m.started||m.demo||isClosed(m))return '';
-  const e=activeBallBanner?.mid===m.id&&(activeBallBanner?.expiresAt??0)>Date.now()?activeBallBanner.event:m.scorePhase;
+  const b=activeBallBanner?.mid===m.id&&(activeBallBanner?.expiresAt??0)>Date.now()?activeBallBanner:null;
+  const e=b?((b.runningUntil??0)>Date.now()?{code:'running',label:'BALL RUNNING'}:b.event):m.scorePhase;
   if(!e||!SCORE_BANNER_CODES.has(e.code)||typeof e.label!=='string')return '';
   return '<div class="ball-event-banner ev-'+e.code+'" role="status"><span>'+esc(e.label)+'</span></div>';
 }
@@ -952,6 +956,30 @@ function sbar(m,showTeamNames=false) {
       <div class="big">${underway?scoreText(s):'VS'}</div>${underway&&Number.isSafeInteger(s?.b)?`<small>${ov(s.b)} ov</small>`:''}${runrates}${left}${estimate}</div>${sides[1]}${same}${scoreBannerHTML(m)}</div>
     ${!m.ballTimeline?.length && (m.strip||[]).length ? `<div class="strip">${m.strip.map(x=>`<i class="${x==='W'?'w':x===4?'f':x===6?'x':typeof x==='string'?'e':''}">${esc(x)}</i>`).join('')}</div>` : ''}`;
 }
+// Batters and bowler now, batting side LEFT with the green light, bowling side RIGHT, then the last two overs.
+function creasePanel(m){
+  if(!m||isClosed(m)||/\btest\b/i.test(m.fmt??'')||![0,1].includes(m.inn)||![0,1].includes(m.batFirst))return '';
+  const bat=Array.isArray(m.batters)?m.batters.filter(b=>b&&typeof b.name==='string'&&b.name):[];
+  const bowler=m.bowler&&typeof m.bowler.name==='string'&&m.bowler.name?m.bowler:null;
+  const overs=Array.isArray(m.recentOvers)?m.recentOvers.filter(g=>Array.isArray(g?.balls)&&g.balls.length).slice(-2):[];
+  if(!m.started||(!bat.length&&!bowler&&!overs.length))return '';
+  const bi=m.inn===0?m.batFirst:1-m.batFirst, batTeam=m.teams[bi], bowlTeam=m.teams[1-bi];
+  const num=v=>Number.isFinite(+v)&&v!==null&&v!==''?+v:null;
+  const sr=b=>{const v=num(b.sr)??(num(b.b)?num(b.r)*100/num(b.b):null);return v===null?'—':v.toFixed(2);};
+  const order=[...bat].sort((a,b)=>Number(!!b.s)-Number(!!a.s));
+  const batRow=b=>`<li class="crease-row${b.s?' on-strike':''}"><span class="crease-name">${esc(b.name)}${b.s?'<i class="strike-mark" aria-label="On strike">*</i>':''}</span><span class="crease-score"><b>${esc(num(b.r)??0)}</b> <small>(${esc(num(b.b)??0)})</small></span><small class="crease-stats">4s ${esc(num(b.f)??0)} · 6s ${esc(num(b.x)??0)} · SR ${esc(sr(b))}</small></li>`;
+  const tok=t=>{const c=t==='wk'?'ov-wk':t==='4'?'ov-4':t==='6'?'ov-6':/wd|nb/.test(t)?'ov-ex':/lb|b$/.test(t)?'ov-by':t==='0'?'ov-0':'';return `<i class="${c}">${esc(t)}</i>`;};
+  const overLine=overs.map(g=>`<span class="ov-group" aria-label="Over ${esc(g.over)}"><span class="ov-balls">${g.balls.map(tok).join('<span class="ov-c">,</span>')}</span>${g.score?` <b class="ov-score">(${esc(g.score)})</b>`:''}</span>`).join('<span class="ov-sep" aria-hidden="true">|</span>');
+  return `<section class="crease-panel" aria-label="Batters and bowler">
+    <div class="crease-grid">
+      <div class="crease-side crease-bat"><h4><span class="bat-light" role="img" aria-label="Batting now"></span>${esc(batTeam?.s||batTeam?.n||'Batting')}<small>Batting</small></h4>
+        <ul>${order.length?order.map(batRow).join(''):'<li class="crease-row crease-wait">Batters not listed yet</li>'}</ul></div>
+      <div class="crease-side crease-bowl"><h4>${esc(bowlTeam?.s||bowlTeam?.n||'Bowling')}<small>Bowling</small></h4>
+        <ul>${bowler?`<li class="crease-row"><span class="crease-name">${esc(bowler.name)}</span><span class="crease-score"><b>${esc(num(bowler.r)??0)}/${esc(num(bowler.w)??0)}</b> <small>(${esc(bowler.o??0)})</small></span><small class="crease-stats">Runs/Wickets (Overs)</small></li>`:'<li class="crease-row crease-wait">Bowler not listed yet</li>'}</ul></div>
+    </div>
+    ${overLine?`<div class="crease-overs" aria-label="Last overs">${overLine}</div>`:''}
+  </section>`;
+}
 function px(mk, ri, kind, v, sub, lv) {
   const M = pickMatch(), key = `${M.id}:${mk.key}:${ri}:${kind}:${lv || 0}`, old = lastPx[key]; lastPx[key] = v; const c = old == null || old === v ? '' : (v > old ? 'up' : 'dn');
   const selected = slip?.choice === key;
@@ -1058,12 +1086,12 @@ function matchOddsStatus(m){
   const cooling=Number.isFinite(state?.retryAt)&&state.retryAt>Date.now();
   const note=scoreOnly?'Test Match · Score view only.':GUEST?'Sign in to check live rates.':
     m.rateSuspended?'Placement is suspended by management.':m.marketState?.status==='SUSPENDED'?suspendNote(m.marketState):m.susp?'Placement is temporarily suspended.':
-    state?.message||'No fresh Back/Lay rates. Points placement is paused.';
+    state?.message||'No live Back/Lay rate from the exchange for this match right now. Points placement opens when a fresh rate arrives.';
   const when=cooling?'<small class="sub"> Next refresh '+esc(mcDate(state.retryAt,{hour:'numeric',minute:'2-digit'}))+' IST.</small>':'';
   const held=m.rateSuspended||m.marketState?.status==='SUSPENDED', tech=m.marketState?.reason==='TECHNICAL';
   const reason=m.rateSuspended?'Management':m.marketState?.label;
   return `<section class="match-odds-status${held?' market-held':''}${tech?' market-tech':''}" id="match-odds-status" aria-label="Match odds status" data-market-status="${esc(m.marketState?.status||'')}" data-suspend-reason="${esc(m.rateSuspended?'MANAGEMENT':m.marketState?.reason||'')}">
-    <div class="match-odds-copy"><b>Match Odds · Suspended</b>${held&&reason?` <span class="susp-reason">${esc(reason)}</span>`:''}<p role="status">${esc(note)}${when}</p></div>
+    <div class="match-odds-copy"><b>Match Odds · ${held||m.susp||scoreOnly||GUEST?'Suspended':'No live rates'}</b>${held&&reason?` <span class="susp-reason">${esc(reason)}</span>`:''}<p role="status">${esc(note)}${when}</p></div>
     ${!scoreOnly&&!fresh&&!held&&!GUEST&&ME?.role==='user'&&!state?.uncovered?`<button type="button" class="mini-btn" onclick="S.refreshMatchOdds()" ${cooling||state?.busy?'disabled':''}>${state?.busy?'Checking odds…':'Refresh match odds'}</button>`:''}</section>`;
 }
 function suspendNote(state){
@@ -1094,7 +1122,7 @@ async function refreshMatchOdds(){
 }
 function match() {
   const m = CUR; if (!m) return `<button class="back" onclick="S.go('home')">‹ Back</button><div class="card empty">Loading match…</div>`;
-  let h = `<button class="back" onclick="S.go('home')">‹ ${esc(m.league)}</button><div class="mtitle">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</div>` + (/\btest\b/i.test(m.fmt)?'<div class="card score-test-board">'+esc(line(m)||'Innings scores unavailable')+scoreBannerHTML(m)+'</div>':sbar(m,true)) + `<div class="status">${esc(m.status)}</div>`;
+  let h = `<button class="back" onclick="S.go('home')">‹ ${esc(m.league)}</button><div class="mtitle">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</div>` + (/\btest\b/i.test(m.fmt)?'<div class="card score-test-board">'+esc(line(m)||'Innings scores unavailable')+scoreBannerHTML(m)+'</div>':sbar(m,true)) + creasePanel(m) + `<div class="status">${esc(m.status)}</div>`;
   h+=matchOddsStatus(m)+ballTimelineV(m);
   if(ME?.role==='user'&&!isClosed(m)){
     const rows=matchOutcomePreview(MINE.filter(b=>b.mid===m.id),m.teams.map(t=>t.n));

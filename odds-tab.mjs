@@ -18,7 +18,10 @@ const competitions=[
   [/^icc (?:men(?:'s)? )?champions trophy(?:\s|$)/i,'cricket_icc_trophy'],
   [/^(?:men(?:'s)? )?asia cup(?:\s|$)/i,'cricket_asia_cup']
 ];
-const nations=new Set('afghanistan|australia|bangladesh|canada|england|india|ireland|kuwait|namibia|nepal|netherlands|new zealand|oman|pakistan|scotland|south africa|sri lanka|uganda|united arab emirates|united states|usa|west indies|zimbabwe'.split('|'));
+// ICC Full and Associate Members that play international T20s. A tour between two of them is checked on the
+// International Twenty20 exchange listing; only teams the exchange actually lists ever get a rate.
+const nations=new Set(('afghanistan|australia|bangladesh|canada|england|india|ireland|kuwait|namibia|nepal|netherlands|new zealand|oman|pakistan|scotland|south africa|sri lanka|uganda|united arab emirates|united states|usa|west indies|zimbabwe'+
+ '|argentina|austria|bahamas|bahrain|belgium|belize|bermuda|bhutan|botswana|brazil|bulgaria|cambodia|cameroon|cayman islands|chile|china|cook islands|costa rica|croatia|cyprus|czech republic|czechia|denmark|estonia|eswatini|fiji|finland|france|gambia|germany|ghana|gibraltar|greece|guernsey|hong kong|hungary|indonesia|isle of man|israel|italy|japan|jersey|kenya|lesotho|luxembourg|malawi|malaysia|maldives|mali|malta|mexico|mongolia|mozambique|myanmar|nigeria|norway|panama|papua new guinea|peru|philippines|portugal|qatar|romania|rwanda|samoa|saudi arabia|serbia|seychelles|sierra leone|singapore|slovenia|south korea|spain|st helena|suriname|sweden|switzerland|tanzania|thailand|turkey|vanuatu|zambia').split('|'));
 const canonical=x=>String(x??'').normalize('NFKC').trim().toLowerCase().replace(/\s+/g,' ');
 const country=x=>canonical(x).replace(/ (?:men|women|w)$/,'');
 export function cricketOddsKey(m){

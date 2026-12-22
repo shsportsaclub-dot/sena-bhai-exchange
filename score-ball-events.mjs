@@ -13,23 +13,28 @@ export function classifyBall(b){
 }
 const clean=s=>typeof s==='string'?s.trim().toLowerCase().replace(/[\s_-]+/g,' '):'';
 const phases=new Map([
- ['ball running','running'],['ball in play','running'],['ball in progress','running'],
+ ['ball running','running'],['ball in play','running'],['ball in progress','running'],['in play','running'],
  ['review','review'],['review in progress','review'],['third umpire','review'],['third umpire review','review'],['drs review','review'],['decision pending','review']
 ]);
+export const PHASE_FRESH_MS=25_000;
 function keyFor(b){
   const id=b?.id??b?._key;
   return (typeof id==='string'||typeof id==='number')&&String(id).trim().length<=160?String(id).trim():'';
 }
-function compare(a,b){return a.inn-b.inn||a.over-b.over||a.ball-b.ball;}
+// A re-bowled delivery after a wide or no-ball carries a fourth id part ("2.2.6.2"), so it sorts after the first try.
+const subOf=id=>{const x=/^\d+\.\d+\.\d+\.(\d{1,2})$/.exec(id);return x?+x[1]:1;};
+function compare(a,b){return a.inn-b.inn||a.over-b.over||a.ball-b.ball||(a.sub??1)-(b.sub??1);}
 export function observeBallEvents(m,j,now=Date.now()){
   if(!m.started||m.demo||m.marketFinal||m.ended||j?.ended||clean(j?.sc?.live?.state)==='complete'){
     m.scorePhase=null;m.scoreEvent=null;return;
   }
-  const phase=[j?.sc?.live?.state,j?.sc?.live?.phase,j?.sc?.status,j?.status].map(s=>phases.get(clean(s))).find(Boolean);
+  // The score feed reports the ball state as live.code ("in_play", "review", ...); older feeds used state/phase text.
+  const live=j?.sc?.live;
+  const phase=[live?.code,live?.state,live?.phase,live?.text,j?.sc?.status,j?.status].map(s=>phases.get(clean(s))).find(Boolean);
   const phaseAt=j?.checkedAt;
-  m.scorePhase=phase&&Number.isFinite(phaseAt)&&phaseAt<=now&&now-phaseAt<18_000?{code:phase,label:phase==='review'?'THIRD UMPIRE · REVIEW':'BALL RUNNING',at:phaseAt}:null;
+  m.scorePhase=phase&&Number.isFinite(phaseAt)&&phaseAt<=now&&now-phaseAt<PHASE_FRESH_MS?{code:phase,label:phase==='review'?'THIRD UMPIRE · REVIEW':'BALL RUNNING',at:phaseAt}:null;
   const list=(Array.isArray(j?.balls)?j.balls:[]).map(b=>({
-    id:keyFor(b), inn:Number(b?.inning??b?.innings),over:Number(b?.over),ball:Number(b?.ball),event:classifyBall(b)
+    id:keyFor(b), sub:subOf(keyFor(b)), inn:Number(b?.inning??b?.innings),over:Number(b?.over),ball:Number(b?.ball),event:classifyBall(b)
   })).filter(b=>b.id&&Number.isInteger(b.inn)&&b.inn>0&&Number.isInteger(b.over)&&b.over>=0&&Number.isFinite(b.ball)&&b.ball>=0).sort(compare);
   if(!list.length)return;
   const previous=m.scoreBallCursor, last=list.at(-1);
@@ -78,4 +83,40 @@ export function buildBallTimeline(input,format=''){
     if(row.legal)group.slots.add(row.ball);
   }
   return [...groups.values()].map(({slots,...group})=>({...group,complete:!/hundred/i.test(format)&&[1,2,3,4,5,6].every(n=>slots.has(n))}));
+}
+
+// The last overs of one innings for the score panel: "0,2,0,4,wd,wk,6 (13-1) | 0,0,0,1,2,0 (14-1)".
+// Each over lists its deliveries in order, then the team score after the last delivery recorded in it.
+function token(raw){
+  const wide=on(raw.wide),nb=on(raw.noball),ext=typeof raw.xtype==='string'?raw.xtype.toLowerCase():'';
+  if(on(raw.wicket)||(typeof raw.out==='string'&&raw.out.trim()))return 'wk';
+  const runs=numeric(raw.runs),bat=numeric(raw.bruns??raw.batsman_run);
+  const n=Number.isSafeInteger(runs)&&runs>=0&&runs<=30?runs:null;
+  if(wide)return n>1?n+'wd':'wd';
+  if(nb)return Number.isSafeInteger(bat)&&bat>0?bat+'nb':'nb';
+  if(ext==='lb'||ext==='b')return (n||1)+ext;
+  return n===null?null:String(n);
+}
+function scoreAfter(raw){
+  const x=/^\s*(\d{1,4})\s*[/-]\s*(\d{1,2})\s*$/.exec(String(raw?.score??''));
+  return x&&+x[2]<=10?x[1]+'-'+x[2]:null;
+}
+export function recentOvers(input,inning,count=2){
+  const rows=[];
+  for(const [i,raw] of (Array.isArray(input)?input:[]).slice(-6000).entries()){
+    const inn=numeric(raw?.inning??raw?.innings),over=numeric(raw?.over),ball=numeric(raw?.ball);
+    if(inn!==inning||!Number.isInteger(over)||over<0||over>999||!Number.isFinite(ball)||ball<0||ball>=7)continue;
+    if(on(raw.superOver)||/super[- _]?over/i.test(raw.stage??''))continue;
+    const t=token(raw);if(!t)continue;
+    const id=keyFor(raw);
+    rows.push({over,ball,sub:subOf(id),i,t,score:scoreAfter(raw)});
+  }
+  rows.sort((a,b)=>a.over-b.over||a.ball-b.ball||a.sub-b.sub||a.i-b.i);
+  const groups=[];
+  for(const r of rows){
+    let g=groups.at(-1);
+    if(!g||g.over!==r.over+1){g={over:r.over+1,balls:[],score:null};groups.push(g);}
+    g.balls.push(r.t);if(r.score)g.score=r.score;
+  }
+  return groups.slice(-Math.max(1,count));
 }

@@ -719,3 +719,35 @@ html[data-match-theme=day] .wa-options button,html[data-match-theme=day] .wa-qui
 .wa-cloud .two .mini-btn{min-width:72px}
 .wa-cloud .check{justify-content:flex-start}.wa-cloud .check input{width:22px;height:22px;flex:0 0 auto;margin:0}
 .wc-status{scroll-margin-bottom:96px}
+/* Batters and bowler panel: batting side LEFT with the green light, bowling side RIGHT, last two overs below. */
+.crease-panel{margin:8px 0;background:var(--pn);border:1px solid var(--ln);border-radius:12px;padding:9px 10px;color:var(--tx)}
+.crease-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:10px}
+.crease-side h4{display:flex;align-items:center;gap:6px;margin:0 0 5px;font-size:13px;font-weight:850;letter-spacing:.04em}
+.crease-side h4 small{font-weight:600;color:var(--mu);font-size:11px;letter-spacing:0}
+.crease-bowl{border-left:1px solid var(--ln);padding-left:10px}
+.bat-light{width:10px;height:10px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 2px color-mix(in srgb,var(--ok) 28%,transparent),0 0 8px var(--ok);animation:batLight 1.6s ease-in-out infinite;flex:none}
+@keyframes batLight{50%{box-shadow:0 0 0 4px color-mix(in srgb,var(--ok) 14%,transparent),0 0 12px var(--ok)}}
+.crease-side ul{list-style:none;margin:0;padding:0;display:grid;gap:5px}
+.crease-row{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:6px;align-items:baseline;font-size:13px;line-height:1.25}
+.crease-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:650}
+.crease-row.on-strike .crease-name{color:var(--ok)}
+.strike-mark{font-style:normal;margin-left:2px;color:var(--ok);font-weight:900}
+.crease-score b{font-size:14px;font-variant-numeric:tabular-nums}
+.crease-score small{color:var(--mu);font-variant-numeric:tabular-nums}
+.crease-stats{grid-column:1/-1;color:var(--mu);font-size:11px;font-variant-numeric:tabular-nums}
+.crease-wait{color:var(--mu);font-size:12px}
+.crease-overs{margin-top:8px;padding-top:7px;border-top:1px dashed var(--ln);display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:13px;font-variant-numeric:tabular-nums}
+.ov-group{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.ov-balls{display:inline-flex;align-items:center}
+.ov-balls i{font-style:normal;font-weight:750;min-width:12px;text-align:center}
+.ov-c{color:var(--mu);margin-right:2px}
+.ov-balls i.ov-0{color:var(--mu)}
+.ov-balls i.ov-4{color:#3b9df5}
+.ov-balls i.ov-6{color:#b26cf0}
+.ov-balls i.ov-wk{color:var(--bad)}
+.ov-balls i.ov-ex,.ov-balls i.ov-by{color:var(--gold)}
+.ov-score{font-weight:850}
+.ov-sep{color:var(--mu);font-weight:300;font-size:16px}
+[data-match-theme=day] .ov-balls i.ov-4{color:#1567b8}
+[data-match-theme=day] .ov-balls i.ov-6{color:#7a2bbf}
+@media (prefers-reduced-motion:reduce){.bat-light{animation:none}}

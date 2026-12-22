@@ -1,4 +1,4 @@
-import {observeBallEvents,buildBallTimeline} from './score-ball-events.mjs';
+import {observeBallEvents,buildBallTimeline,recentOvers} from './score-ball-events.mjs';
 import {firstInningsAt,readChaseSnapshot} from './public/compact-score.mjs';
 import {recordFinalStatus} from './market-close.mjs';
 import {officialDomesticClosure} from './official-domestic-closure.mjs';
@@ -60,7 +60,8 @@ export async function refreshDetail(m) {
     m = matches.get(m.id) || m;
     const before = m.sc ? scoreSnapshot(m) : null;
     for(const status of [J.mi?.status, J.status, sc.status]) recordFinalStatus(m,status);
-    observeBallEvents(m,J);
+    const priorEvent=m.scoreEvent?.id, now=Date.now();
+    observeBallEvents(m,J,now);
     if(m.scorePhase?.code==='review')autoSuspend(m,'REVIEW');
     if(m.scoreEvent?.code==='out'&&m.scoreEvent.id!==m.wicketSuspendedFor){m.wicketSuspendedFor=m.scoreEvent.id;autoSuspend(m,'WICKET');}
     if(Array.isArray(J.balls))m.ballTimeline=buildBallTimeline(J.balls,m.fmt);
@@ -77,10 +78,24 @@ export async function refreshDetail(m) {
     const prevInn = m.inn; m.inn = ix;
     const bt = m.teams.findIndex(t => low(card.inning).startsWith(low(t.n))); if (bt >= 0) m.batFirst = ix === 0 ? bt : 1 - bt;
     const nm = b => b.batsman?.name || b.name || '';
-    m.allBat = (card.batting || []).map(b => ({ name: nm(b), r: +b.r || 0, b: +b.b || 0, out: !/not out/i.test(b['dismissal-text'] || 'not out'), s: b.strike === 'S' })).filter(b => b.name);
+    const count = v => Number.isSafeInteger(+v) && +v >= 0 ? +v : 0;
+    m.allBat = (card.batting || []).map(b => {
+      const r = +b.r || 0, balls = +b.b || 0, sr = Number.isFinite(+b.sr) && b.sr !== '' && b.sr != null ? +b.sr : balls ? r * 100 / balls : null;
+      return { name: nm(b), r, b: balls, f: count(b['4s']), x: count(b['6s']), sr: sr === null ? null : Math.round(sr * 100) / 100, out: !/not out|batting/i.test(b['dismissal-text'] || 'not out'), s: b.strike === 'S', ns: b.strike === 'N' };
+    }).filter(b => b.name);
+    const inningBalls = (J.balls || []).filter(b => +(b.inning ?? b.innings) === ix + 1);
+    const lastBall = inningBalls.reduce((a, b) => !a || +b.over > +a.over || (+b.over === +a.over && +b.ball >= +a.ball) ? b : a, null);
     m.batters = m.allBat.filter(b => !b.out).slice(-2);
-    const bw = (card.bowling || []).filter(b => b.on || b.current).pop() || (card.bowling || []).slice(-1)[0];
-    m.bowler = bw ? { name: bw.bowler?.name || bw.name || '', o: bw.o, r: bw.r, w: bw.w } : null;
+    // Who is on strike: the scorecard's S mark, else the batter who is not marked N, else the batter who faced the last ball.
+    if (m.batters.length === 2 && !m.batters.some(b => b.s)) {
+      const k = m.batters.findIndex(b => b.ns) >= 0 ? m.batters.findIndex(b => !b.ns) : m.batters.findIndex(b => b.name === lastBall?.batsman);
+      if (k >= 0) m.batters[k] = { ...m.batters[k], s: true };
+    }
+    m.batters = m.batters.map(({ ns, ...b }) => b);
+    const bowlers = card.bowling || [], bname = b => b.bowler?.name || b.name || '';
+    const bw = bowlers.filter(b => b.on || b.current).pop() || (lastBall?.bowler && bowlers.find(b => bname(b) === lastBall.bowler)) || bowlers.slice(-1)[0];
+    m.bowler = bw ? { name: bname(bw), o: bw.o, r: bw.r, w: bw.w } : null;
+    m.recentOvers = recentOvers(J.balls, ix + 1, 2);
     const target = sc.live?.target;
     m.target = Number.isSafeInteger(target) && target > 0 ? target : null;
     // Metrics are separate from the engine's target/settlement state.
@@ -91,13 +106,21 @@ export async function refreshDetail(m) {
     m.chase=ix===1?readChaseSnapshot(sc.live,m.sc[ix],[chasing?.n,chasing?.s],status):null;
     m.comparison=ix===1&&!/\bsuper[- ]over\b/i.test(String(status??''))?firstInningsAt(J.points,firstLabel,m.sc[0],m.sc[1].b,J.balls):null;
 
-    const balls = (J.balls || []).filter(b => { const i = b.inning ?? b.innings; return i == null || +i === ix || +i === ix + 1; }).slice(-18);
+    const balls = (J.balls || []).filter(b => { const i = b.inning ?? b.innings; return i == null || +i === ix + 1; }).slice(-18);
     const strip = balls.map(b => { if (b.wicket || b.dismissal || b.out) return 'W'; if (b.wide) return 'wd'; if (b.noball) return 'nb'; return +(b.runs ?? b.batsman_run ?? 0) || 0; });
     if (m.strip && strip.length && (strip.length !== m.strip.length || strip.join() !== m.strip.join())) {
       const last = strip[strip.length - 1]; const ev = last === 'W' ? 'OUT' : last === 6 ? 'SIX' : last === 4 ? 'FOUR' : null;
       if (ev) { m.ev = ev; m.evAt = Date.now(); }
     }
     m.strip = strip;
+    // OUT animation: from the delivery list, or from the scorecard when its wicket count rises before the delivery is listed.
+    const wk = m.sc[ix]?.w, wkKey = ix + ':' + wk, freshEvent = m.scoreEvent && m.scoreEvent.id !== priorEvent;
+    if (freshEvent && m.scoreEvent.code === 'out') {
+      if (m.outShown === wkKey) m.scoreEvent = null; else m.outShown = wkKey;
+    } else if (before && prevInn === ix && Number.isSafeInteger(wk) && wk > (before.sc?.[ix]?.w ?? wk) && m.outShown !== wkKey && m.started) {
+      m.scoreEvent = { code: 'out', label: 'OUT · WICKET', id: 'w' + wkKey, at: now }; m.scorePhase = null; m.outShown = wkKey;
+      if (m.wicketSuspendedFor !== m.scoreEvent.id) { m.wicketSuspendedFor = m.scoreEvent.id; autoSuspend(m, 'WICKET'); }
+    }
     noteScoreChange(m, before ? { ...before, inn: prevInn } : null);
     trackScore(m, 'journal');
     if (sc.status || J.status) m.statusText = sc.status || J.status;
