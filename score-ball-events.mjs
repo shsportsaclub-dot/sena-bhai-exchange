@@ -71,7 +71,8 @@ export function buildBallTimeline(input,format=''){
     const code=wide?'wide':nb?'no-ball':wicket?'out':extra?'extras':n===4&&on(raw.four)?'four':n===6&&on(raw.six)?'six':n===0?'dot':'runs';
     const stage=on(raw.superOver)||/super[- _]?over/i.test(raw.stage??'')?'super':'regular';
     const key=keyFor(raw);
-    unique.set(key?stage+'|'+inn+'|'+key:'row|'+i,{inn,over,ball,stage,result,code,n,legal:!wide&&!nb&&Number.isInteger(ball)});
+    // A wide or no-ball and the ball bowled again can arrive under the same id: keep both, so no wide drops out.
+    unique.set(key?stage+'|'+inn+'|'+key+(wide?'|wd':nb?'|nb':''):'row|'+i,{inn,over,ball,stage,result,code,n,legal:!wide&&!nb&&Number.isInteger(ball)});
   }
   const groups=new Map();
   const rows=[...unique.values()].sort((a,b)=>(a.stage==='super')-(b.stage==='super')||compare(a,b));

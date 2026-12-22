@@ -1,0 +1,105 @@
+// Sportbex (Betfair exchange mirror) turned into the same event shape the rest of Sena Bhai already reads,
+// so matching, freshness and the Back/Lay checks stay exactly as they are for The Odds API.
+// Docs: competition-list/{sport} → event-list/{sport}/{competition} → market-all-list/{event} → listMarketBook (10 markets per call).
+import {exchangeTeamKey} from './exchange-odds.mjs';
+const LIST_TTL=300_000, LIMIT=4*1024*1024, WINDOW_BEFORE=36*3600_000;
+// Betfair event type ids, which Sportbex uses as sportId
+export const SPORTBEX_SPORTS={cricket:4,football:1,soccer:1,tennis:2,basketball:7522,hockey:7524,baseball:7511,rugby:5};
+export const SPORTBEX_TRIAL='https://trial-api.sportbex.com';
+export function sportbexBase(raw){
+  if(typeof raw!=='string')return null;let u;try{u=new URL(raw.trim());}catch{return null;}
+  if(!/^https?:$/.test(u.protocol)||u.username||u.password||u.hash||u.search)return null;
+  return u.origin+u.pathname.replace(/\/+$/,'').replace(/\/api\/betfair$/,'');
+}
+const best=(rows,lay)=>{const p=(Array.isArray(rows)?rows:[]).map(r=>r?.price).filter(x=>typeof x==='number'&&Number.isFinite(x)&&x>1);
+  return p.length?(lay?Math.min(...p):Math.max(...p)):null;};
+const teamName=n=>/^the draw$/i.test(String(n??'').trim())?'Draw':String(n??'').trim();
+export function sportbexToEvents(events,markets,books,{sportKey='sportbex',at=Date.now()}={}){
+  const byMarket=new Map((Array.isArray(books)?books:[]).map(b=>[String(b?.marketId),b]));
+  const out=[];
+  for(const m of markets){
+    const book=byMarket.get(String(m.marketId));const ev=events.get(String(m?.event?.id??m.eventId));
+    if(!book||!ev||book.status!=='OPEN')continue;
+    const names=new Map((m.runners||[]).map(r=>[String(r.selectionId),teamName(r.runnerName)]));
+    const teams=[...names.values()].filter(n=>n!=='Draw');if(teams.length!==2)continue;
+    const back=[],lay=[];let ok=true;
+    for(const r of book.runners||[]){const n=names.get(String(r?.selectionId));if(!n||r.status!=='ACTIVE'){ok=false;break;}
+      const b=best(r.ex?.availableToBack,false),l=best(r.ex?.availableToLay,true);if(b==null||l==null){ok=false;break;}
+      back.push({name:n,price:b});lay.push({name:n,price:l});}
+    if(!ok||back.length!==names.size)continue;
+    const stamp=new Date(at).toISOString();
+    out.push({sport_key:sportKey,home_team:teams[0],away_team:teams[1],commence_time:String(ev.openDate??m.marketStartTime??''),
+      bookmakers:[{key:'betfair_ex_uk',last_update:stamp,markets:[{key:'h2h',last_update:stamp,outcomes:back},{key:'h2h_lay',last_update:stamp,outcomes:lay}]}]});
+  }
+  return out;
+}
+export function createSportbexFeed({base,key='',sport='cricket',ahead=sport==='cricket'?7*86400_000:6*3600_000,fetchImpl=fetch,now=Date.now}={}){
+  const root=sportbexBase(typeof base==='function'?base():base), sportId=SPORTBEX_SPORTS[sport];
+  const headers={accept:'application/json',...(key?{'sportbex-api-key':key}:{})};
+  let lists={at:-Infinity,events:new Map(),markets:[]}, calls=0;
+  const marketOf=new Map(); // event id -> its Match Odds market (or null); market ids never change, so ask once
+  async function get(path,body){
+    calls++;const r=await fetchImpl(root+path,{method:body?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(8000),
+      headers:body?{...headers,'content-type':'application/json'}:headers,...(body?{body:JSON.stringify(body)}:{})});
+    if(!r.ok){await r.body?.cancel?.();const e=Error('Sportbex HTTP '+r.status);e.status=r.status;throw e;}
+    const text=await r.text();if(text.length>LIMIT)throw Error('Sportbex answer too large');
+    const j=JSON.parse(text);return Array.isArray(j)?j:Array.isArray(j?.data)?j.data:j?.data??j;
+  }
+  async function loadLists(at){
+    const comps=await get('/api/betfair/competition-list/'+sportId);
+    const events=new Map(),markets=[];
+    for(const c of Array.isArray(comps)?comps:[]){const cid=c?.competition?.id??c?.id;if(cid==null)continue;
+      const evs=await get('/api/betfair/event-list/'+sportId+'/'+encodeURIComponent(cid));
+      for(const e of Array.isArray(evs)?evs:[]){const ev=e?.event??e,t=Date.parse(ev?.openDate);
+        if(ev?.id==null||!Number.isFinite(t)||t<at-WINDOW_BEFORE||t>at+ahead)continue;events.set(String(ev.id),ev);}}
+    for(const id of events.keys()){
+      if(!marketOf.has(id)){
+        const ms=await get('/api/betfair/market-all-list/'+encodeURIComponent(id));
+        const mo=(Array.isArray(ms)?ms:[]).find(x=>/^match odds$/i.test(String(x?.marketName??'').trim()));
+        marketOf.set(id,mo?{...mo,eventId:id}:null);
+      }
+      if(marketOf.get(id))markets.push(marketOf.get(id));
+    }
+    for(const id of [...marketOf.keys()])if(!events.has(id))marketOf.delete(id);
+    lists={at,events,markets};
+  }
+  // Answers like a fetch Response, so makeExchangeOdds can read it unchanged.
+  async function respond(){
+    const at=now();calls=0;
+    if(!root||!sportId)return new Response('[]',{status:400});
+    try{
+      if(at-lists.at>=LIST_TTL)await loadLists(at);
+      const books=[];
+      for(let i=0;i<lists.markets.length;i+=10){
+        const ids=lists.markets.slice(i,i+10).map(m=>String(m.marketId)).join(',');
+        books.push(...[].concat(await get('/api/betfair/listMarketBook',{marketIds:ids})||[]));
+      }
+      const data=sportbexToEvents(lists.events,lists.markets,books,{sportKey:'sportbex_'+sport,at:now()});
+      return new Response(JSON.stringify(data),{status:200,headers:{'content-type':'application/json','x-sportbex-calls':String(calls)}});
+    }catch(e){return new Response('[]',{status:e?.status||502});}
+  }
+  // The score feed and the exchange can list a start time a few minutes apart. When exactly one exchange match has the
+  // same two teams within 12 hours, use the exchange's own start time so the match pairs; otherwise leave it as it is.
+  function alignTime(names,time){
+    const t=Date.parse(/[zZ]|[+-]\d\d:\d\d$/.test(time||'')?time:time+'Z');if(!Number.isFinite(t)||names.length!==2)return time;
+    const want=names.map(exchangeTeamKey).sort().join('|');
+    const hits=lists.markets.filter(m=>{const ev=lists.events.get(String(m.eventId)),o=Date.parse(ev?.openDate);
+      const pair=(m.runners||[]).map(r=>teamName(r.runnerName)).filter(n=>n!=='Draw').map(exchangeTeamKey).sort().join('|');
+      return pair===want&&Number.isFinite(o)&&Math.abs(o-t)<=12*3600_000;});
+    return hits.length===1?String(lists.events.get(String(hits[0].eventId)).openDate):time;
+  }
+  return {configured:!!root&&!!sportId,respond,alignTime,reset(){lists={at:-Infinity,events:new Map(),markets:[]};}};
+}
+
+// One Sportbex account for the whole site: a reader per sport, made when first needed.
+export function createSportbexHub({base,key='',fetchImpl=fetch,now=Date.now}={}){
+  const root=sportbexBase(base),feeds=new Map();
+  return {configured:!!root,base:root,
+    feed(sport){const s=sport==='soccer'?'football':sport;if(!root||!SPORTBEX_SPORTS[s])return null;
+      if(!feeds.has(s))feeds.set(s,createSportbexFeed({base:root,key,sport:s,fetchImpl,now}));return feeds.get(s);},
+    // A cheap call that proves the address and key work (the cricket competition list).
+    async check(){const r=await fetchImpl(root+'/api/betfair/competition-list/4',{redirect:'error',signal:AbortSignal.timeout(8000),
+      headers:{accept:'application/json',...(key?{'sportbex-api-key':key}:{})}});
+      const text=r.ok?await r.text():'';let n=null;try{const j=JSON.parse(text);n=(Array.isArray(j)?j:j?.data)?.length??null;}catch{}
+      return {ok:r.ok&&Number.isInteger(n),status:r.status,competitions:n};}};
+}

@@ -13,6 +13,9 @@ on:
       - 'test/score-panel-ui.cjs'
       - 'score-ball-events.mjs'
       - 'odds-tab.mjs'
+      - 'odds-plan.mjs'
+      - 'sportbex-feed.mjs'
+      - 'sport-points.mjs'
       - '.github/workflows/ui-checks.yml'
   workflow_dispatch:
 permissions:

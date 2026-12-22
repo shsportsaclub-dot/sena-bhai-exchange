@@ -87,3 +87,10 @@ test('the front end accepts the scoreboard event without exposing a market contr
  assert.equal(overlay.classifyBall(ball('y',4,6,{six:true})).code,'six');
  assert.equal(overlay.classifyBall(ball('z',5,undefined)),null);
 });
+
+test('a wide and the ball bowled again under the same id both stay in the over',()=>{
+ const balls=[{id:'2.1.1',inning:2,over:1,ball:1,runs:1},{id:'2.1.2',inning:2,over:1,ball:2,runs:1,wide:true},{id:'2.1.2',inning:2,over:1,ball:2,runs:0,wicket:true,out:'A'},
+  {id:'2.1.3',inning:2,over:1,ball:3,runs:0},{id:'2.1.3',inning:2,over:1,ball:3,runs:2}];
+ const g=overlay.buildBallTimeline(balls,'t20');
+ assert.deepEqual(g[0].balls.map(b=>b.result),['1','Wd +1','W','2'],'the revised third ball replaces the first record; the wide stays');
+});

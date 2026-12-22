@@ -34,39 +34,59 @@ const iso = t => { const ms = Date.parse(t); return Number.isFinite(ms) ? new Da
 // the shape exchange-odds.mjs matches on: two team names and the exact start time
 const fixture = row => ({ id: row.id, teams: row.teams.map(t => ({ n: t.n })), time: iso(row.time) });
 
-export function createSportOdds({ enabled = false, key, now = Date.now, fetchImpl = fetch } = {}) {
-  const configured = !!(enabled && key?.trim());
+export const SPORTBEX_GAP = 10_000;
+export function createSportOdds({ enabled = false, key, plan = null, sportbex = null, now = Date.now, fetchImpl = fetch } = {}) {
+  // Sportbex, when the Super Admin chose it: every Betfair match of the sport, no monthly limit
+  const hub = () => { const h = typeof sportbex === 'function' ? sportbex() : sportbex; return h?.configured ? h : null; };
+  const sbSport = row => (row?.sport === 'football' || row?.sport === 'tennis' || row?.sport === 'basketball' || row?.sport === 'hockey' || row?.sport === 'baseball' || row?.sport === 'rugby') ? row.sport : null;
+  const keyOf = row => { const h = hub(); if (h) { const s = sbSport(row); return s && h.feed(s) ? 'sportbex_' + s : null; } return sportOddsKey(row); };
+  let sbHub = null;
+  const keyNow = () => { const k = typeof key === 'function' ? key() : key; return typeof k === 'string' ? k.trim() : ''; };
+  const isOn = () => !!(enabled && (hub() || keyNow()));
   const engines = new Map(), lastByKey = new Map();
-  let day = '', count = 0;
+  let day = '', count = 0, engineKey = '';
   const engine = k => {
-    if (!engines.has(k)) engines.set(k, makeExchangeOdds({ url: configured ? URL(k) : undefined, key: key?.trim(), exchangeKey: 'betfair_ex_uk', sportKey: k, now, fetchImpl }));
+    if (k.startsWith('sportbex_')) {
+      const h = hub(); if (h !== sbHub) { for (const n of [...engines.keys()]) if (n.startsWith('sportbex_')) engines.delete(n); sbHub = h; }
+      if (!engines.has(k)) { const f = h?.feed(k.slice(9)); engines.set(k, makeExchangeOdds({ url: f ? 'https://sportbex.feed/' + k : undefined, exchangeKey: 'betfair_ex_uk', sportKey: k, now, fetchImpl: () => f.respond() })); }
+      return engines.get(k);
+    }
+    const apiKey = keyNow(); if (apiKey !== engineKey) { for (const n of [...engines.keys()]) if (!n.startsWith('sportbex_')) engines.delete(n); engineKey = apiKey; }
+    if (!engines.has(k)) engines.set(k, makeExchangeOdds({ url: apiKey ? URL(k) : undefined, key: apiKey, exchangeKey: 'betfair_ex_uk', sportKey: k, now, fetchImpl }));
     return engines.get(k);
   };
   const budget = at => { const d = new Date(at).toISOString().slice(0, 10); if (d !== day) { day = d; count = 0; } return MAX_PER_DAY - count; };
   // when the next price check for this competition is allowed (null when it is allowed now)
   function retryAt(k, at = now()) {
-    if (!configured || !k) return null;
+    if (!isOn() || !k) return null;
+    if (k.startsWith('sportbex_')) { const next = (lastByKey.get(k) ?? -Infinity) + SPORTBEX_GAP; return next > at ? next : null; }
+    if (plan?.paid()) return plan.nextAt(k, at);
     if (budget(at) <= 0) return Date.parse(day + 'T00:00:00Z') + 86400_000;
     const next = (lastByKey.get(k) ?? -Infinity) + MIN_PER_KEY;
     return next > at ? next : null;
   }
-  // Ask the exchange for fresh prices of this row's competition (one call per competition, rate limited).
+  // Ask the exchange for fresh prices of this row's competition (one call per competition, paced by the plan).
   async function refresh(row) {
-    const k = sportOddsKey(row), at = now();
-    if (!configured || !k || sportMarketClosed(row) || retryAt(k, at)) return false;
-    count++; lastByKey.set(k, at);
-    return engine(k).refresh();
+    const k = keyOf(row), at = now();
+    if (!isOn() || !k || sportMarketClosed(row) || retryAt(k, at)) return false;
+    if (k.startsWith('sportbex_')) { lastByKey.set(k, at); return engine(k).refresh(); }
+    if (!plan?.paid()) count++;
+    lastByKey.set(k, at); plan?.take(k, at);
+    const e = engine(k);
+    return e.refresh().finally(() => plan?.note(e.diagnostics()));
   }
   // The verified quote for one row, in the same shape cricket uses: {id, updatedAt, expiresAt, runners:[{name, back, lay}]}
   function quote(row, rows = [row], at = now()) {
-    const k = sportOddsKey(row);
-    if (!configured || !k || !engines.has(k) || sportMarketClosed(row)) return null;
-    const same = rows.filter(r => sportOddsKey(r) === k).map(fixture);
-    const q = engines.get(k).resolve(fixture(row), same, at);
+    const k = keyOf(row);
+    if (!isOn() || !k || !engines.has(k) || sportMarketClosed(row)) return null;
+    const f = k.startsWith('sportbex_') ? hub()?.feed(k.slice(9)) : null;
+    const fit = x => f ? { ...x, time: f.alignTime(x.teams.map(t => t.n), x.time) } : x;
+    const same = rows.filter(r => keyOf(r) === k).map(fixture).map(fit);
+    const q = engines.get(k).resolve(fit(fixture(row)), same, at);
     if (!q) return null;
     return { id: row.id, updatedAt: q.expiresAt - FRESH, expiresAt: q.expiresAt, runners: q.market.run.map(r => ({ name: r.n, back: r.b[0], lay: r.l[0] })) };
   }
-  return { configured, refresh, quote, retryAt, keyOf: sportOddsKey };
+  return { get configured() { return isOn(); }, refresh, quote, retryAt, keyOf };
 }
 
 // Pauses the market after a score change in low-scoring sports. Remembers the last score it saw for each match.

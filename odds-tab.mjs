@@ -34,29 +34,60 @@ export function cricketOddsKey(m){
   if(!/\btour of\b|\bin [a-z ]+ \d{4}/.test(league))return null;
   return /^t20i?$/.test(fmt)?'cricket_international_t20':/^(?:odi|one day international)$/.test(fmt)?'cricket_odi':null;
 }
-const liveFixtures=(fixtures,at)=>fixtures.filter(m=>!m.demo&&!marketClosed(m)&&!isSuperOverPhase(m)&&
+const liveFixtures=(fixtures,at,keyOf=cricketOddsKey)=>fixtures.filter(m=>!m.demo&&!marketClosed(m)&&!isSuperOverPhase(m)&&
   (m.seenAt==null || (m.seenAt<=at && at-m.seenAt<FRESH))&&Array.isArray(m.teams)&&
-  m.teams.length===2&&m.teams.every(t=>typeof t.n==='string'&&t.n)&&typeof m.time==='string'&&cricketOddsKey(m));
+  m.teams.length===2&&m.teams.every(t=>typeof t.n==='string'&&t.n)&&typeof m.time==='string'&&keyOf(m));
 const open=(m,at)=>!(m.susp===true || (typeof m.susp==='number'&&m.susp>at));
 
-export function createOddsTab({enabled=false,key,now=Date.now,fetchImpl=fetch}={}){
-  const configured=!!(enabled&&key?.trim());
-  const engines=new Map();
+export const SPORTBEX_KEY='sportbex_cricket', SPORTBEX_GAP=10_000;
+export function createOddsTab({enabled=false,key,plan=null,sportbex=null,now=Date.now,fetchImpl=fetch}={}){
+  // sportbex: a function giving the Sportbex account when the Super Admin chose it (every Betfair cricket match, no monthly limit)
+  const sbNow=()=>{const h=typeof sportbex==='function'?sportbex():sportbex;return h?.configured?h.feed('cricket'):null;};
+  // key may be a function, so a key the Super Admin saves takes effect without a restart
+  const keyNow=()=>{const k=typeof key==='function'?key():key;return typeof k==='string'?k.trim():'';};
+  const isOn=()=>!!(enabled&&(sbNow()||keyNow()));
+  const engines=new Map();let engineKey='';
+  let sbFeed=null;
   function engine(keyName){
+    const sb=sbNow();
+    if(keyName===SPORTBEX_KEY){
+      if(sb!==sbFeed){engines.delete(SPORTBEX_KEY);sbFeed=sb;}
+      if(!engines.has(SPORTBEX_KEY))engines.set(SPORTBEX_KEY,makeExchangeOdds({url:sb?'https://sportbex.feed/cricket':undefined,exchangeKey:'betfair_ex_uk',sportKey:SPORTBEX_KEY,now,fetchImpl:()=>sb.respond()}));
+      return engines.get(SPORTBEX_KEY);
+    }
+    const k=keyNow();if(k!==engineKey){for(const n of [...engines.keys()])if(n!==SPORTBEX_KEY)engines.delete(n);engineKey=k;}
     if(!engines.has(keyName))engines.set(keyName,makeExchangeOdds({
-      url:configured?URL(keyName):undefined,key:key?.trim(),exchangeKey:'betfair_ex_uk',sportKey:keyName,now,fetchImpl
+      url:k?URL(keyName):undefined,key:k,exchangeKey:'betfair_ex_uk',sportKey:keyName,now,fetchImpl
     }));
     return engines.get(keyName);
   }
+  const check=k=>{const e=engine(k);plan?.take(k,now());return e.refresh().finally(()=>plan?.note(e.diagnostics()));};
   let count=0,last=-Infinity,day='',pending=null,automaticCount=0,lastAuto=-Infinity;
   const lastByKey=new Map();
   const date=at=>new Date(at).toISOString().slice(0,10);
   const next=at=>Math.max(0,last+MIN,count>=MAX?Date.parse(date(at)+'T00:00:00Z')+86400_000:0);
   const resetDay=at=>{if(day!==date(at)){day=date(at);count=0;automaticCount=0;}};
+  let sbLast=-Infinity;
   async function read(getMatches,refresh=false,mid=null){
     let at=now();resetDay(at);
     const automatic=refresh==='auto';
-    if(configured&&(refresh===true||automatic)){
+    const configured=isOn(), sb=sbNow();
+    const keyOf=sb?(()=>SPORTBEX_KEY):cricketOddsKey;
+    if(configured&&sb){
+      // Sportbex: one call set covers every match; no monthly limit, so check every 10 s while anyone is looking
+      if(pending)await pending;
+      else if((refresh===true||automatic)&&at-sbLast>=SPORTBEX_GAP&&liveFixtures(getMatches(),at,keyOf).length){
+        sbLast=at;last=at;pending=engine(SPORTBEX_KEY).refresh().finally(()=>{pending=null;});await pending;
+      }
+    }else if(configured&&(refresh===true||automatic)&&plan?.paid()){
+      // paid plan: check every live competition (and the one asked about) as often as the plan allows
+      if(pending)await pending;
+      else{
+        const due=[...new Set(liveFixtures(getMatches(),at).filter(m=>open(m,at)&&(m.started||m.id===mid)).map(cricketOddsKey))]
+          .filter(k=>plan.nextAt(k,at)===null).slice(0,3);
+        if(due.length){last=at;pending=Promise.all(due.map(check)).finally(()=>{pending=null;});await pending;}
+      }
+    }else if(configured&&(refresh===true||automatic)){
       if(pending)await pending;
       else if(at>=next(at)&&(!automatic||(automaticCount<AUTO_MAX&&at-lastAuto>=AUTO_INTERVAL))){
         let candidates=liveFixtures(getMatches(),at).filter(m=>open(m,at)&&(!mid||m.id===mid));
@@ -72,24 +103,26 @@ export function createOddsTab({enabled=false,key,now=Date.now,fetchImpl=fetch}={
           last=at;count+=slots.length;
           if(automatic){lastAuto=at;automaticCount+=slots.length;}
           for(const k of slots)lastByKey.set(k,at);
-          pending=Promise.all(slots.map(k=>engine(k).refresh())).finally(()=>{pending=null;});
+          pending=Promise.all(slots.map(check)).finally(()=>{pending=null;});
           await pending;
         }
       }
     }
     at=now();resetDay(at);
-    const fixtures=liveFixtures(getMatches(),at);
+    const fixtures=liveFixtures(getMatches(),at,keyOf);
     const byKey=new Map();
-    for(const f of fixtures){const k=cricketOddsKey(f);if(!byKey.has(k))byKey.set(k,[]);byKey.get(k).push(f);}
+    for(const f of fixtures){const k=keyOf(f);if(!byKey.has(k))byKey.set(k,[]);byKey.get(k).push(f);}
     const matches=fixtures.sort((a,b)=>a.time.localeCompare(b.time)).map(m=>{
-      const k=cricketOddsKey(m);
-      const q=configured&&open(m,at)?engine(k).resolve(m,byKey.get(k),at):null;
+      const k=keyOf(m);
+      const fit=x=>sb&&k===SPORTBEX_KEY?{...x,time:sb.alignTime(x.teams.map(t=>t.n),x.time)}:x;
+      const q=configured&&open(m,at)?engine(k).resolve(fit(m),byKey.get(k).map(fit),at):null;
       return {id:m.id,teams:m.teams.map(t=>t.n),startTime:m.time,
         updatedAt:q?q.expiresAt-FRESH:null,expiresAt:q?.expiresAt??null,
         runners:q?q.market.run.map(x=>({name:x.n,back:x.b[0],lay:x.l[0]})):null};
     });
+    const paidNext=sb?sbLast+SPORTBEX_GAP:plan?.paid()?Math.min(...[...byKey.keys()].map(k=>plan.nextAt(k,at)??at)):null;
     return {configured,checkedAt:at,lastAttemptAt:Number.isFinite(last)?last:null,
-      retryAt:configured&&next(at)>at?next(at):null,matches};
+      retryAt:!configured?null:(sb||plan?.paid())?(Number.isFinite(paidNext)&&paidNext>at?paidNext:null):next(at)>at?next(at):null,matches};
   }
-  return {read,configured,diagnostics:()=>[...engines].flatMap(([sportKey,e])=>{const status=e.diagnostics();return status?[{sportKey,...status}]:[];})};
+  return {read,get configured(){return isOn();},diagnostics:()=>[...engines].flatMap(([sportKey,e])=>{const status=e.diagnostics();return status?[{sportKey,...status}]:[];})};
 }

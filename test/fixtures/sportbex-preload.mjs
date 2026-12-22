@@ -1,0 +1,27 @@
+// Test helper only: stands in for Sportbex (trial address with a key header, and a paid address with no key).
+// Shapes copied from the real trial answers seen on Dec 22, 2026. Keys starting "bad" are refused. Each call is logged.
+import {appendFileSync} from 'node:fs';
+const spec=JSON.parse(process.env.SENA_TEST_SPORTBEX||'null'), log=process.env.SENA_TEST_SPORTBEX_LOG;
+const real=globalThis.fetch;
+const json=(b,s=200)=>new Response(JSON.stringify(b),{status:s,headers:{'content-type':'application/json'}});
+globalThis.fetch=async(url,options={})=>{
+  const u=new URL(String(url));
+  if(u.hostname!=='trial-api.sportbex.com'&&u.hostname!=='sportbex-paid.test')return real(url,options);
+  const key=options.headers?.['sportbex-api-key']||'';
+  if(log)appendFileSync(log,u.pathname+' '+(key?key.slice(-4):'-')+'\n');
+  if(u.hostname==='trial-api.sportbex.com'&&(!key||key.startsWith('bad')))return json({status:false,message:'Invalid API key'},401);
+  const p=u.pathname;
+  if(p==='/api/betfair/competition-list/4')return json([{competition:{id:'10957170',name:'Vijay Hazare Trophy'},competitionRegion:'IND',marketCount:39}]);
+  if(p==='/api/betfair/event-list/4/10957170')return json([{event:{id:'777',name:spec.home+' v '+spec.away,countryCode:'GB',timezone:'GMT',openDate:spec.time},isPremiumActive:'1',marketCount:3}]);
+  if(p==='/api/betfair/market-all-list/777')return json([
+    {marketId:'1.5',marketName:'Tied Match',event:{id:'777',openDate:spec.time},runners:[{selectionId:1,runnerName:'Yes'},{selectionId:2,runnerName:'No'}]},
+    {marketId:'1.9',competition:{id:'10957170'},event:{id:'777',name:spec.home+' v '+spec.away,openDate:spec.time},eventType:{id:'4',name:'Cricket'},marketName:'Match Odds',
+     runners:[{selectionId:11,runnerName:spec.home,handicap:0,sortPriority:1},{selectionId:22,runnerName:spec.away,handicap:0,sortPriority:2}],marketStartTime:spec.time}]);
+  if(p==='/api/betfair/listMarketBook'){
+    const ids=JSON.parse(options.body).marketIds;
+    return json({status:true,data:ids==='1.9'?[{marketId:'1.9',isMarketDataDelayed:false,status:'OPEN',inplay:true,numberOfRunners:2,runners:[
+      {selectionId:11,status:'ACTIVE',ex:{availableToBack:[{price:1.27,size:4388},{price:1.26,size:100}],availableToLay:[{price:1.28,size:10706},{price:1.29,size:5}]}},
+      {selectionId:22,status:'ACTIVE',ex:{availableToBack:[{price:4.6,size:103},{price:4.5,size:3719}],availableToLay:[{price:4.7,size:81},{price:4.8,size:1130}]}}]}]:[]});
+  }
+  return json({status:false},404);
+};

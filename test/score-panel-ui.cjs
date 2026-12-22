@@ -20,7 +20,8 @@ let over = 0, ball = 0, legal = 0;
 function push(t, opts = {}) {
   const wide = t === 'wd', lb = t === '1lb', wk = t === 'wk', runs = wide || lb ? 1 : wk ? 0 : +t;
   if (!wide) { ball++; legal++; }
-  const id = '2.' + over + '.' + (wide ? ball + 1 : ball) + (opts.re ? '.2' : '');
+  const prev = f.balls.at(-1), again = !wide && prev?.wide && prev.over === over && prev.ball === ball;
+  const id = '2.' + over + '.' + (wide ? ball + 1 : ball) + (again || opts.re ? '.2' : '');
   const row = { id, inning: 2, over, ball: wide ? ball + 1 : ball, runs, bruns: lb || wide ? 0 : runs, wide, noball: false, wicket: wk, four: runs === 4, six: runs === 6, batsman: striker, bowler, team: AWAY };
   if (lb) row.xtype = 'lb'; if (wk) { row.out = striker; row.kind = 'caught'; }
   f.balls.push(row); return row;
@@ -122,6 +123,25 @@ const journal = () => ({ journal: { started: true, ended: false, checkedAt: f.ch
     ok(await day.evaluate(() => document.documentElement.dataset.matchTheme === 'day'), 'score panel in Day mode');
     await wait(500); await day.screenshot({ path: OUT + '/07-score-panel-day.jpg', type: 'jpeg', quality: 72 });
     await phone.close();
+
+    // Super Admin: the live odds key field (paste once, never shown again)
+    const ownerToken = (await (await fetch(B + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: 'owner1', password }) })).json()).token;
+    const own = await browser.newContext({ ...devices['iPhone 13'], hasTouch: true });
+    await own.route(/espncdn|youtube|googlevideo|jsdelivr|unpkg|yorker99/, r => r.abort());
+    await own.addInitScript(t => { try { localStorage.setItem('sb_tok', t); } catch {} }, ownerToken);
+    const a = await own.newPage();
+    await a.goto(B + '/'); await a.waitForSelector('#tabs:not([hidden])', { timeout: 20000 });
+    await a.waitForSelector('#splash', { state: 'detached', timeout: 8000 }).catch(() => {});
+    await a.evaluate(() => S.go('admin'));
+    await a.waitForSelector('#odds-key', { timeout: 20000 });
+    await a.waitForFunction(() => /No key yet/.test(document.querySelector('#odds-key')?.textContent || ''), null, { timeout: 15000 });
+    ok(await a.$eval('#odds-key-input', e => e.type === 'password'), 'Super Admin sees the live odds key field; the key is typed hidden');
+    await a.waitForFunction(() => /Not connected/.test(document.querySelector('#sportbex')?.textContent || ''), null, { timeout: 15000 });
+    ok(await a.$eval('#sportbex-key', e => e.type === 'password'), 'Super Admin sees the Sportbex field first; the key is typed hidden');
+    ok(await a.$eval('#sportbex-base', e => e.value === 'https://trial-api.sportbex.com'), 'Sportbex address is filled in for the trial');
+    await a.$eval('#sportbex', e => { e.scrollIntoView({ block: 'start' }); window.scrollBy(0, -90); }); await wait(300);
+    await a.screenshot({ path: OUT + '/08-super-admin-odds-key.jpg', type: 'jpeg', quality: 72 });
+    await own.close();
     console.log('pictures in ' + OUT);
   } finally { await browser?.close(); srv.kill(); up.close(); }
 })().catch(e => { console.error(e); process.exit(1); });
