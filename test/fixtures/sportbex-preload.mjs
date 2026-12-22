@@ -23,7 +23,7 @@ globalThis.fetch=async(url,options={})=>{
       {selectionId:11,status:'ACTIVE',ex:{availableToBack:[{price:1.27,size:4388},{price:1.26,size:100}],availableToLay:[{price:1.28,size:10706},{price:1.29,size:5}]}},
       {selectionId:22,status:'ACTIVE',ex:{availableToBack:[{price:4.6,size:103},{price:4.5,size:3719}],availableToLay:[{price:4.7,size:81},{price:4.8,size:1130}]}}]}]:[]});
   }
-  if(p==='/api/betfair/fancy-bookmaker-odds/777')return json({bookmaker:[],fancy:[
+  if(p==='/api/betfair/fancy-bookmaker-odds/777')return json({bookmaker:[{mid:'9001',mname:'Bookmaker',sid:'1',nat:spec.home,b1:'45',bs1:'100',l1:'48',ls1:'100',s:'ACTIVE'},{mid:'9001',mname:'Bookmaker',sid:'2',nat:spec.away,b1:'190',bs1:'100',l1:'210',ls1:'100',s:'ACTIVE'}],fancy:[
     {RunnerName:'6 over runs '+(spec.code||'HOME'),LayPrice1:'48',LaySize1:'100',BackPrice1:'49',BackSize1:'100',GameStatus:'',SelectionId:'301',gtype:'session'},
     JSON.stringify({RunnerName:'10 over runs '+(spec.code||'HOME'),LayPrice1:'79',LaySize1:'110',BackPrice1:'79',BackSize1:'90',GameStatus:'',SelectionId:'302',gtype:'session'}),
     {RunnerName:'20 over runs '+(spec.code||'HOME'),LayPrice1:'0',LaySize1:'0',BackPrice1:'0',BackSize1:'0',GameStatus:'Ball Running',SelectionId:'303',gtype:'session'},

@@ -800,3 +800,9 @@ html[data-match-theme=day] .wa-options button,html[data-match-theme=day] .wa-qui
 .fancy-view .fx.no{background:#f9c9d4}.fancy-view .fx.yes{background:#b9dcff}
 .fancy-view .run.susp .fx{opacity:.45}
 .fancy-view .fancy-state{display:block;font-size:11px;color:#f5a524;font-weight:700}
+/* Super Admin: declare Fancy results */
+.fancy-declare .fd-row{display:grid;grid-template-columns:1fr 64px auto auto;gap:6px;align-items:center;padding:8px 10px;border-top:1px solid #ffffff14}
+.fancy-declare .fd-row .n small{display:block;font-size:11px;color:var(--mu);font-weight:600}
+.fancy-declare .fd-runs{width:64px;padding:6px;border-radius:8px;border:1px solid #ffffff30;background:transparent;color:inherit;text-align:center}
+.fancy-declare .fd-done{grid-column:2/5;text-align:right;color:var(--good,#22c55e)}
+.fancy-pick .fancy-state{display:block;font-size:11px;color:#f5a524;font-weight:700}

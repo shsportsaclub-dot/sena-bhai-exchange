@@ -52,6 +52,23 @@ export function sportbexFancy(raw){
   return out.slice(0,60);
 }
 
+// Bookmaker rows from the same feed: one row per team with a back and lay rate per 100 points.
+// Rates come either per 100 (45), as a fraction (0.45) or as decimal odds (1.45); all become per 100.
+export function sportbexBookmaker(raw){
+  const list=Array.isArray(raw?.bookmaker)?raw.bookmaker:Array.isArray(raw?.data?.bookmaker)?raw.data.bookmaker:[];
+  const per100=v=>{const t=String(v??'').trim(),n=Number(t);if(!t||!Number.isFinite(n)||n<=0)return null;
+    const r=n<1?n*100:t.includes('.')&&n<10?(n-1)*100:n;return r>0&&r<10000?Math.round(r*100)/100:null;};
+  const out=[];
+  for(const item of list){
+    let r=item;if(typeof r==='string'){try{r=JSON.parse(r);}catch{continue;}}
+    if(!r||typeof r!=='object')continue;
+    const name=String(r.nat??r.RunnerName??'').trim();if(!name||name.length>80)continue;
+    const back=per100(r.b1),lay=per100(r.l1),status=String(r.s??'').trim();
+    out.push({n:name,back,lay,susp:!!status&&!/^(active|open)$/i.test(status)||back==null&&lay==null,status:status||null,market:String(r.mname??'Bookmaker').trim().slice(0,60)});
+  }
+  return out.slice(0,10);
+}
+
 export function createSportbexFeed({base,key='',sport='cricket',ahead=sport==='cricket'?7*86400_000:6*3600_000,fetchImpl=fetch,now=Date.now}={}){
   const root=sportbexBase(typeof base==='function'?base():base), sportId=SPORTBEX_SPORTS[sport];
   const headers={accept:'application/json',...(key?{'sportbex-api-key':key}:{})};
@@ -124,8 +141,9 @@ export function createSportbexFeed({base,key='',sport='cricket',ahead=sport==='c
     const id=eventFor(names,time);if(!id)return {state:'no-event',rows:[]};
     const hit=fancyCache.get(id);if(hit&&at-hit.at<FANCY_TTL)return hit.answer;
     let answer;
-    try{const raw=await get('/api/betfair/fancy-bookmaker-odds/'+encodeURIComponent(id));const rows=sportbexFancy(raw);
-      answer={state:rows.length?'ok':'empty',rows,at};}
+    try{const raw=await get('/api/betfair/fancy-bookmaker-odds/'+encodeURIComponent(id));const rows=sportbexFancy(raw),bookmaker=sportbexBookmaker(raw);
+      const b0=(Array.isArray(raw?.bookmaker)?raw.bookmaker:[])[0];
+      answer={state:rows.length?'ok':'empty',rows,bookmaker,rawBook:b0&&typeof b0==='object'?{b1:b0.b1,l1:b0.l1,s:b0.s,nat:b0.nat}:null,at};}
     catch(e){answer={state:'error',httpStatus:e?.status??null,rows:[],at};}
     fancyCache.set(id,{at,answer});
     for(const [k,v] of fancyCache)if(at-v.at>60_000)fancyCache.delete(k);

@@ -15,3 +15,21 @@ test('fancy rows read objects and JSON-text rows; NO is the lay line, YES the ba
   assert.deepEqual(sportbexFancy({ data: { fancy: [] } }), []);
   assert.deepEqual(sportbexFancy(null), []);
 });
+
+import { sportbexBookmaker } from '../sportbex-feed.mjs';
+import { settleExchangeFancy, pointsQuote } from '../public/rates.mjs';
+test('bookmaker rates become per 100 whether sent as 45, 0.45 or 1.45', () => {
+  const rows = sportbexBookmaker({ bookmaker: [{ nat: 'A', b1: '45', l1: '48', s: 'ACTIVE' }, { nat: 'B', b1: '0.45', l1: '1.48', s: 'SUSPENDED' }] });
+  assert.deepEqual(rows.map(r => [r.n, r.back, r.lay, r.susp]), [['A', 45, 48, false], ['B', 45, 48, true]]);
+});
+test('exchange fancy: YES wins at or above the line at its rate; NO wins below; void returns the points', () => {
+  const yes = { type: 'fancy', kind: 'yes', line: 49, rate: 90, stake: 1000 }, no = { type: 'fancy', kind: 'no', line: 49, rate: 110, stake: 1000 };
+  assert.deepEqual(pointsQuote(yes), { risk: 1000, win: 900 });
+  assert.deepEqual(pointsQuote(no), { risk: 1100, win: 1000 });
+  assert.equal(settleExchangeFancy(yes, { runs: 49 }), 900);
+  assert.equal(settleExchangeFancy(yes, { runs: 48 }), -1000);
+  assert.equal(settleExchangeFancy(no, { runs: 48 }), 1000);
+  assert.equal(settleExchangeFancy(no, { runs: 49 }), -1100);
+  assert.equal(settleExchangeFancy(no, { void: true }), 0);
+  assert.equal(settleExchangeFancy(no, null), null);
+});
