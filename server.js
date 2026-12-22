@@ -985,6 +985,10 @@ const providersInfo = () => {
       state:!c?.key?'off':i.coolingUntil?'limit reached':c.check&&!c.check.ok?'key not accepted yet ('+(c.check.status??'no answer')+')':'ok',lastStatus:i.lastStatus??null,calls:i.calls??0});}
   return {providers:list,matchOdds:marketOddsTab.active(),fancy:lastFancySource};
 };
+// Which companies are connected and working (never the keys): at start, after a save, and every 15 minutes
+const logProviders = why => { try { const i=providersInfo(); console.info('SENA_PROVIDERS '+JSON.stringify({why,matchOdds:i.matchOdds,fancy:i.fancy,
+  list:i.providers.map(p=>({id:p.id,on:p.on,state:p.state,remaining:p.remaining??undefined,lastStatus:p.lastStatus??undefined,calls:p.calls||undefined}))})); } catch {} };
+setTimeout(()=>logProviders('start'),20_000).unref(); setInterval(()=>logProviders('timer'),900_000).unref();
 R['GET /api/admin/odds-providers'] = superOnly(() => [200, providersInfo()]);
 R['POST /api/admin/odds-providers'] = superOnly(async (me, b) => {
   const id=typeof b.id==='string'?b.id:'';if(!PROVIDERS[id])return [400,{error:'Unknown odds company'}];
@@ -992,7 +996,7 @@ R['POST /api/admin/odds-providers'] = superOnly(async (me, b) => {
   const key=typeof b.key==='string'?b.key.trim():'';if(!/^[\x21-\x7e]{8,200}$/.test(key))return [400,{error:'Paste the whole API key'}];
   const check=await PROVIDERS[id].make({key}).check().catch(()=>({ok:false,status:null}));
   db.providers??={};db.providers[id]={key,savedAt:Date.now(),check:{ok:!!check.ok,status:check.status??null,at:Date.now()}};providerFeeds.delete(id);
-  return await flush() ? [200, providersInfo()] : [503, {error:'Storage unavailable; not saved'}];
+  const ok=await flush(); logProviders('saved '+id); return ok ? [200, providersInfo()] : [503, {error:'Storage unavailable; not saved'}];
 });
 R['POST /api/admin/sportbex'] = superOnly(async (me, b) => {
   if (b.remove === true) { delete db.sportbex; return await flush() ? [200, sportbexInfo()] : [503, {error:'Storage unavailable; not removed'}]; }
