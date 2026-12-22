@@ -74,6 +74,9 @@ const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); console.log('ok 
     ok(await f.evaluate(() => !document.querySelector('#tag').hidden && /TEST CHANNEL/.test(document.querySelector('#tag').textContent)), 'test channel shows the TEST CHANNEL tag');
     await p.waitForTimeout(500); await p.screenshot({ path: OUT + '/6-test-channel.png' });
     await p.evaluate(() => S.openSport('x:football:704501'));
+    const matchTv=p.getByRole('switch',{name:'Live TV'});
+    await matchTv.waitFor();ok(await matchTv.getAttribute('aria-checked')==='false','attached channel does not play on match opener');
+    await matchTv.click();
     f = await playing(p); ok(!!f, 'football match Live TV plays its attached channel');
     ok(await f.evaluate(() => document.querySelector('#tag').hidden), 'the match shows no test tag');
     await p.waitForTimeout(500); await p.screenshot({ path: OUT + '/7-match-attached-channel.png' });

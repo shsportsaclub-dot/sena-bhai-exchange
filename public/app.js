@@ -36,7 +36,7 @@ let accountsError = '';
 let review = { match: null, bets: [], nextBefore: null, busy: false, error: '' }, reviewSeq = 0;
 let reviewFeed = null;
 let oddsRequest = 0, ODDS = {busy:false,data:null,error:false,retryReady:false};
-const st = { tab: 'home', filter: null, mid: null, tv: true };
+const st = { tab: 'home', filter: null, mid: null, tv: false };
 let pendingWrites = 0;
 const ODDS_CHANGED_NOTICE='Odds changed. No bet placed. Select the new odds and place again.';
 let oddsChangeNoticeId=null;
@@ -542,7 +542,7 @@ function scoreBannerHTML(m){
 
 /* ---------- navigation ---------- */
 function go(tab, f) { if (ME?.helplineLocked&&tab!=='admin')return; if (tab === 'arcade' || (['admin','review'].includes(tab) && !management()) || (management() && !['admin','review','ledger','board','odds','tv','rules'].includes(tab)) || (GUEST && !['home','bets','ledger','rules'].includes(tab))) return; if(tab!=='admin'&&st.tab==='admin')NEWCRED=null; st.tab = tab; if (tab === 'odds') ODDS = {busy:true,data:null,error:false,retryReady:false}; if(tab==='bets') {if(f==null)BETS_PAGE={};st.betFilter=['open','settled'].includes(f)?f:'all';} else if (tab === 'home') st.filter = f ?? null; if (tab !== 'match') { st.mid = null; CUR = null; } slipClose(); render(); scrollTo(0, 0); if (tab === 'home' || tab === 'review') loadList(); if (GUEST) return; if (tab === 'bets') bets(); if (tab === 'board') board(); if (tab === 'admin') admin(); if (tab === 'ledger') loadLedger(); if (tab === 'odds') loadOdds(); }
-function open(id) { if (management()) return; if(oddsChangeNoticeId!==id)oddsChangeNoticeId=null; matchOddsRefresh=null; USED=0; slipClose(); matchViewEpoch++; st.virtual = false; st.tv = true; st.tab = 'match'; st.mid = id; CUR = null; activeBallBanner = null; render(); scrollTo(0, 0); return loadMatch(); }
+function open(id) { if (management()) return; if(oddsChangeNoticeId!==id)oddsChangeNoticeId=null; matchOddsRefresh=null; USED=0; slipClose(); matchViewEpoch++; st.virtual = false; st.tv = false; st.tab = 'match'; st.mid = id; CUR = null; activeBallBanner = null; render(); scrollTo(0, 0); return loadMatch(); }
 async function openHomeQuote(event, button) {
   event.stopPropagation();
   if (GUEST || ME?.role !== 'user' || !TOKEN) return;
@@ -713,10 +713,10 @@ function oddsV() {
   const matches=(d?.matches??[]).map(m=>{
     const fixture=LIST.find(f=>f.id===m.id);
     const teams=(m.teams??[]).slice(0,2).map(n=>fixture?.teams?.find(t=>t.n===n)??{n});
-    const quoteMatch={...fixture,teams,marketOdds:m};
-    const quoted=teams.some(t=>mcQuote(quoteMatch,t.n,now));
+    const quoteMatch={...fixture,teams,marketOdds:m,oddsAvailable:Array.isArray(m.runners),oddsExpiresAt:m.expiresAt};
+    const quotes=compactMarketQuotes(quoteMatch,now);
     return `<article class="card market-odds-card"><h3>${esc(teams.map(t=>t.n).join(' vs '))}</h3><p class="sub">${esc(oddsDate(m.startTime))}</p>
-      ${mcTeamPair(quoteMatch,now)}<p class="sub">${quoted?'Source update: '+esc(oddsDate(m.updatedAt)):'Odds unavailable'}</p></article>`;
+      ${mcTeamPair(quoteMatch,now,isClosed(quoteMatch)?null:quotes)}<p class="sub">${isClosed(quoteMatch)?'Odds closed':!quotes.length?'Match Odds · Suspended':m.susp?'Match Odds · Suspended · Source update: '+esc(oddsDate(m.updatedAt)):'Source update: '+esc(oddsDate(m.updatedAt))}</p></article>`;
   }).join('');
   return `${text}${(ODDS.error||d?.configured)?action:''}<p class="sub" role="status">${esc(status)}</p>${matches}`;
 }
@@ -997,7 +997,7 @@ document.addEventListener?.('keydown',e=>{
 function matchTvDock(m, frame, placeholder){
   const player=frame?frame.replace(/^(<div class="tvbox[^"]*">)/,'$1<div class="tv-screen">')
     .replace('</iframe></div>','</iframe><button type="button" class="match-tv-full" aria-pressed="false" onclick="S.tvFullView(this)">⛶ Full view</button></div></div>'):'';
-  return `<aside class="match-tv-dock${player?' is-playing':''}" data-tv-match="${esc(m.id)}" aria-label="Match Live TV"><div class="tvbar"><span>📺 Live TV</span><button class="sw ${st.tv ? 'on' : ''}" type="button" aria-label="Live TV" role="switch" aria-checked="${st.tv}" onclick="S.claimTv()"><i></i></button></div>${player||placeholder}</aside>`;
+  return `<aside class="match-tv-dock${player?' is-playing':''}" data-tv-match="${esc(m.id)}" aria-label="Match Live TV"><div class="tvbar"><button class="match-tv-toggle" type="button" aria-label="Live TV" role="switch" aria-checked="${st.tv}" onclick="S.claimTv()"><span>📺 Live TV</span><span class="sw ${st.tv ? 'on' : ''}" aria-hidden="true"><i></i></span></button></div>${player||placeholder}</aside>`;
 }
 function ballTimelineV(m){
   const rows=Array.isArray(m.ballTimeline)?m.ballTimeline:[];
@@ -1350,6 +1350,7 @@ function reviewMatch(id) {
   if (!management() || st.tab !== 'review') return;
   const match = LIST.find(m => m.id === id && !m.demo);
   if (!match) return;
+  st.tv=false;
   review = { match, bets: [], nextBefore: null, busy: false, error: '' };
   reviewFeed = { id, detail: null, busy: false, error: false };
   scrollTo(0, 0);
@@ -1534,6 +1535,11 @@ function reviewPlacementTotals(summary){
     ${!summary?`<p class="sub">${review.error?'Placement records unavailable.':'Loading placement records…'}</p>`:!summary.count?'<p class="sub">No placements recorded for this match.</p>':`<p><b>${fmt(summary.points)} points</b> · ${fmt(summary.count)} ${summary.count===1?'placement':'placements'}</p>`+
     show('Match points',rows.filter(r=>r.type!=='fancy'))+show('Fancy / Session',rows.filter(r=>r.type==='fancy'))}</section>`;
 }
+function reviewMatchTv(m,current){
+  const frame=st.tv?approvedIptvFrame(current?.error?null:current?.detail):'';
+  const fallback=st.tv&&!frame?officialBroadcast(m)||'<p class="sub">No authorized TV stream is attached to this match.</p>':'';
+  return matchTvDock(m,frame,fallback);
+}
 function reviewLivePanel(m) {
   const current = reviewFeed?.id === m.id ? reviewFeed : null;
   const detail = current?.detail ?? m;
@@ -1541,7 +1547,7 @@ function reviewLivePanel(m) {
   return `<section id="review-summary" tabindex="-1" aria-label="Match score"><h2>Match score</h2>${board}
     <p class="sub">${esc(detail.status || '')}${current?.error ? ' · Updates unavailable' : ''}</p>${!isClosed(detail)?teamOutcomePanel(current?.error?null:current?.teamOutcomes,true,current?.error?{...detail,oddsAvailable:false}:detail):''}${ballTimelineV(detail)}</section>
     ${reviewPlacementTotals(current?.placementSummary??review.summary)}
-    ${isClosed(detail) ? '' : approvedIptvFrame(current?.error ? null : current?.detail) || officialBroadcast(m)}
+    ${isClosed(detail)||/\btest\b/i.test(detail.fmt)?'':reviewMatchTv(m,current)}
     <div id="review-rates" tabindex="-1">${matchVisibilityControl(detail)}${matchSuspensionControl(detail)}${reviewOdds(current?.error ? null : detail, detail.oddsSource)}</div>`;
 }
 const reviewClock = new Intl.DateTimeFormat('en-IN', { timeZone:'Asia/Kolkata', day:'2-digit', month:'short', year:'numeric', hour:'numeric', minute:'2-digit', second:'2-digit', hour12:true });
@@ -1806,7 +1812,7 @@ async function loadTvChannels(){
   catch(e){TVCH.error=e.message;TVCH.list=TVCH.list||[];}
   if(st.tab==='tv')render();
 }
-function tvChannels(){const d=$('#sport-drawer');if(d)d.open=false;st.tv=true;go('tv');loadTvChannels();}
+function tvChannels(){const d=$('#sport-drawer');if(d)d.open=false;st.tv=false;go('tv');loadTvChannels();}
 function tvPick(id){if(!TVCH.list?.some(c=>c.id===id))return;TVCH.sel=id;st.tv=true;render();scrollTo(0,0);}
 const chGroups=list=>{const g=new Map();for(const c of list){const k=c.group||'Channels';if(!g.has(k))g.set(k,[]);g.get(k).push(c);}return [...g];};
 function tvChannelsV(){
@@ -2127,7 +2133,7 @@ function sideOpenMatch(id){
   return open(id);
 }
 async function openSport(id){
-  slipClose();st.virtual=false;st.tv=true;st.tab='smatch';st.mid=id;SMATCH=null;render();scrollTo(0,0);
+  slipClose();st.virtual=false;st.tv=false;st.tab='smatch';st.mid=id;SMATCH=null;render();scrollTo(0,0);
   return loadSportMatch();
 }
 async function loadSportMatch(){

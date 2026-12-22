@@ -419,7 +419,10 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,body *::-webkit-scrollbar{displa
 /* Live TV keeps its own player; the original score and market flow scrolls separately. */
 .match-tv-dock{min-width:0}
 .match-tv-dock.is-playing{position:sticky;top:0;z-index:22;background:var(--bg);padding-bottom:5px}
-.match-tv-dock .tvbar{margin-bottom:4px}
+.match-tv-dock .tvbar{margin-bottom:4px;padding:0}
+.match-tv-toggle{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:44px;padding:7px 12px;color:inherit;font:inherit;text-align:left;border-radius:12px}
+.match-tv-toggle .sw{display:block;flex:0 0 44px}
+.match-tv-toggle:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
 .match-tv-dock .tvbox{position:relative;aspect-ratio:16/9;max-height:38svh;margin-bottom:0}
 .match-tv-details{min-width:0}
 .match-tv-dock .tv-screen{position:absolute;inset:0;background:#000}
