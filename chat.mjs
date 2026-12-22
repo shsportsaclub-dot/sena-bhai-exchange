@@ -48,7 +48,8 @@ export function roomsOf(db, u) {
     for (const x of Object.values(db.users)) if (x.id !== u.id && live(x) && chatManager(db, x)?.id === u.id) out.push({ id: roomId(u, x), manager: u, member: x, peer: x });
   return out;
 }
-const unreadFor = (room, uid) => room ? room.msgs.filter(m => m.from !== uid && !m.sys && m.at > (room.seen?.[uid] || 0)).length : 0;
+// Bot replies are not unread for anyone, except the requests the bot hands to the Admin (refill, return, new account, issue).
+const unreadFor = (room, uid) => room ? room.msgs.filter(m => m.from !== uid && !m.sys && (!m.bot || (m.request && m.member !== uid)) && m.at > (room.seen?.[uid] || 0)).length : 0;
 const cleanText = s => String(s ?? '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').replace(/\n{4,}/g, '\n\n\n').trim();
 /** List for the chat screen. whatsapp(peer) gives a wa.me link or null. */
 export function chatList(db, u, { whatsapp = () => null, online = () => false } = {}) {
@@ -59,7 +60,7 @@ export function chatList(db, u, { whatsapp = () => null, online = () => false } 
       peer: { id: r.peer.id, name: r.peer.name || r.peer.id, role: r.peer.role, online: online(r.peer.id), blocked: !!r.peer.blocked },
       mine: r.member.id === u.id,
       whatsapp: whatsapp(r.peer),
-      last: last ? { text: last.text, at: last.at, from: last.from, sys: !!last.sys } : null,
+      last: last ? { text: last.text, at: last.at, from: last.from, sys: !!last.sys, ...(last.bot ? { bot: true } : {}) } : null,
       unread: unreadFor(room, u.id),
       peerSeen: room?.seen?.[r.peer.id] || 0
     };
@@ -76,7 +77,7 @@ export function readRoom(db, u, id, { delivered = () => 0 } = {}) {
   if (room && newest > (room.seen?.[u.id] || 0)) { room.seen ??= {}; room.seen[u.id] = newest; changed = true; }
   return {
     room: { id, peer: { id: r.peer.id, name: r.peer.name || r.peer.id, role: r.peer.role, blocked: !!r.peer.blocked }, mine: r.member.id === u.id },
-    msgs: msgs.map(m => ({ id: m.id, from: m.from, text: m.text, at: m.at, ...(m.sys ? { sys: true } : {}) })),
+    msgs: msgs.map(m => ({ id: m.id, from: m.from, text: m.text, at: m.at, ...(m.sys ? { sys: true } : {}), ...(m.bot ? { bot: true, lang: m.lang, ...(m.options ? { options: m.options } : {}), ...(m.request ? { request: m.request } : {}) } : {}) })),
     peerSeen: room?.seen?.[r.peer.id] || 0,
     peerGot: Math.max(delivered(r.peer.id) || 0, room?.seen?.[r.peer.id] || 0),
     changed
@@ -117,3 +118,15 @@ export function dropRooms(db, accountId) {
   if (!db.chats) return;
   for (const id of Object.keys(db.chats)) { const [a, b] = id.split(SEP); if (a === accountId || b === accountId) delete db.chats[id]; }
 }
+/** Adds the auto-reply bot's messages to a room (see chat-bot.mjs). */
+export function addBotMessages(db, id, member, reply, now = Date.now(), newId = () => Math.random().toString(36).slice(2)) {
+  const room = store(db, id);
+  let at = Math.max(now, (room.msgs.at(-1)?.at || 0) + 1);
+  for (const x of reply.replies) {
+    room.msgs.push({ id: newId(), from: '~bot', bot: true, member: member.id, text: String(x.text).slice(0, 1200), at: at++, lang: reply.lang,
+      ...(x.options?.length ? { options: x.options.slice(0, 8) } : {}), ...(x.request ? { request: x.request } : {}), ...(x.handover ? { handover: true } : {}) });
+  }
+  room.bot = reply.state;
+  if (room.msgs.length > CHAT_KEEP) room.msgs.splice(0, room.msgs.length - CHAT_KEEP);
+}
+export const roomBot = (db, id) => peek(db, id)?.bot || null;

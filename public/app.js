@@ -243,7 +243,7 @@ async function boot(notice = '') {
     $('#sign-in-code-entry').disabled=true;$('#sign-in-code-entry').value='';
     if(hide){needsPin=false;$('#player-sign-in-pin').hidden=true;}
   };
-  const credentials=()=>({id:$('#uid').value,password:$('#pw').value});
+  const credentials=()=>({id:$('#uid').value,password:$('#pw').value,device:deviceId()});
   const submit=async (generate=false)=>{
     if(busy||(!need&&generate&&!needsPin))return;
     if(!need&&needsPin&&!generate&&(!pinTicket||!/^\d{6}$/.test($('#sign-in-code-entry').value.trim()))){
@@ -259,6 +259,7 @@ async function boot(notice = '') {
       const j=need?await api('/api/setup',{...body,name:$('#nm').value}):
         await api('/api/login',{...body,flow:'browser',...(generate?{generatePin:true}:pinTicket?{pinTicket,pin:$('#sign-in-code-entry').value.trim()}:{})});
       if(epoch!==edited)return;
+      if(j.needsWhatsApp&&!j.token&&!need){whatsAppCheck(j);return;}
       if(j.needsPin&&!j.token&&!need){
         needsPin=true;$('#player-sign-in-pin').hidden=false;
         if(generate&&j.pinTicket&&/^\d{6}$/.test(j.pin)){
@@ -293,6 +294,42 @@ async function boot(notice = '') {
   }
 
 }
+/* ---------- WhatsApp check before any page opens (Admin and Player; not the Super Admin) ---------- */
+function deviceId(){
+  let d=ls.get('dev');
+  if(!/^[A-Za-z0-9_-]{16,80}$/.test(d||'')){const a=new Uint8Array(24);if(globalThis.crypto?.getRandomValues)globalThis.crypto.getRandomValues(a);else for(let i=0;i<a.length;i++)a[i]=Math.floor(Math.random()*256);d=Array.from(a,b=>b.toString(16).padStart(2,'0')).join('');ls.set('dev',d);}
+  return d;
+}
+let waPoll=null;
+function whatsAppCheck(j){
+  clearTimeout(waPoll);
+  const who=j.approver?esc(j.approver.name)+(j.approver.role==='super'?' (Super Admin)':' (Admin)'):'your Admin';
+  const back='<button type="button" class="btn ghost" id="wa-back">Back to Login</button>';
+  if(j.reason==='no-number'){
+    $('#view').innerHTML=`<div class="login wa-verify"><img src="logo.png?art=seena-exchange-v3" alt=""><h2>WhatsApp number needed</h2><p>Your WhatsApp number is not registered yet. Ask ${who} to add your WhatsApp number to your ID, then log in again.</p>${back}</div>`;
+    $('#wa-back').onclick=()=>boot();return;
+  }
+  const url=typeof j.waUrl==='string'&&/^https:\/\/wa\.me\/[1-9]\d{7,14}\?text=[^\s]+$/.test(j.waUrl)?j.waUrl:null;
+  $('#view').innerHTML=`<div class="login wa-verify"><img src="logo.png?art=seena-exchange-v3" alt=""><h2>Verify on WhatsApp</h2>
+    <p class="sub">One-time check for this phone. Sena Bhai opens after ${who} approves it.</p>
+    <div class="wa-code" aria-label="Your code">${esc(String(j.code).replace(/(\d{3})(\d{3})/,'$1 $2'))}</div>
+    ${url?`<a class="wa-send-code" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Send code on WhatsApp</a>`:`<p class="err">${who} has not added a WhatsApp number yet. Tell them this code.</p>`}
+    <ol class="wa-steps"><li>Tap <b>Send code on WhatsApp</b>. WhatsApp opens from your number ${esc(j.from||'')} with the code typed in.</li><li>Press <b>Send</b> in WhatsApp.</li><li>Wait here. This page opens by itself when ${who} enters the code.</li></ol>
+    <p id="wa-wait" class="sub" role="status">Waiting for approval…</p>${back}</div>`;
+  $('#wa-back').onclick=()=>{clearTimeout(waPoll);boot();};
+  const ticket=j.ticket,until=j.expiresAt;
+  const tick=async()=>{
+    if(!$('#wa-wait'))return;
+    try{
+      const r=await api('/api/whatsapp-check',{ticket,device:deviceId()},false);
+      if(r.token){TOKEN=r.token;const m=await api('/api/me',undefined,false);ls.set('tok',TOKEN);ME=m.me;SET=m.settings;HELPLINE=safeHelpline(m.helplineUrl);setIdleClock(m);start();toast('WhatsApp verified. This phone stays verified until Logout.');return;}
+      const left=Math.max(0,Math.round((until-Date.now())/1000));
+      $('#wa-wait').textContent='Waiting for approval… code valid for '+Math.floor(left/60)+':'+String(left%60).padStart(2,'0');
+    }catch(e){if($('#wa-wait')){$('#wa-wait').textContent=e.message;$('#wa-wait').className='err';}if(e.status&&e.status!==503)return;}
+    waPoll=setTimeout(tick,3000);
+  };
+  waPoll=setTimeout(tick,1500);
+}
 function showGuest() {
   if (TOKEN || ME) return;
   GUEST = true;
@@ -313,11 +350,11 @@ function exitGuest() {
   if (new URLSearchParams(location.search).get('demo') === '1') { location.assign(location.pathname); return; }
   boot();
 }
-function logout(notice = '') { paintTechTicker([]); HELPLINE=null; CHAT.stop(); stopPointNotices(); $('#wal').open = false; resetArcade(); sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; PW_LATER = false; pendingGrants.clear(); ledger={entries:[],accounts:[]};ledgerSeq++; NEWCRED = null; BETS = []; BETS_PAGE={}; betsRequest++; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; accountsError = ''; review = { match: null, bets: [] }; reviewFeed = null; reviewSeq++; TOKEN = null; ME = null; ls.set('tok', null); $('#sport-drawer').open = false; $('#sport-drawer').hidden = $('#mc-theme').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
+function logout(notice = '') { paintTechTicker([]); HELPLINE=null; CHAT.stop(); clearTimeout(waPoll); WAREQ = { requests: [], myWhatsApp: '' }; BOTCFG = null; stopPointNotices(); $('#wal').open = false; resetArcade(); sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; PW_LATER = false; pendingGrants.clear(); ledger={entries:[],accounts:[]};ledgerSeq++; NEWCRED = null; BETS = []; BETS_PAGE={}; betsRequest++; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; accountsError = ''; review = { match: null, bets: [] }; reviewFeed = null; reviewSeq++; TOKEN = null; ME = null; ls.set('tok', null); $('#sport-drawer').open = false; $('#sport-drawer').hidden = $('#mc-theme').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
 function start() {
   if($('#profile-photo-status'))$('#profile-photo-status').textContent='';
   $('#account-signout').textContent = 'Logout';
-  $('#account-signout').onclick = () => logout();
+  $('#account-signout').onclick = () => { ls.set('dev', null); logout(); }; // Logout ends this phone's WhatsApp check too
   $('#manage-accounts').onclick = () => {
     if (ME?.role !== 'super' && ME?.role !== 'admin') return;
     $('#wal').open = false;
@@ -1666,6 +1703,7 @@ async function admin() {
     const data = await api('/api/admin/users');
     if (epoch !== sessionEpoch || !management()) return;
     ADM = data;
+    await Promise.all([loadWaLogins(), BOTCFG ? null : loadBot()]);
     if (st.tab !== 'admin') return;
     render();
   } catch (e) {
@@ -1730,10 +1768,79 @@ function focusCredential(){
   const card=$('#credential-result');
   card?.focus?.({preventScroll:true});card?.scrollIntoView?.({block:'start'});
 }
+/* ---------- WhatsApp login requests, Super Admin's own number, chat bot editor ---------- */
+let WAREQ = { requests: [], myWhatsApp: '' }, BOTCFG = null, botLang = 'en';
+async function loadWaLogins(){
+  try{const j=await api('/api/admin/whatsapp-logins');const changed=JSON.stringify(j.requests)!==JSON.stringify(WAREQ.requests);WAREQ=j;return changed;}catch{return false;}
+}
+async function loadBot(){ try{BOTCFG=await api('/api/admin/bot');}catch{BOTCFG=null;} }
+setInterval(async()=>{ if(!management()||st.tab!=='admin'||document.hidden||ME?.helplineLocked)return; const typing=document.activeElement?.closest?.('#wa-logins,#bot-editor'); if(await loadWaLogins()&&!typing)render(); },6000);
+function waLoginsV(){
+  const rows=WAREQ.requests||[];
+  const mine=ME.role==='super'?`<div class="form" id="my-whatsapp"><label for="my-wa">My WhatsApp number (Admins send their login code here)</label><div class="two"><input id="my-wa" type="tel" value="${esc(WAREQ.myWhatsApp||'')}" placeholder="10 digits or + country code"><button class="mini-btn" type="button" onclick="S.adm.myWhatsApp(this)">Save</button></div></div>`:'';
+  return `<section class="form wa-logins" id="wa-logins" aria-labelledby="wa-logins-title"><h3 id="wa-logins-title">WhatsApp login requests ${rows.length?`<em class="wa-badge">${rows.length}</em>`:''}</h3>
+    <p class="sub">When someone logs in on a new phone, their code arrives in your WhatsApp. Check the message came from the number shown, type the code and approve.</p>
+    ${rows.length?rows.map(r=>`<div class="wa-login-row" data-wa-request="${esc(r.id)}"><b>${esc(r.name)}</b> <span class="sub">${esc(r.uid)} · ${r.role==='admin'?'Admin':'Player'} · from ${esc(r.mobile)} · ${esc(new Date(r.at).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'}))}</span>
+      <div class="two"><input inputmode="numeric" maxlength="7" placeholder="6-digit code" aria-label="Code from WhatsApp for ${esc(r.name)}" id="wa-code-${esc(r.id)}"><span><button class="mini-btn" type="button" onclick="S.adm.waLogin(this,'${esc(r.id)}','approve')">Approve</button> <button class="mini-btn red" type="button" onclick="S.adm.waLogin(this,'${esc(r.id)}','decline')">Decline</button></span></div></div>`).join(''):'<p class="sub">No login is waiting.</p>'}
+  </section>${mine}`;
+}
+S.adm.waLogin=async(button,id,action)=>{
+  const code=$('#wa-code-'+id)?.value||'';
+  if(action==='approve'&&!/^\d{3}\s?\d{3}$/.test(code.trim()))return toast('Type the 6-digit code from their WhatsApp message');
+  button.disabled=true;
+  try{await api('/api/admin/whatsapp-login',{id,action,code});toast(action==='approve'?'Approved. Their phone opens now.':'Declined.');await loadWaLogins();render();}
+  catch(e){toast(e.message);await loadWaLogins();render();}
+};
+S.adm.myWhatsApp=async button=>{
+  button.disabled=true;
+  try{const j=await api('/api/admin/my-whatsapp',{mobile:$('#my-wa').value});ME=j.me;await loadWaLogins();render();toast('WhatsApp number saved');}
+  catch(e){toast(e.message);button.disabled=false;}
+};
+function botEditorV(){
+  if(!BOTCFG||!Array.isArray(BOTCFG.faq))return '';
+  const langs=BOTCFG.langs||{en:'English'};
+  return `<details class="form bot-editor" id="bot-editor"><summary><b>🤖 Chat auto-reply bot</b> · ${BOTCFG.enabled?'On':'Off'}${BOTCFG.own?'':' · using the standard answers'}</summary>
+    <p class="sub">Players who say Hi get the menu: 1 New account, 2 Refills, 3 Withdraws, 4 Any other issues, 5 Help. The bot replies in the Player’s language, never sends WhatsApp messages and only passes points requests to you.</p>
+    <label class="check"><input type="checkbox" id="bot-on" ${BOTCFG.enabled?'checked':''}> Auto-reply on</label>
+    <label for="bot-lang">Language to edit</label><select id="bot-lang" onchange="S.adm.botLang(this.value)">${Object.entries(langs).map(([k,v])=>`<option value="${esc(k)}" ${k===botLang?'selected':''}>${esc(v)}</option>`).join('')}</select>
+    ${BOTCFG.faq.map((f,i)=>`<fieldset class="bot-faq" data-bot-faq="${i}" data-bot-id="${esc(f.id)}"><legend>Question ${i+1}</legend>
+      <label>Question (${esc(langs[botLang]||botLang)})</label><input data-bot-q value="${esc(f.q?.[botLang]||'')}" maxlength="80" placeholder="${esc(f.q?.en||'')}">
+      <label>Answer (${esc(langs[botLang]||botLang)})</label><textarea data-bot-a rows="3" maxlength="600" placeholder="${esc(f.a?.en||'')}">${esc(f.a?.[botLang]||'')}</textarea>
+      <label>Words that trigger it (comma separated, any language)</label><input data-bot-k value="${esc((f.k||[]).join(', '))}">
+      <button type="button" class="mini-btn red" onclick="S.adm.botRemove(${i})">Remove</button></fieldset>`).join('')}
+    <p><button type="button" class="mini-btn" onclick="S.adm.botAdd()">+ Add question</button></p>
+    <button type="button" class="btn" onclick="S.adm.botSave(this)">Save bot answers</button> ${BOTCFG.own?'<button type="button" class="btn ghost" onclick="S.adm.botReset(this)">Use standard answers</button>':''}
+  </details>`;
+}
+function botCollect(){
+  const faq=BOTCFG.faq.map(f=>({...f,q:{...f.q},a:{...f.a}}));
+  for(const box of document.querySelectorAll('[data-bot-faq]')){
+    const f=faq[+box.dataset.botFaq];if(!f)continue;
+    const q=box.querySelector('[data-bot-q]').value.trim(),a=box.querySelector('[data-bot-a]').value.trim();
+    if(q)f.q[botLang]=q;else delete f.q[botLang];
+    if(a)f.a[botLang]=a;else delete f.a[botLang];
+    f.k=box.querySelector('[data-bot-k]').value.split(',').map(x=>x.trim()).filter(Boolean);
+  }
+  BOTCFG.faq=faq;BOTCFG.enabled=!!$('#bot-on')?.checked;
+}
+const keepBotOpen=()=>{const d=$('#bot-editor');if(d)d.open=true;};
+S.adm.botLang=v=>{botCollect();botLang=v;render();keepBotOpen();};
+S.adm.botAdd=()=>{botCollect();BOTCFG.faq.push({id:'q'+Date.now().toString(36),q:{},a:{},k:[]});render();keepBotOpen();};
+S.adm.botRemove=i=>{botCollect();BOTCFG.faq.splice(i,1);render();keepBotOpen();};
+S.adm.botSave=async button=>{
+  botCollect();button.disabled=true;
+  try{BOTCFG={...BOTCFG,...await api('/api/admin/bot',{enabled:BOTCFG.enabled,faq:BOTCFG.faq})};toast('Bot answers saved');render();keepBotOpen();}
+  catch(e){toast(e.message);button.disabled=false;}
+};
+S.adm.botReset=async button=>{
+  button.disabled=true;
+  try{await api('/api/admin/bot',{reset:true});await loadBot();toast('Standard answers restored');render();keepBotOpen();}
+  catch(e){toast(e.message);button.disabled=false;}
+};
 function adminV() {
   if(ME.helplineLocked)return helplineRecoveryV();
   const owner = ME.role === 'super';
-  const heading = `<h2>${owner ? 'Super Admin Panel' : 'Admin Panel'}</h2>`;
+  const heading = `<h2>${owner ? 'Super Admin Panel' : 'Admin Panel'}</h2>${waLoginsV()}${botEditorV()}`;
   const retry = `<div class="card" role="alert">${esc(accountsError)} <button type="button" class="mini-btn" onclick="S.go('admin')">Retry</button></div>`;
   if (!ADM) return heading + (accountsError ? retry : '<div class="card empty" role="status">Loading accounts…</div>');
   const admins = ADM.users.filter(u => u.role === 'admin');

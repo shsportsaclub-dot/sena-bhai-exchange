@@ -21,7 +21,7 @@ async function start({upstream,bets,env={}}){
   const d=await mkdtemp(join(tmpdir(),'sena-guard-')), file=join(d,'state.json');
   await writeFile(file,JSON.stringify({secret:'isolated-test-only',users:people(),bets}));
   const up=await listen(upstream), port=await freePort();
-  const app=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:String(port),DATABASE_URL:'',DATA_FILE:file,FEED_URL:'http://127.0.0.1:'+up,
+  const app=spawn(process.execPath,['server.js'],{env:{...process.env, SENA_WHATSAPP_LOGIN: "0",PORT:String(port),DATABASE_URL:'',DATA_FILE:file,FEED_URL:'http://127.0.0.1:'+up,
     SENA_ODDS_TAB_ENABLED:'0',SENA_OWNER_SETUP_HASH:'',SENA_FEED_POLL_MS:'500',SENA_FEED_STALE_MS:'2000',...env},stdio:'ignore'});
   const call=async(path,token,body)=>{
     const res=await fetch('http://127.0.0.1:'+port+path,{method:body?'POST':'GET',headers:{...(token?{Authorization:'Bearer '+token}:{}),'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});

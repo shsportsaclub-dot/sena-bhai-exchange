@@ -21,7 +21,7 @@ test('official result credits two separate points accounts once and archives thr
  const temp=createServer(),port=await listen(temp);await new Promise(resolve=>temp.close(resolve));
  const call=async path=>{const res=await fetch('http://127.0.0.1:'+port+path);assert.equal(res.status,200);return res.json();};
  const until=async fn=>{let error;for(let i=0;i<100;i++){try{return await fn();}catch(e){error=e;await delay(30);}}throw error;};
- const start=()=>{child=spawn(process.execPath,['server.js'],{env:{...process.env,PORT:String(port),DATABASE_URL:'',DATA_FILE:file,FEED_URL:'http://127.0.0.1:'+up},stdio:'ignore'});};
+ const start=()=>{child=spawn(process.execPath,['server.js'],{env:{...process.env, SENA_WHATSAPP_LOGIN: "0",PORT:String(port),DATABASE_URL:'',DATA_FILE:file,FEED_URL:'http://127.0.0.1:'+up},stdio:'ignore'});};
  const stop=async()=>{if(child?.exitCode===null&&child?.signalCode===null){const exited=new Promise(r=>child.once('exit',r));child.kill();await exited;}};
  const read=async()=>JSON.parse(await readFile(file,'utf8'));
  const position=(uid,runner)=>({id:uid,uid,mid:fixture.id,kind:'back',type:'odds',runner,stake:10,risk:10,rate:2});

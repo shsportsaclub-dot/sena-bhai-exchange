@@ -62,7 +62,7 @@ test('server: Super Admin adds, imports and attaches channels; the match Live TV
   });
   await new Promise(r => fake.listen(0, '127.0.0.1', r));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sbi-')), port = 17000 + Math.floor(Math.random() * 20000);
-  const srv = spawn('node', ['server.js'], { cwd: new URL('..', import.meta.url).pathname, stdio: 'ignore', env: { ...process.env, PORT: String(port), DATA_FILE: path.join(dir, 'sb.json'), DATABASE_URL: '', FEED_URL: 'http://127.0.0.1:1', SENA_SPORTS_BASE: 'http://127.0.0.1:' + fake.address().port, IPTV_PLAYLISTS: 'https://127.0.0.1:1/none.m3u', WATCH_GUIDE_WAIT_MS: '800' } });
+  const srv = spawn('node', ['server.js'], { cwd: new URL('..', import.meta.url).pathname, stdio: 'ignore', env: { ...process.env, SENA_WHATSAPP_LOGIN: "0", PORT: String(port), DATA_FILE: path.join(dir, 'sb.json'), DATABASE_URL: '', FEED_URL: 'http://127.0.0.1:1', SENA_SPORTS_BASE: 'http://127.0.0.1:' + fake.address().port, IPTV_PLAYLISTS: 'https://127.0.0.1:1/none.m3u', WATCH_GUIDE_WAIT_MS: '800' } });
   const B = 'http://127.0.0.1:' + port;
   const call = async (p, token, body, status = 200) => {
     const r = await fetch(B + p, { method: body ? 'POST' : 'GET', headers: { ...(token ? { authorization: 'Bearer ' + token } : {}), 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });

@@ -26,7 +26,7 @@ test('server: side menu lists every sport with competitions, the score page and 
   const fake = http.createServer((q, r) => { const f = files[q.url]; r.writeHead(f ? 200 : 404, { 'content-type': 'application/json' }); r.end(f ? fs.readFileSync(new URL('./fixtures/espn/' + f, import.meta.url)) : '{}'); });
   await new Promise(r => fake.listen(0, '127.0.0.1', r));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sbs-')), port = 8794;
-  const srv = spawn('node', ['server.js'], { cwd: new URL('..', import.meta.url).pathname, env: { ...process.env, PORT: String(port), DATA_FILE: path.join(dir, 'sb.json'), DATABASE_URL: '', FEED_URL: 'http://127.0.0.1:1', SENA_SPORTS_BASE: 'http://127.0.0.1:' + fake.address().port, IPTV_PLAYLISTS: 'https://127.0.0.1:1/none.m3u', WATCH_GUIDE_WAIT_MS: '800' }, stdio: 'ignore' });
+  const srv = spawn('node', ['server.js'], { cwd: new URL('..', import.meta.url).pathname, env: { ...process.env, SENA_WHATSAPP_LOGIN: "0", PORT: String(port), DATA_FILE: path.join(dir, 'sb.json'), DATABASE_URL: '', FEED_URL: 'http://127.0.0.1:1', SENA_SPORTS_BASE: 'http://127.0.0.1:' + fake.address().port, IPTV_PLAYLISTS: 'https://127.0.0.1:1/none.m3u', WATCH_GUIDE_WAIT_MS: '800' }, stdio: 'ignore' });
   const B = 'http://127.0.0.1:' + port;
   try {
     let j; for (let i = 0; i < 40; i++) { try { j = await (await fetch(B + '/api/sports')).json(); if (j.sports) break; } catch {} await new Promise(r => setTimeout(r, 250)); }

@@ -9,7 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 test('noncash point budgets and account privacy are enforced by the server', async () => {
   const d = await mkdtemp(join(tmpdir(), 'sb-test-'));
   const port = 15000 + Math.floor(Math.random() * 20000);
-  const start = () => spawn(process.execPath,['server.js'],{env:{...process.env, PORT:String(port), DATABASE_URL:'', DATA_FILE:join(d,'state.json'),FEED_URL:'http://127.0.0.1:1'},stdio:'ignore'});
+  const start = () => spawn(process.execPath,['server.js'],{env:{...process.env, SENA_WHATSAPP_LOGIN: "0", PORT:String(port), DATABASE_URL:'', DATA_FILE:join(d,'state.json'),FEED_URL:'http://127.0.0.1:1'},stdio:'ignore'});
   let app = start();
   const stop = async () => { const old=app; if(old.exitCode === null && old.signalCode === null){ const exited=new Promise(r=>old.once('exit',r));old.kill();await exited; } };
   const call=async (path, token, body, status=200)=>{
