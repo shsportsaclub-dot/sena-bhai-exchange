@@ -42,7 +42,8 @@ const open=(m,at)=>!(m.susp===true || (typeof m.susp==='number'&&m.susp>at));
 export const SPORTBEX_KEY='sportbex_cricket', SPORTBEX_GAP=10_000;
 export function createOddsTab({enabled=false,key,plan=null,sportbex=null,now=Date.now,fetchImpl=fetch}={}){
   // sportbex: a function giving the Sportbex account when the Super Admin chose it (every Betfair cricket match, no monthly limit)
-  const sbNow=()=>{const h=typeof sportbex==='function'?sportbex():sportbex;return h?.configured?h.feed('cricket'):null;};
+  // While Sportbex is waiting out its daily limit, The Odds API key (if saved) stands in for Match Odds
+  const sbNow=()=>{const h=typeof sportbex==='function'?sportbex():sportbex;return h?.configured&&!(h.cooling?.()&&keyNow())?h.feed('cricket'):null;};
   // key may be a function, so a key the Super Admin saves takes effect without a restart
   const keyNow=()=>{const k=typeof key==='function'?key():key;return typeof k==='string'?k.trim():'';};
   const isOn=()=>!!(enabled&&(sbNow()||keyNow()));

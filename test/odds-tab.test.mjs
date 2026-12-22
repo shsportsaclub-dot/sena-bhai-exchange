@@ -156,3 +156,14 @@ test('a match-specific refresh uses only its market bucket without bypassing fre
  const duplicate=await service.read(()=>[other,fixture,{...fixture,id:'duplicate-bbl'}],true,fixture.id);
  assert.equal(duplicate.matches.find(m=>m.id===fixture.id).runners,null);
 });
+test('while Sportbex waits out its daily limit, the saved Odds API key gives Match Odds',async()=>{
+ const {createOddsTab}=await import('../odds-tab.mjs');
+ let at=Date.parse(start), calls=0, cooling=true, sbCalls=0;
+ const hub={configured:true,cooling:()=>cooling,feed:()=>({respond:async()=>{sbCalls++;return new Response('[]',{status:429});},alignTime:(n,t)=>t})};
+ const service=createOddsTab({enabled:true,key:'key',sportbex:hub,now:()=>at,fetchImpl:async(url)=>{assert.equal(new URL(url).origin,'https://api.the-odds-api.com');calls++;return Response.json(market(at));}});
+ const j=await service.read(()=>[fixture],true);
+ assert.equal(calls,1);assert.equal(sbCalls,0);
+ assert.equal(j.matches[0].runners[0].back,1.8);
+ cooling=false;at+=20_000;await service.read(()=>[fixture],true);
+ assert.equal(sbCalls,1,'Sportbex is asked again once its wait is over');
+});

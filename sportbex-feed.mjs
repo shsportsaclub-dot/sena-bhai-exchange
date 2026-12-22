@@ -205,6 +205,8 @@ export function createSportbexFeed({base,key='',sport='cricket',ahead=sport==='c
 export function createSportbexHub({base,key='',fetchImpl=fetch,now=Date.now}={}){
   const root=sportbexBase(base),feeds=new Map();
   return {configured:!!root,base:root,
+    // Sportbex said "too many requests" (daily limit) and we are waiting: other odds sources may stand in meanwhile
+    cooling(){return sportbexCooling(root,key)>0;},
     feed(sport){const s=sport==='soccer'?'football':sport;if(!root||!SPORTBEX_SPORTS[s])return null;
       if(!feeds.has(s))feeds.set(s,createSportbexFeed({base:root,key,sport:s,fetchImpl,now}));return feeds.get(s);},
     // A cheap call that proves the address and key work (the cricket competition list).
