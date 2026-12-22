@@ -59,7 +59,8 @@ test('WhatsApp check per device, Super Admin never locked out, and the bot menu 
     assert.equal((await call('/api/login', null, { id: 'ravi', password: 'SecurePass123', device: 'ravi-laptop-000000001' })).needsWhatsApp, true);
 
     // Player without a WhatsApp number cannot enter; with one, their Admin approves.
-    await call('/api/admin/create', a, { id: 'sita', role: 'user', password: 'Player123' });
+    await call('/api/admin/create', a, { id: 'sita', role: 'user', password: 'Player123', mobile: '9000300061' });
+    await call('/api/admin/account-mobile', a, { id: 'sita', mobile: '' });
     assert.equal((await call('/api/login', null, { id: 'sita', password: 'Player123', device: 'sita-phone-000000001' })).reason, 'no-number');
     await call('/api/admin/create', a, { id: 'kiran', name: 'Kiran', role: 'user', password: 'Player123', mobile: '9000011111' });
     const kd = 'kiran-phone-00000001';

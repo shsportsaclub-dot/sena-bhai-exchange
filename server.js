@@ -775,8 +775,9 @@ R['POST /api/admin/create'] = admin(async (me, b) => {
   if (!validPassword(pw, role)) return [400, { error: passwordRule(role) }];
   const mobile=normalizeMobile(b.mobile);
   if(mobile===null)return [400,{error:'Enter a 10-digit Indian mobile or an international number starting with +'}];
-  if(mobile&&Object.values(db.users).some(u=>!u.deletedAt&&u.mobile===mobile))return [409,{error:'This mobile number cannot be assigned'}];
-  const u = newUser(id, pw, role, String(b.name || '').trim().slice(0, 30) || id); u.by = me.id; u.needsPasswordChange = true;if(mobile)u.mobile=mobile;
+  if(!mobile)return [400,{error:'Mobile number is required'}];
+  if(Object.values(db.users).some(u=>!u.deletedAt&&u.mobile===mobile))return [409,{error:'This mobile number cannot be assigned'}];
+  const u = newUser(id, pw, role, String(b.name || '').trim().slice(0, 30) || id); u.by = me.id; u.needsPasswordChange = true;u.mobile=mobile;
   systemNote(db,u,'Chat ready with '+(me.name||me.id)+(me.role==='super'?' (Super Admin)':' (Admin)'),Date.now(),()=>crypto.randomUUID());
   return await flush() ? [200,{user:pub(u),password:pw}] : [503,{error:'Storage unavailable; account not confirmed'}];
 });

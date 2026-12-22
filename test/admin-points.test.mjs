@@ -24,10 +24,17 @@ test('noncash point budgets and account privacy are enforced by the server', asy
     await ready();
     const s=(await call('/api/setup',null,{id:'owner1',password:'OwnerPass123'})).token;
     assert.equal(Object.hasOwn(await call('/api/admin/users',s),'budget'),false);
-    const create=(token,id,role)=>call('/api/admin/create',token,{id,role,password:'SecurePass123'});
+    for (const [role, mobile] of [['admin', undefined], ['user', '  ']]) {
+      const rejected=await call('/api/admin/create',s,{id:'no-phone',role,password:'SecurePass123',mobile},400);
+      assert.equal(rejected.error,'Mobile number is required');
+    }
+    let fixtureMobile=9000000100;
+    const create=(token,id,role)=>call('/api/admin/create',token,{id,role,password:'SecurePass123',mobile:String(fixtureMobile++)});
     const login=async id=>(await call('/api/login',null,{id,password:'SecurePass123'})).token;
     await create(s,'admin1','admin');await create(s,'admin2','admin');const a=await login('admin1'), b=await login('admin2');
     await call('/api/admin/create',a,{id:'extraadmin',role:'admin',password:'SecurePass123'},403);
+    const missing=await call('/api/admin/create',a,{id:'player1',role:'user',password:'SecurePass123'},400);
+    assert.equal(missing.error,'Mobile number is required');
     await create(a,'player1','user');await create(b,'player2','user');const u=await login('player1');
     const scopedLogin=(id,password,loginAs,status=200)=>call('/api/login',null,{id,password,loginAs},status);
     assert.ok((await scopedLogin('owner1','OwnerPass123','staff')).token);
@@ -200,7 +207,7 @@ test('noncash point budgets and account privacy are enforced by the server', asy
     assert.equal((await call('/api/admin/create',b,mobileAccount)).user.mobile,'+919876543210');
     const alertUser=await login('alert-user');
     assert.equal((await call('/api/me',alertUser)).me.mobile,'+919876543210');
-    assert.equal((await call('/api/me',alertUser)).helplineUrl,null);
+    assert.equal(new URL((await call('/api/me',alertUser)).helplineUrl).pathname,'/919000000101');
     await call('/api/admin/whatsapp-helpline',b,{id:'admin2',mobile:'9876543209'},403);
     await call('/api/admin/whatsapp-helpline',s,{id:'alert-user',mobile:'9876543209'},404);
     await call('/api/admin/whatsapp-helpline',s,{id:'admin2',mobile:'invalid'},400);
@@ -210,7 +217,7 @@ test('noncash point budgets and account privacy are enforced by the server', asy
     assert.equal(helpline.pathname,'/919876543209');
     assert.match(helpline.searchParams.get('text'),/Sena Bhai/);
     assert.ok(!helpline.toString().includes('alert-user'));
-    assert.equal((await call('/api/me',u)).helplineUrl,null);
+    assert.equal(new URL((await call('/api/me',u)).helplineUrl).pathname,'/919000000100');
     assert.equal((await call('/api/me',b)).helplineUrl,null);
     assert.equal((await call('/api/admin/users',s)).users.find(x=>x.id==='admin2').helplineMobile,'+919876543209');
     await call('/api/admin/block',s,{id:'admin2',blocked:true});

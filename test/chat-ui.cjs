@@ -24,7 +24,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     const a2 = (await call('/api/login', null, { id: 'ravi', password: 'AdminPass1234' })).token;
     await call('/api/password', s, { old: 'OwnerPass123', password: 'OwnerPass1234' });
     const s2 = (await call('/api/login', null, { id: 'owner1', password: 'OwnerPass1234' })).token;
-    for (const [id, name] of [['sita', 'Sita'], ['mahesh', 'Mahesh']]) await call('/api/admin/create', a2, { id, name, role: 'user', password: 'Player123' });
+    for (const [id, name] of [['sita', 'Sita'], ['mahesh', 'Mahesh']]) await call('/api/admin/create', a2, { id, name, role: 'user', password: 'Player123', mobile: id === 'sita' ? '9000300027' : '9000400027' });
 
     browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: (process.env.CHROMIUM_ARGS || '').split(' ').filter(Boolean) });
     const phone = { viewport: { width: 390, height: 780 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, recordVideo: { dir: OUT, size: { width: 390, height: 780 } } };

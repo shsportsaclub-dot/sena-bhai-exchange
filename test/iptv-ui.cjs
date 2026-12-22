@@ -18,7 +18,7 @@ const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); console.log('ok 
   try {
     for (let i = 0; i < 80; i++) { try { await fetch(B + '/health'); break; } catch { await new Promise(r => setTimeout(r, 100)); } }
     const s = (await call('/api/setup', null, { id: 'owner1', password: 'OwnerPass123' })).token;
-    await call('/api/admin/create', s, { id: 'player1', role: 'user', password: 'SecurePass123' });
+    await call('/api/admin/create', s, { id: 'player1', role: 'user', password: 'SecurePass123', mobile: '9000300020' });
     const u = (await call('/api/login', null, { id: 'player1', password: 'SecurePass123' })).token;
     const club = (await call('/api/admin/iptv/channel', s, { name: 'Club Sports TV', url: 'https://streams.example.org/club/index.m3u8', group: 'Sports', authorized: true })).channel;
     await call('/api/admin/iptv/link', s, { mid: 'x:football:704501', channel: club.id });
