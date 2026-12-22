@@ -72,7 +72,7 @@ const journal = () => ({ journal: { started: true, ended: false, checkedAt: f.ch
     await p.waitForSelector('#splash', { state: 'detached', timeout: 8000 }).catch(() => {});
     await p.evaluate(id => S.open(id), MID);
     await p.waitForSelector('.crease-panel', { timeout: 20000 });
-    const panel = () => p.$eval('.crease-panel', e => e.innerText.replace(/\s+/g, ' '));
+    const panel = () => p.$eval('.crease-panel', e => e.innerText.replace(/\s+/g, ' ').replace(/ ?, ?/g, ','));
     let t = await panel();
     ok(/THAI\s*Batting/.test(t) && /PHI\s*Bowling/.test(t), 'batting side THAI on the left, bowling side PHI on the right: ' + t);
     const box = await p.$eval('.crease-bat', e => e.getBoundingClientRect().left) < await p.$eval('.crease-bowl', e => e.getBoundingClientRect().left);
@@ -80,7 +80,7 @@ const journal = () => ({ journal: { started: true, ended: false, checkedAt: f.ch
     ok(/Akshay Yadav \* 3 \(6\)/.test(t.replace(/\*/, ' * ').replace(/\s+/g, ' ')) || /Akshay Yadav\s*\*\s*3\s*\(6\)/.test(t), 'striker marked with * and runs (balls)');
     ok(/4s 0 · 6s 0 · SR 50\.00/.test(t), 'striker 4s, 6s and strike rate');
     ok(/Daniel Smith\s*3\/0\s*\(1\)/.test(t), 'bowler runs/wickets (overs)');
-    ok(/0,\s*0,\s*1,\s*0,\s*1lb,\s*1\s*\(3-0\)\s*\|\s*1,\s*wd,\s*wk,\s*0,\s*0,\s*0,\s*0\s*\(5-1\)/.test(t), 'last two overs with the score after each');
+    ok(/0,0,1,0,1lb,1 \(3-0\) \| 1,wd,wk,0,0,0,0 \(5-1\)/.test(t), 'last two overs with the score after each');
     ok(/No live rates/.test(await p.$eval('#match-odds-status', e => e.innerText)), 'no exchange rate: says No live rates, not Suspended');
     await wait(500); await p.screenshot({ path: OUT + '/01-score-panel-night.jpg', type: 'jpeg', quality: 72 });
 
