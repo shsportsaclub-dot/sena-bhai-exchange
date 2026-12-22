@@ -24,6 +24,8 @@ import { retainedPlacements,historyDates } from './history-retention.mjs';
 import { createPointNotices,normalizeMobile } from './point-notices.mjs';
 import {createPlacementFence,technicalSettlementNotice} from './placement-suspension.mjs';
 import {chatList,readRoom,sendMessage,systemNote,unreadTotal,dropRooms,openRoom} from './chat.mjs';
+import {marketState} from './market-state.mjs';
+import {runTechnicalGuard,technicalAlerts,technicalVoidNotice,incidentsFor} from './technical-guard.mjs';
 const pointNotices=createPointNotices(), placementFence=createPlacementFence();
 const iptvSync = createProgrammeSync({
   config:process.env.SENA_IPTV_PROGRAMMES_JSON,
@@ -46,6 +48,9 @@ const scorePause = createScorePause();
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const webRelease = createWebRelease(DIR, process.env.RENDER_GIT_COMMIT);
 const PORT = +process.env.PORT || 8090;
+// Test hooks only; production uses the defaults (15 s feed poll, 90 s stale-feed limit).
+const FEED_POLL_MS = Math.max(500, +process.env.SENA_FEED_POLL_MS || 15000);
+const FEED_STALE_MS = Math.max(2000, +process.env.SENA_FEED_STALE_MS || 90000);
 const DATA = process.env.DATA_FILE || path.join(DIR, 'data', 'sb.json');
 const DB_URL = process.env.DATABASE_URL || '';
 const ownerSetupHash = process.env.SENA_OWNER_SETUP_HASH || '';
@@ -146,14 +151,17 @@ const fundingStatus = u => u.role === 'super' ? {unlimitedFunding:true} : {budge
 function view(m, full, quote=null, actor=null) {
   const closed=marketClosed(m);
   const o = { id: m.id, demo: !!m.demo, league: m.league, teams: m.teams, fmt: m.fmt, balls: m.balls, started: m.started, ended: m.ended, inn: m.inn, sc: m.sc, batFirst: m.batFirst, status: m.marketFinal || m.statusText, time: m.time, susp: closed || suspended(m), rank: m.rank, marketClosed: closed, resultKnown: resultKnown(m) };
-  const verified=feed.isTestFormat(m.fmt)?null:freshMatchMarket(m,quote);
+  const control=controlFor(db,actor,m.id), state=marketState(m,control);
+  // Prices stay visible (read-only) while the market is briefly suspended; placement still checks the live state.
+  const verified=feed.isTestFormat(m.fmt)?null:freshMatchMarket(state.status==='SUSPENDED'?{...m,susp:0}:m,quote);
   const mk=verified?[verified]:[];
-  const control=controlFor(db,actor,m.id);
+  o.marketState=state;
+  if(state.status==='SUSPENDED')o.susp=true;
   if(m.resultSource)o.resultSource=m.resultSource;
   if(feed.isTestFormat(m.fmt))o.testInnings=m.testInnings??[];
   o.oddsSource='exchange';
   o.oddsAvailable=!!verified;
-  o.pointsMarketEnabled=!!(verified&&actor?.role==='user'&&!control.suspended);
+  o.pointsMarketEnabled=!!(verified&&actor?.role==='user'&&state.status==='OPEN');
   if(control.suspended){o.susp=true;o.rateSuspended=true;}
   if(actor?.role==='admin'||actor?.role==='super'){o.rateControl=control;o.visibilityControl=visibilityFor(db,actor,m.id);}
   if(verified){o.oddsExpiresAt=quote.expiresAt;o.marketOdds=quote;}
@@ -162,7 +170,14 @@ function view(m, full, quote=null, actor=null) {
   if (full) o.iptvAvailable = !!iptvForMatch(m);
   return o;
 }
+function guardFeed(){
+  const r=runTechnicalGuard({db,matches,fence:placementFence,staleMs:FEED_STALE_MS});
+  if(!r.changed)return;
+  for(const x of r.incidents)console.log('technical guard: '+x.kind+' on '+x.mid+', voided '+x.voided.length);
+  void flush().then(ok=>{if(ok)r.notices.forEach(pointNotices.add);});
+}
 function settleAll() {
+  guardFeed();
   let ch = false;
   const incidentNotices=[];
   for (const b of db.bets) {
@@ -211,7 +226,7 @@ async function loop() {
   try{for(const list of Object.values(await sportsFeed.all()))list.forEach(scorePause.see);}catch{}
   await settleSports().catch(e=>console.error('sport settlement',e));
 }
-setInterval(() => { for (const m of matches.values()) if (m.demo) demoStep(m); settleAll(); }, 4000).unref();
+setInterval(() => { for (const m of matches.values()) if (m.demo) demoStep(m); settleAll(); }, Math.min(4000, FEED_POLL_MS)).unref();
 
 /* ---------- API ---------- */
 const R = {};
@@ -356,6 +371,8 @@ async function cachedQuotes(actor,refresh=false,mid=null){
   const {matches:list}=await marketOddsTab.read(()=>[...matches.values()].filter(m=>isMatchVisible(db,actor,m.id)),refresh,mid);
   return new Map(list.filter(q=>q.runners).map(q=>[q.id,q]));
 }
+const alertsFor=actor=>technicalAlerts(matches,Date.now(),id=>isMatchVisible(db,actor,id));
+R['GET /api/technical-alerts'] = req => [200,{alerts:alertsFor(who(req))}];
 R['GET /api/matches'] = async req => {
   const first=who(req);
   // Score requests must not wait on the odds vendor. Polling will pick up a fresh cache later.
@@ -367,7 +384,7 @@ R['GET /api/matches'] = async req => {
   const currentIds=new Set(current.map(m=>m.id));
   const rows=current.map(m=>({...m,finishedAt:archivedTimes.get(m.id)})).concat(history.filter(m=>!currentIds.has(m.id)));
   rows.push(...missingOfficialTests(rows));
-  return [200,{source:feed.source,matches:rows.filter(m=>isMatchVisible(db,actor,m.id)).sort((a,b)=>(b.started&&!b.ended)-(a.started&&!a.ended)||a.rank-b.rank)}];
+  return [200,{source:feed.source,technicalAlerts:alertsFor(actor),matches:rows.filter(m=>isMatchVisible(db,actor,m.id)).sort((a,b)=>(b.started&&!b.ended)-(a.started&&!a.ended)||a.rank-b.rank)}];
 };
 R['GET /api/iptv-match'] = (req, b) => {
   const id=String(b.id||'');
@@ -487,7 +504,7 @@ function summarizeMatchPlacements(mid, visible) {
   const groups=new Map();
   let points=0,count=0;
   for(const row of db.bets){
-    if(row.mid!==mid||!visible(row)||!Number.isSafeInteger(row.stake)||row.stake<1)continue;
+    if(row.mid!==mid||!visible(row)||row.voidReason==='TECHNICAL'||!Number.isSafeInteger(row.stake)||row.stake<1)continue;
     const type=row.type==='fancy'?'fancy':row.type==='bm'?'bm':'odds';
     const market=row.mkName||(type==='fancy'?'Fancy / Session':type==='bm'?'Bookmaker':'Match Odds');
     const runner=row.runner||'Selection not recorded';
@@ -505,7 +522,7 @@ function matchPlacementView(user,mid,match) {
   const summary=summarizeMatchPlacements(mid,visible);
   const teams=match?.teams?.map(t=>t.n)||[];
   const rows=marketClosed(match)?[]:matchOutcomePreview(db.bets.filter(x=>x.mid===mid&&visible(x)),teams);
-  return {placementSummary:summary,teamOutcomes:rows.map(({team,placed,managementNet})=>({team,placed,net:managementNet}))};
+  return {placementSummary:summary,teamOutcomes:rows.map(({team,placed,managementNet})=>({team,placed,net:managementNet})),technicalIncidents:incidentsFor(db,user,mid,ownPlayer)};
 }
 R['GET /api/match'] = async (req, b) => {
   const id=String(b.id||''), m=matches.get(id);
@@ -526,14 +543,16 @@ R['GET /api/match'] = async (req, b) => {
   const cached=await cachedQuotes(actor);
   const u=who(req);if(!isMatchVisible(db,u,id))return [404,{error:'Match not found'}];
   const mine=u?db.bets.filter(x=>x.uid===u.id&&x.mid===m.id):[];
-  return [200,{match:view(matches.get(m.id)||m,true,u?cached.get(m.id):null,u),mine,used:u?matchAmountUsed(mine,u.id,m.id):0,...matchPlacementView(u,id,matches.get(id)||m)}];
+  return [200,{technicalAlerts:alertsFor(u),match:view(matches.get(m.id)||m,true,u?cached.get(m.id):null,u),mine,used:u?matchAmountUsed(mine,u.id,m.id):0,...matchPlacementView(u,id,matches.get(id)||m)}];
 };
 R['POST /api/bet'] = async (req, b) => {
   const first=who(req);if(!first)return [401,{error:'Login'}];
   if(first.role!=='user')return [403,{error:'Player account required'}];
   const id=typeof b.mid==='string'?b.mid:'';
-  const suspendedReply=()=>[409,{error:'Match Odds suspended. No points placed.',code:'MARKET_SUSPENDED'}];
-  if(controlFor(db,first,id).suspended)return suspendedReply();
+  const suspendedReply=(state=null)=>[409,{error:'Match Odds suspended'+(state?.label&&state.reason?' · '+state.label:'')+'. No points placed.',code:'MARKET_SUSPENDED',...(state?.reason?{reason:state.reason}:{})}];
+  const live=x=>x&&matches.get(x)?marketState(matches.get(x),controlFor(db,first,x)):null;
+  if(controlFor(db,first,id).suspended)return suspendedReply(live(id));
+  if(live(id)?.status==='SUSPENDED')return suspendedReply(live(id));
   const ticket=placementFence.start(id,first);
   try{
     const cached=await cachedQuotes(first);
@@ -552,6 +571,8 @@ R['POST /api/bet'] = async (req, b) => {
     }else{
     m=matches.get(id);if(!m||!isMatchVisible(db,u,id))return [404,{error:'Match not found'}];
     if(feed.isTestFormat(m.fmt))return [409,{error:'Test matches are score view only'}];
+    const state=marketState(m,controlFor(db,u,id));
+    if(state.status==='SUSPENDED')return suspendedReply(state);
     }
     const result=sportSel?{ok:true,selection:sportSel}:verifiedSelection(db,u,m,cached.get(id),b);
     if(!result.ok)return [409,{error:result.error,code:result.code}];
@@ -627,6 +648,11 @@ R['POST /api/admin/match-suspension'] = admin(async (me,b)=>{
   }
   if(controlFor(db,me,id).ownSuspended===b.suspend)setSuspension(db,me,id,prior);
   return [503,{error:'Storage unavailable; update not confirmed'}];
+});
+R['GET /api/admin/technical-incidents'] = admin((me,b)=>{
+  const mid=typeof b.mid==='string'?b.mid.trim():'';
+  if(mid.length>180)return [400,{error:'Invalid Match ID'}];
+  return [200,{incidents:incidentsFor(db,me,mid,ownPlayer)}];
 });
 R['POST /api/admin/match-visibility'] = admin(async (me,b)=>{
   const id=typeof b.id==='string'?b.id:'';
@@ -902,7 +928,7 @@ R['GET /api/admin/bets'] = admin((me, b) => {
       if (visible(x)) found.push(x);
     }
   }
-  const bets = found.slice(0, limit).map(({id,uid,mid,match,mkName,runner,kind,type,rate,line,stake,risk,at,st}) => ({id,uid,mid,match,mkName,runner,kind,type,rate,line,stake,risk,at,st}));
+  const bets = found.slice(0, limit).map(({id,uid,mid,match,mkName,runner,kind,type,rate,line,stake,risk,at,st,voidReason,voidCause}) => ({id,uid,mid,match,mkName,runner,kind,type,rate,line,stake,risk,at,st,...(voidReason?{voidReason,voidCause}:{})}));
   return [200, { bets, nextBefore: found.length > limit ? bets.at(-1).id : null, ...(summary?{summary}:{}) }];
 });
 
@@ -911,7 +937,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '
 const hits = new Map();
 const limited = (k, n, ms) => { const now = Date.now(), a = (hits.get(k) || []).filter(t => now - t < ms); a.push(now); hits.set(k, a); return a.length > n; };
 await load();
-pointNotices.rebuild([...(db.pointGrants??[]),...db.bets.map(technicalSettlementNotice).filter(Boolean)].sort((a,b)=>a.at-b.at));
+pointNotices.rebuild([...(db.pointGrants??[]),...db.bets.map(technicalSettlementNotice).filter(Boolean),...db.bets.map(technicalVoidNotice).filter(Boolean)].sort((a,b)=>a.at-b.at));
 async function pruneHistory(){
   if(storageFailed||ownerResetInFlight)return;
   const retained=retainedPlacements(db.bets);
@@ -940,4 +966,4 @@ http.createServer(async (req, res) => {
   if (!f.startsWith(path.join(DIR, 'public'))) { res.writeHead(403); return res.end(); }
   fs.readFile(f, (e, d) => { if (e) return webRelease.shell(req,res);
     res.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream', 'cache-control': /\.(png|webp)$/.test(f) ? 'max-age=86400' : 'no-cache' }); res.end(d); });
-}).listen(PORT, () => { console.log('Sena Bhai on :' + PORT); loop(); setInterval(loop, 15000); });
+}).listen(PORT, () => { console.log('Sena Bhai on :' + PORT); loop(); setInterval(loop, FEED_POLL_MS); });

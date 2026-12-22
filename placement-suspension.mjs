@@ -20,7 +20,7 @@ export function createPlacementFence(){
 }
 
 export function technicalSettlementNotice(b){
-  if(!b?.id||!b.uid||!Number.isSafeInteger(b.suspensionOverlapAt)||
+  if(!b?.id||!b.uid||b.voidReason==='TECHNICAL'||!Number.isSafeInteger(b.suspensionOverlapAt)||
      !['won','lost','void'].includes(b.st)||!Number.isSafeInteger(b.at2))return null;
   return {noticeId:'suspend-'+b.id,noticeFor:b.uid,at:Math.max(b.at2,b.suspensionOverlapAt),kind:'technical',match:b.match};
 }

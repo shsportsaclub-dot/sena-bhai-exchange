@@ -313,7 +313,7 @@ function exitGuest() {
   if (new URLSearchParams(location.search).get('demo') === '1') { location.assign(location.pathname); return; }
   boot();
 }
-function logout(notice = '') { HELPLINE=null; CHAT.stop(); stopPointNotices(); $('#wal').open = false; resetArcade(); sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; PW_LATER = false; pendingGrants.clear(); ledger={entries:[],accounts:[]};ledgerSeq++; NEWCRED = null; BETS = []; BETS_PAGE={}; betsRequest++; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; accountsError = ''; review = { match: null, bets: [] }; reviewFeed = null; reviewSeq++; TOKEN = null; ME = null; ls.set('tok', null); $('#sport-drawer').open = false; $('#sport-drawer').hidden = $('#mc-theme').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
+function logout(notice = '') { paintTechTicker([]); HELPLINE=null; CHAT.stop(); stopPointNotices(); $('#wal').open = false; resetArcade(); sessionEpoch++; clearTimeout(idleTimer); clearTimeout(touchTimer); idleEnd = lastTouchSent = 0; touchTimer = null; touching = false; PW_LATER = false; pendingGrants.clear(); ledger={entries:[],accounts:[]};ledgerSeq++; NEWCRED = null; BETS = []; BETS_PAGE={}; betsRequest++; BOARD = []; MINE = []; CUR = null; st.tab = 'home'; st.mid = null; slipClose(); historyRequest++; HISTORY = { uid: '', bets: [], next: null, loaded: false, busy: false, error: '' }; ADM = null; accountsError = ''; review = { match: null, bets: [] }; reviewFeed = null; reviewSeq++; TOKEN = null; ME = null; ls.set('tok', null); $('#sport-drawer').open = false; $('#sport-drawer').hidden = $('#mc-theme').hidden = $('#wal').hidden = $('#sports').hidden = $('#tabs').hidden = true; $('#side').innerHTML = ''; boot(notice); }
 function start() {
   if($('#profile-photo-status'))$('#profile-photo-status').textContent='';
   $('#account-signout').textContent = 'Logout';
@@ -339,6 +339,7 @@ async function loadList() {
   try {
     const j = await api('/api/matches');
     LIST = Array.isArray(j.matches) ? j.matches.filter(m => !m.demo) : [];
+    if(Array.isArray(j.technicalAlerts))paintTechTicker(j.technicalAlerts);
     SOURCE = j.source || 'live';
   } catch { if (SOURCE && SOURCE !== 'unavailable' && !(st.tab === 'review' && !review.match)) return; SOURCE = 'unavailable'; }
   if (st.tab === 'home' || st.tab==='odds' || (st.tab === 'review' && !review.match)) render();
@@ -359,6 +360,7 @@ async function loadMatch() {
     if (st.tab !== 'match' || st.mid !== mid || epoch !== matchViewEpoch || j.match?.id !== mid || request < appliedMatchRequest) return;
     appliedMatchRequest = request;
     const prev = CUR; CUR = j.match; MINE = j.mine; USED = Number.isSafeInteger(j.used)?j.used:0;
+    if(Array.isArray(j.technicalAlerts))paintTechTicker(j.technicalAlerts);
     const event=CUR.scoreEvent;
     if(isClosed(CUR)||CUR.scorePhase||!event) activeBallBanner=null;
     else if(prev&&event.id&&event.id!==prev.scoreEvent?.id){
@@ -485,7 +487,8 @@ function stopPointNotices(){
 }
 function paintPointNotices(){
   const list=$('#point-notices-list');if(!list)return;
-  list.innerHTML=noticeItems.length?noticeItems.slice(0,12).map(n=>n.kind==='technical'?
+  list.innerHTML=noticeItems.length?noticeItems.slice(0,12).map(n=>n.kind==='technical-void'?
+    `<p><b class="pos">↺ +${fmt(n.amount)} pts</b> · Technical issue · ${esc(n.match)}<br><small>${n.cause==='SCORE_ROLLBACK'?'The score was corrected':'The live score feed was interrupted'}. Your placement was voided and its points returned in full. · ${esc(ledgerTime(n.at))}${Number.isFinite(n.balanceAfter)?' · Balance after: '+fmt(n.balanceAfter)+' pts':''}</small></p>`:n.kind==='technical'?
     `<p><b>Technical issue</b> · ${esc(n.match)}<small>Placement overlapped market suspension and has settled. Check your match receipt. · ${esc(ledgerTime(n.at))}</small></p>`:`<p><b class="${n.kind==='added'?'pos':'neg'}">${n.kind==='added'?'↑ +':'↓ −'}${fmt(n.amount)} pts</b> · ${n.kind==='added'?'Added':'Returned'}<small>${esc(ledgerTime(n.at))}${Number.isFinite(n.balanceAfter)?' · Balance after: '+fmt(n.balanceAfter)+' pts':''}</small></p>`).join(''):'<p class="sub">No points notifications yet.</p>';
 }
 function startPointNotices(){
@@ -508,7 +511,8 @@ function startPointNotices(){
         const latest=noticeItems[0];
         if(latest&&latest.id!==after&&after!==null){
           const prior=noticeItems.findIndex(n=>n.id===after);
-          if(latest.kind==='technical')toast('Technical issue: placement overlapped market suspension. Check your match receipt.');
+          if(latest.kind==='technical-void')toast('Technical issue on '+latest.match+': placement voided, +'+fmt(latest.amount)+' points returned');
+          else if(latest.kind==='technical')toast('Technical issue: placement overlapped market suspension. Check your match receipt.');
           else if(prior>1)toast(prior+' new points notifications');
           else toast((latest.kind==='added'?'+':'−')+fmt(latest.amount)+' points · '+ledgerTime(latest.at));
           void loadMe();
@@ -734,6 +738,7 @@ function oddsV() {
 function homeQuote(m, r, side) {
   const isBack = side === 'back', label = isBack ? 'Back' : 'Lay', css = isBack ? 'bk' : 'ly';
   const price = r[isBack ? 'b' : 'l']?.[0];
+  if (m.susp && m.marketState?.status==='SUSPENDED' && Number.isFinite(price) && price > 1) return `<span class="${css} susp-px" title="${esc(m.marketState.label||'Suspended')}" aria-label="${label} suspended">SUSP</span>`;
   if (m.susp || !Number.isFinite(price) || price <= 1) return `<span class="${css}">–</span>`;
   if (GUEST || ME?.role !== 'user' || !TOKEN) return `<span class="${css}">${price}</span>`;
   return `<button type="button" class="${css}" aria-label="${label} ${esc(r.n)} ${price}" data-match-id="${esc(m.id)}" data-runner="${esc(r.n)}" data-side="${side}" data-quote="${price}" onclick="S.openHomeQuote(event,this)">${price}</button>`;
@@ -797,7 +802,8 @@ function compactMarketBadge(quote){
 }
 
 function mcTeamPair(m,now,homeQuotes=null){
-  const teamPrice=t=>homeQuotes===null?mcQuoteMarkup(mcQuote(m,t.n,now)):
+  const held=m.marketState?.status==='SUSPENDED'&&!isClosed(m)&&!GUEST;
+  const teamPrice=t=>held?'<small class="home-price-placeholder susp-px" aria-label="Odds suspended">SUSPENDED</small>':homeQuotes===null?mcQuoteMarkup(mcQuote(m,t.n,now)):
     compactMarketBadge(homeQuotes.find(q=>q.team===t.n))||
     '<small class="home-price-placeholder" aria-label="Odds unavailable">—</small>';
   const teams=(m.teams??[]).slice(0,2).map(t=>{
@@ -901,6 +907,22 @@ function arcadeV() {
   <div class="guest-actions arcade-controls">${button('deal',`Deal · ${DEAL_POINTS} points`,playing||empty)}${button('hit','Hit',!playing)}${button('stand','Stand',!playing)}${button('reset','Reset to 1,000')}</div>
   <p class="sub">Dealer stands on 17. Demo wins pay 1:1. No splitting or doubling down.</p></section>`;
 }
+let TECH_ALERTS=[], techTickerText='';
+function paintTechTicker(alerts){
+  if(Array.isArray(alerts))TECH_ALERTS=alerts.filter(a=>a&&typeof a.message==='string').slice(0,6);
+  const bar=$('#tech-ticker'),text=$('#tech-ticker-text');if(!bar||!text)return;
+  const signedIn=!!(ME||GUEST);
+  const line=signedIn?TECH_ALERTS.map(a=>(a.active?'⚠ ':'✓ ')+a.message).join('     •     '):'';
+  bar.hidden=!line;
+  bar.classList?.toggle('resolved',!!line&&TECH_ALERTS.every(a=>!a.active));
+  if(line===techTickerText)return;
+  techTickerText=line;text.textContent=line;
+  text.style.animationDuration=Math.max(14,Math.round(line.length*0.16))+'s';
+}
+async function loadTechAlerts(){
+  if((!ME&&!GUEST)||document.hidden)return;
+  try{const j=await api('/api/technical-alerts');paintTechTicker(j.alerts);}catch{}
+}
 function sbar(m,showTeamNames=false) {
   const s=m.sc?.[m.inn], underway=!!(m.started||s?.b>0);
   const inactive=/\b(?:innings break|rain delay|stumps|lunch|tea break|match suspended)\b/i.test(m.status??'');
@@ -912,7 +934,7 @@ function sbar(m,showTeamNames=false) {
     return `<div class="compact-side" aria-label="${esc(label)}">${index===current?'<span class="score-batting-dot" role="img" aria-label="Batting now" title="Batting now"></span>':''}
       ${mcLogo(mcKey(label),team,m)}
       ${showTeamNames?`<strong class="compact-team-name">${esc(label)}</strong>`:""}
-      ${compactMarketBadge(quote)}${!quote&&!GUEST&&!isClosed(m)?'<small class="score-no-price" aria-label="Odds unavailable">—</small>':''}</div>`;
+      ${compactMarketBadge(quote)}${!quote&&!GUEST&&!isClosed(m)?(m.marketState?.status==='SUSPENDED'?'<small class="score-no-price susp-px" aria-label="Odds suspended">SUSPENDED</small>':'<small class="score-no-price" aria-label="Odds unavailable">—</small>'):''}</div>`;
   });
   const {crr,projection,chase,comparison}=scoreMetrics(m);
   const scoreText=r=>Number.isSafeInteger(r?.r)&&Number.isSafeInteger(r?.w)?`${r.r}-${r.w}`:'—';
@@ -1031,12 +1053,17 @@ function matchOddsStatus(m){
   const state=matchOddsRefresh?.mid===m.id?matchOddsRefresh:null;
   const cooling=Number.isFinite(state?.retryAt)&&state.retryAt>Date.now();
   const note=scoreOnly?'Test Match · Score view only.':GUEST?'Sign in to check live rates.':
-    m.rateSuspended?'Placement is suspended by management.':m.susp?'Placement is temporarily suspended.':
+    m.rateSuspended?'Placement is suspended by management.':m.marketState?.status==='SUSPENDED'?suspendNote(m.marketState):m.susp?'Placement is temporarily suspended.':
     state?.message||'No fresh Back/Lay rates. Points placement is paused.';
   const when=cooling?'<small class="sub"> Next refresh '+esc(mcDate(state.retryAt,{hour:'numeric',minute:'2-digit'}))+' IST.</small>':'';
-  return `<section class="match-odds-status" id="match-odds-status" aria-label="Match odds status">
-    <div class="match-odds-copy"><b>Match Odds · Suspended</b><p role="status">${esc(note)}${when}</p></div>
-    ${!scoreOnly&&!fresh&&!GUEST&&ME?.role==='user'&&!state?.uncovered?`<button type="button" class="mini-btn" onclick="S.refreshMatchOdds()" ${cooling||state?.busy?'disabled':''}>${state?.busy?'Checking odds…':'Refresh match odds'}</button>`:''}</section>`;
+  const held=m.rateSuspended||m.marketState?.status==='SUSPENDED', tech=m.marketState?.reason==='TECHNICAL';
+  const reason=m.rateSuspended?'Management':m.marketState?.label;
+  return `<section class="match-odds-status${held?' market-held':''}${tech?' market-tech':''}" id="match-odds-status" aria-label="Match odds status" data-market-status="${esc(m.marketState?.status||'')}" data-suspend-reason="${esc(m.rateSuspended?'MANAGEMENT':m.marketState?.reason||'')}">
+    <div class="match-odds-copy"><b>Match Odds · Suspended</b>${held&&reason?` <span class="susp-reason">${esc(reason)}</span>`:''}<p role="status">${esc(note)}${when}</p></div>
+    ${!scoreOnly&&!fresh&&!held&&!GUEST&&ME?.role==='user'&&!state?.uncovered?`<button type="button" class="mini-btn" onclick="S.refreshMatchOdds()" ${cooling||state?.busy?'disabled':''}>${state?.busy?'Checking odds…':'Refresh match odds'}</button>`:''}</section>`;
+}
+function suspendNote(state){
+  return ({BALL_RUNNING:'Ball running. Match Odds reopen after the delivery.',WICKET:'Wicket. Match Odds reopen when the next batter is in.',REVIEW:'Third umpire review in progress.',RAIN:'Play stopped for rain or weather.',INNINGS_BREAK:'Innings break.',TECHNICAL:'Technical issue with the live score. Points placed during the issue are returned in full.',MANAGEMENT:'Placement is suspended by management.'})[state?.reason]||'Placement is temporarily suspended.';
 }
 async function refreshMatchOdds(){
   const mid=CUR?.id,epoch=sessionEpoch;
@@ -1116,7 +1143,7 @@ const pointTone = n => n>0?'pos':n<0?'neg':'neutral';
 function receiptCard(b, matchName=false, ended=false) {
   const p=pointReceipt(b);
   if(!p)return !matchName?'':`<article class="placed-point-card"><div class="placed-title"><strong>${esc(b.runner||b.mkName||'Selection not recorded')}</strong><span class="placed-status">${esc(b.st||'Open')}</span></div><p class="sub">${esc(b.match||'Match not recorded')}${Number.isFinite(b.at)?' · '+esc(ledgerTime(b.at)):''}</p><p>${Number.isFinite(b.stake)?fmt(b.stake)+' points placed':'Points not recorded'}</p></article>`;
-  const status=b.st?p.status:ended?'Awaiting settlement':'Open';
+  const status=b.st==='void'&&b.voidReason==='TECHNICAL'?'Void · Technical issue · points returned':b.st?p.status:ended?'Awaiting settlement':'Open';
   const locked=p.stake===p.risk?-p.stake:p.stake;
   return `<article class="placed-point-card" data-point-id="${esc(b.id)}">
     <div class="placed-title"><span class="tag ${b.kind==='back'||b.kind==='yes'?'b':'l'}">${esc(b.kind.toUpperCase())}</span><strong>${esc(b.type==='fancy'?(b.mkName||b.runner):b.runner)}</strong><span class="placed-status">${status}</span></div>
@@ -1216,7 +1243,7 @@ function rulesV() { return `${playerHelplineMarkup()}${webAppInstall()}<div clas
   <div class="card" style="padding:12px 14px"><div class="rules"><h2>How it works</h2><ul>
   <li><b>Back</b> = you think it will happen. Win: points × (odds − 1).</li><li><b>Lay</b> = you think it will not happen. Risk: points × (odds − 1). Win: your points.</li>
   <li><b>Bookmaker</b> rates are per 100 points: back 45 with 100 points wins 45.</li><li><b>Fancy / Session</b>: YES wins if runs reach the line, NO wins if they stay below. Even points (1:1).</li>
-  <li>Rates move with the real live score. Markets stop for a few seconds after a wicket, four, six or new innings.</li>
+  <li>Rates move with the real live score. Match Odds suspend for a few seconds on every ball, longer for a wicket, a third umpire review, rain or a new innings.</li><li>If the live score feed stops or the score is corrected, the market is suspended and points placed on the wrong or delayed score are voided and returned in full.</li>
   <li>Match bets settle at the official result; sessions settle when that over is done; a tie, no result or abandoned match returns match bets.</li>
   <li>Only your available demo-point balance controls what you can use.</li></ul>
   <p>A free prediction game for friends. Nothing here has cash value.</p></div></div>
@@ -1409,6 +1436,7 @@ async function loadReviewScore() {
     item.detail = j.match;
     item.placementSummary = j.placementSummary;
     item.teamOutcomes = j.teamOutcomes;
+    item.technicalIncidents = j.technicalIncidents;
     item.error = false;
   } catch {
     item.error = true;
@@ -1550,6 +1578,14 @@ function reviewMatchTv(m,current){
   const fallback=st.tv&&!frame?officialBroadcast(m)||'<p class="sub">No authorized TV stream is attached to this match.</p>':'';
   return matchTvDock(m,frame,fallback);
 }
+function technicalIncidentsCard(list){
+  if(!Array.isArray(list)||!list.length)return '';
+  const kind=x=>x.kind==='SCORE_ROLLBACK'?'Score corrected':'Live feed interrupted';
+  return `<section class="card tech-incidents" aria-label="Technical voids"><h2>Technical issues on this match</h2>${list.slice(0,10).map(x=>`<article class="tech-incident">
+    <p><b>${esc(kind(x))}</b> · ${esc(ledgerTime(x.detectedAt))}</p>
+    <p class="sub">Placements from ${esc(ledgerTime(x.windowStart))} voided${x.rollback?` · Innings ${x.rollback.inning+1}: ${x.rollback.from.r}-${x.rollback.from.w} (${ov(x.rollback.from.b)}) corrected to ${x.rollback.to.r}-${x.rollback.to.w} (${ov(x.rollback.to.b)})`:''}</p>
+    ${x.voided.length?`<ul>${x.voided.map(v=>`<li><strong>${esc(v.uid)}</strong> <span class="tag ${v.kind==='back'?'b':'l'}">${esc(String(v.kind||'').toUpperCase())}</span> ${esc(v.runner||'')} @ ${esc(v.rate??'')} · <b class="pos">+${fmt(v.risk)} pts returned</b></li>`).join('')}</ul><p><b>${fmt(x.voided.length)} voided · ${fmt(x.points)} points returned</b></p>`:'<p class="sub">No open placements were affected.</p>'}</article>`).join('')}</section>`;
+}
 function reviewLivePanel(m) {
   const current = reviewFeed?.id === m.id ? reviewFeed : null;
   const detail = current?.detail ?? m;
@@ -1559,7 +1595,7 @@ function reviewLivePanel(m) {
     ${visibility||'<div class="sub">Loading match visibility…</div>'}${suspension||'<div class="sub">Loading odds controls…</div>'}</section>`:'';
   return `${controls}<section id="review-summary" tabindex="-1" aria-label="Match score"><h2>Match score</h2>${board}
     <p class="sub">${esc(detail.status || '')}${current?.error ? ' · Updates unavailable' : ''}</p>${!isClosed(detail)?teamOutcomePanel(current?.error?null:current?.teamOutcomes,true,current?.error?{...detail,oddsAvailable:false}:detail):''}${ballTimelineV(detail)}</section>
-    ${reviewPlacementTotals(current?.placementSummary??review.summary)}
+    ${reviewPlacementTotals(current?.placementSummary??review.summary)}${technicalIncidentsCard(current?.technicalIncidents)}
     ${isClosed(detail)||/\btest\b/i.test(detail.fmt)?'':reviewMatchTv(m,current)}
     <div id="review-rates" tabindex="-1">${reviewOdds(current?.error ? null : detail, detail.oddsSource)}</div>`;
 }
@@ -2267,6 +2303,7 @@ setInterval(() => {
 setInterval(() => { if (!ME && !GUEST) return; if (st.tab === 'match') loadMatch(); if (st.tab === 'review') loadReviewScore(); if(st.tab==='odds'&&!document.hidden) loadOdds(false,true); }, 5000);
 setInterval(() => { if (!ME && !GUEST) return; if (ME) loadMe(); if (!document.hidden && (st.tab === 'home' || (st.tab === 'review' && !review.match))) loadList(); }, 15000);
 setInterval(() => { if (ME && st.tab === 'home' && LIST.length === 0) loadList(); }, 3000);
+setInterval(loadTechAlerts, 8000);
 if (document.body) setMatchTheme(ls.get('match_theme'));
 const setupTicket = new URLSearchParams(location.hash.slice(1)).get('owner-setup');
 if (/^[a-f0-9]{64}$/.test(setupTicket || '')) {
