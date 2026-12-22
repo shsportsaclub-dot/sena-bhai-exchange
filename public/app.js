@@ -1002,17 +1002,25 @@ function ballTimelineV(m){
     ${lines(rows.slice(-6))}</section>`;
 }
 function matchOddsStatus(m){
-  if(m.oddsSource!=='exchange'||isClosed(m)||/\btest\b/i.test(m.fmt))return '';
-  if(freshExchange(m)){
-    if(m.rateSuspended)return '<p id="match-odds-status" class="sub">Rates are view only. Placement is suspended by management.</p>';
-    return '';
-  }
+  if(m.oddsSource!=='exchange'||isClosed(m))return '';
+  const scoreOnly=/\btest\b/i.test(m.fmt), fresh=freshExchange(m);
+  if(!scoreOnly&&((!GUEST&&mayPick(m)&&m.markets?.some(mk=>mk.type==='odds'&&mk.run?.length))||(GUEST&&fresh&&!m.susp)))return '';
   const state=matchOddsRefresh?.mid===m.id?matchOddsRefresh:null;
   const cooling=Number.isFinite(state?.retryAt)&&state.retryAt>Date.now();
-  const note=GUEST?'Sign in to check live rates.':state?.message||'No fresh Back/Lay rates for this match. Points placement is paused.';
+  const note=scoreOnly?'Test Match · Score view only.':GUEST?'Sign in to check live rates.':
+    m.rateSuspended?'Placement is suspended by management.':m.susp?'Placement is temporarily suspended.':
+    state?.message||'No fresh Back/Lay rates for this match. Points placement is paused.';
   const when=cooling?'<small class="sub"> Next refresh '+esc(mcDate(state.retryAt,{hour:'numeric',minute:'2-digit'}))+' IST.</small>':'';
-  return `<section class="card match-odds-status" id="match-odds-status" aria-label="Match odds status"><b>Match Odds</b><p role="status">${esc(note)}${when}</p>
-    ${!GUEST&&ME?.role==='user'&&!state?.uncovered?`<button type="button" class="mini-btn" onclick="S.refreshMatchOdds()" ${cooling||state?.busy?'disabled':''}>${state?.busy?'Checking odds…':'Refresh match odds'}</button>`:''}</section>`;
+  const quotes=!GUEST&&!scoreOnly&&fresh&&m.rateSuspended?m.marketOdds?.runners:[];
+  const price=n=>Number.isFinite(n)&&n>1?esc(n):'—';
+  const rows=m.teams.map(t=>{
+    const matching=Array.isArray(quotes)?quotes.filter(r=>r?.name===t.n):[];
+    const q=matching.length===1?matching[0]:null;
+    return `<tr><th scope="row">${esc(t.n)}</th><td class="bk">${price(q?.back)}</td><td class="ly">${price(q?.lay)}</td></tr>`;
+  }).join('');
+  return `<section class="card match-odds-status" id="match-odds-status" aria-label="Match odds status"><b>Match Odds · Suspended</b><p role="status">${esc(note)}${when}</p>
+    <table class="review-odds" aria-label="Read-only Back and Lay"><thead><tr><th scope="col">Team</th><th scope="col">Back</th><th scope="col">Lay</th></tr></thead><tbody>${rows}</tbody></table>
+    ${!scoreOnly&&!fresh&&!GUEST&&ME?.role==='user'&&!state?.uncovered?`<button type="button" class="mini-btn" onclick="S.refreshMatchOdds()" ${cooling||state?.busy?'disabled':''}>${state?.busy?'Checking odds…':'Refresh match odds'}</button>`:''}</section>`;
 }
 async function refreshMatchOdds(){
   const mid=CUR?.id,epoch=sessionEpoch;
@@ -1073,7 +1081,7 @@ function match() {
     tvLinks+=watchPanel(m);
   }
   const view=details=>matchTvDock(m,frame,placeholder)+'<div class="match-tv-details">'+details+tvLinks+'</div>';
-  if (m.oddsSource==='exchange'&&!mayPick(m)) return view(h+(freshExchange(m)?reviewOdds(m,'exchange'):''));
+  if (m.oddsSource==='exchange'&&(GUEST||!mayPick(m))) return view(h+(GUEST&&freshExchange(m)&&!m.susp?reviewOdds(m,'exchange'):''));
 
   h += m.oddsSource==='exchange'?'<p class="sub">Verified market rates · points only</p>':'<p class="sub" aria-label="Demo odds">Demo odds</p>';
   for (const mk of m.markets ?? []) {
