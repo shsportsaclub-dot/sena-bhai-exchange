@@ -276,9 +276,11 @@ R['GET /api/market-odds'] = async (req, q) => {
   const actor=who(req);if(!actor)return [401,{error:'Sign in to view market odds'}];
   if(helplineLocked(actor))return helplineLockReply();
   const mid=typeof q.mid==='string'&&q.mid?q.mid:null;
+  if(!mid&&!isAdmin(actor))return [403,{error:'Market Odds page is for Admins only'}];
   if(mid&&(!matches.has(mid)||!isMatchVisible(db,actor,mid)))return [404,{error:'Match not found'}];
   const out=await marketOddsTab.read(()=>[...matches.values()].filter(m=>isMatchVisible(db,actor,m.id)),q.refresh==='1',mid);
   const current=who(req);if(!current)return [401,{error:'Sign in to view market odds'}];
+  if(!mid&&!isAdmin(current))return [403,{error:'Market Odds page is for Admins only'}];
   return [200,{...out,matches:out.matches.filter(m=>(!mid||m.id===mid)&&isMatchVisible(db,current,m.id))}];
 };
 async function cachedQuotes(actor,refresh=false,mid=null){
