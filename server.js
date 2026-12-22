@@ -69,10 +69,31 @@ async function load() {
     try { const { neon } = await import('@neondatabase/serverless'); pg = neon(DB_URL); await pg`create table if not exists sb_kv(k text primary key, v text)`; const r = await pg`select v from sb_kv where k='db'`; if (r[0]) { storedSnapshot=r[0].v; db = { ...db, ...JSON.parse(storedSnapshot) }; } console.log('storage: postgres'); }
     catch (e) { console.error('Primary storage unavailable'); pg = null; storageFailed = true; }
   }
-  if (!pg) { try { db = { ...db, ...JSON.parse(fs.readFileSync(DATA, 'utf8')) }; } catch { } console.log('storage: file ' + DATA); }
+  if (!pg) { try { const text=fs.readFileSync(DATA, 'utf8'); db = { ...db, ...JSON.parse(text) }; storedSnapshot=text; } catch { } console.log('storage: file ' + DATA); }
   if (!db.secret) { db.secret = crypto.randomBytes(32).toString('hex'); save(); }
 }
 let saveT = null, saveQueue = Promise.resolve();
+// The stored copy. During a deploy the old and new servers run side by side for a few minutes,
+// so an account made on one must still be seen by the other.
+async function readStored(){
+  if (pg) { const r = await pg`select v from sb_kv where k='db'`; return r[0]?.v ?? null; }
+  try { return fs.readFileSync(DATA, 'utf8'); } catch { return null; }
+}
+const adopt = text => { db = { ...freshState(), ...JSON.parse(text) }; storedSnapshot = text; storageFailed = false; rebuildNotices(); };
+const rebuildNotices=()=>pointNotices.rebuild([...(db.pointGrants??[]),...db.bets.map(technicalSettlementNotice).filter(Boolean),...db.bets.map(technicalVoidNotice).filter(Boolean)].sort((a,b)=>a.at-b.at));
+let lastRefresh = 0;
+/** Loads a newer stored copy written by another server. Never drops unsaved local changes. */
+async function refreshFromStore({ force = false } = {}) {
+  if (ownerResetInFlight || saveT) return false;
+  const now = Date.now(); if (!force && now - lastRefresh < 2000) return false; lastRefresh = now;
+  let changed = false;
+  saveQueue = saveQueue.then(async () => {
+    try { const text = await readStored(); if (text && text !== storedSnapshot) { adopt(text); changed = true; console.log('storage: newer copy loaded'); } }
+    catch { }
+  });
+  await saveQueue;
+  return changed;
+}
 function flush() {
   clearTimeout(saveT);
   saveQueue = saveQueue.then(async () => {
@@ -83,14 +104,20 @@ function flush() {
         const changed=storedSnapshot === null
           ? await pg`insert into sb_kv(k,v) values('db',${snapshot}) on conflict do nothing returning k`
           : await pg`update sb_kv set v=${snapshot} where k='db' and v=${storedSnapshot} returning k`;
-        if (changed.length !== 1) throw new Error('Conflicting storage version');
+        if (changed.length !== 1) throw Object.assign(new Error('Conflicting storage version'), { conflict: true });
         storedSnapshot=snapshot;
       } else {
         fs.mkdirSync(path.dirname(DATA),{recursive:true});
+        let current=null; try{current=fs.readFileSync(DATA,'utf8');}catch{}
+        if (current !== null && storedSnapshot !== null && current !== storedSnapshot) throw Object.assign(new Error('Conflicting storage version'), { conflict: true });
         fs.writeFileSync(DATA+'.tmp',snapshot);fs.renameSync(DATA+'.tmp',DATA);
+        storedSnapshot=snapshot;
       }
       return true;
-    } catch {
+    } catch (e) {
+      // Another server saved first (deploy overlap): take its copy so nothing it saved is lost.
+      // This change is dropped; the request answers "try again" and the retry works on fresh data.
+      if (e?.conflict) { try { const text = await readStored(); if (text) { adopt(text); console.error('Storage changed elsewhere; loaded the newer copy'); return false; } } catch { } }
       storageFailed=true;console.error('Storage write failed; mutations disabled until reload');
       return false;
     }
@@ -286,9 +313,13 @@ function browserPin(user,b){
   browserPins.delete(b.pinTicket);
   return null;
 }
-R['POST /api/login'] = (req, b) => {
-  const u = db.users[String(b.id || '').trim().toLowerCase()];
-  if (!u || u.deletedAt || hashPw(b.password, u.salt) !== u.hash) return [401, { error: 'Wrong ID or password' }];
+R['POST /api/login'] = async (req, b) => {
+  const id = String(b.id || '').trim().toLowerCase();
+  const bad = u => !u || u.deletedAt || hashPw(b.password, u.salt) !== u.hash;
+  let u = db.users[id];
+  // A miss may be an account or password saved by another server moments ago: check the store once.
+  if (bad(u) && await refreshFromStore()) u = db.users[id];
+  if (bad(u)) return [401, { error: 'Wrong ID or password' }];
   // Web form scope is checked against the stored role, not inferred from the account ID.
   if(b.loginAs!==undefined&&(b.loginAs==='staff'?u.role!=='super'&&u.role!=='admin':b.loginAs!=='player'||u.role!=='user'))return [401,{error:'Wrong ID or password'}];
   if (u.blocked) return [403, { error: 'This ID is blocked. Contact the admin.' }];
@@ -977,7 +1008,11 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '
 const hits = new Map();
 const limited = (k, n, ms) => { const now = Date.now(), a = (hits.get(k) || []).filter(t => now - t < ms); a.push(now); hits.set(k, a); return a.length > n; };
 await load();
-pointNotices.rebuild([...(db.pointGrants??[]),...db.bets.map(technicalSettlementNotice).filter(Boolean),...db.bets.map(technicalVoidNotice).filter(Boolean)].sort((a,b)=>a.at-b.at));
+// For the first minutes after a start the previous server may still be answering (deploy overlap).
+// Pick up anything it saves, such as a new account, so logins never miss it.
+{ const REFRESH_FOR=Number(process.env.SENA_STORE_SYNC_MS)||15*60_000, started=Date.now();
+  const t=setInterval(()=>{ if(Date.now()-started>REFRESH_FOR)return clearInterval(t); refreshFromStore({force:true}); },5000); t.unref(); }
+rebuildNotices();
 async function pruneHistory(){
   if(storageFailed||ownerResetInFlight)return;
   const retained=retainedPlacements(db.bets);
