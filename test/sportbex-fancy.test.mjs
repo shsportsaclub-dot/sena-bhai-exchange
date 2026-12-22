@@ -33,3 +33,12 @@ test('exchange fancy: YES wins at or above the line at its rate; NO wins below; 
   assert.equal(settleExchangeFancy(no, { void: true }), 0);
   assert.equal(settleExchangeFancy(no, null), null);
 });
+
+import { cashoutValue } from '../public/rates.mjs';
+test('cash out locks the same result on both teams at the current lay price', () => {
+  const bets = [{ id: 'a', mk: 'sbbm', type: 'bm', kind: 'back', runner: 'A', rate: 45, stake: 1000, st: null }];
+  assert.deepEqual(cashoutValue(bets, 'sbbm', ['A', 'B'], n => ({ A: 48, B: 210 })[n]), { value: -21, bets: ['a'] });
+  const mo = [{ id: 'm', mk: 'mo', type: 'odds', kind: 'back', runner: 'A', rate: 2.0, stake: 100, st: null }];
+  assert.equal(cashoutValue(mo, 'mo', ['A', 'B'], n => ({ A: 1.5, B: 3 })[n]).value, 33);   // backed at 2.0, now 1.5: lay 66.67 → +33 either way
+  assert.equal(cashoutValue([], 'mo', ['A', 'B'], () => 2), null);
+});

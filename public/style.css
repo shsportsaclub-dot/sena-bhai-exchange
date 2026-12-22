@@ -816,3 +816,11 @@ html[data-match-theme=day] .wa-options button,html[data-match-theme=day] .wa-qui
 .depth-cell b{font-size:.92em}
 .px small{display:block;font-size:10px;font-weight:600;opacity:.75;line-height:1.1}
 .score-pair-quote.held{filter:grayscale(.8);opacity:.55}
+/* Market header: Cash out and Min/Max on the right */
+.mkh{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.mkh-right{display:flex;align-items:center;gap:8px;margin-left:auto}
+.mkh-right small{font-size:11px;opacity:.8;white-space:nowrap}
+.cashout{border:0;border-radius:6px;padding:4px 10px;font:800 12px system-ui;color:#fff;cursor:pointer;white-space:nowrap}
+.cashout.none{background:#6b3fa0;opacity:.85;cursor:default}
+.cashout.up{background:#16a34a}.cashout.down{background:#dc2626}.cashout.even{background:#6b3fa0}
+.cashout:disabled{filter:grayscale(.5);opacity:.6;cursor:default}

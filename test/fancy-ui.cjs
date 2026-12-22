@@ -68,6 +68,17 @@ const journal = () => ({ journal: { started: true, ended: false, checkedAt: Date
     [st, j] = await api('/api/bet', { mid: MID, mk: 'sbbm', kind: 'back', rate: 45, runner: HOME, stake: '1000' }, token);
     ok(st === 200 && j.bet.type === 'bm' && j.bet.risk === 1000, 'Bookmaker back 45 on Melbourne Renegades placed: ' + st + ' ' + (j.error || ''));
     ok(j.me.pts === 5000 - 1000 - 1100 - 1000, 'points held: 1,000 + 1,100 + 1,000; balance ' + j.me.pts);
+    // Cash out: purple with no bet (Match Odds), red with the locked loss on Bookmaker (back 45 on MLR, lay now 48)
+    p.on('dialog', d => d.accept());
+    await p.evaluate(id => S.open(id), MID); await p.waitForSelector('.cashout', { timeout: 20000 });
+    await wait(800);
+    const cash = await p.$$eval('.cashout', l => l.map(e => [e.className.replace('cashout', '').trim(), e.innerText.trim(), e.disabled]));
+    ok(cash.length === 2 && cash[0][0] === 'none' && cash[0][1] === 'Cashout' && cash[1][0] === 'down' && /Cashout −21/.test(cash[1][1]) && !cash[1][2], 'Cashout: purple with no bet, red −21 on Bookmaker: ' + JSON.stringify(cash));
+    await p.$eval('.cashout.down', e => { e.closest('.mk').scrollIntoView({ block: 'center' }); }); await wait(300);
+    await p.screenshot({ path: OUT + '/14-cashout.jpg', type: 'jpeg', quality: 72 });
+    await p.click('.cashout.down'); await wait(1500);
+    const afterCash = await (await fetch(B + '/api/me', { headers: { authorization: 'Bearer ' + token } })).json();
+    ok(afterCash.me.pts === 1900 + 1000 - 21, 'cash out closed the Bookmaker bet at −21: balance ' + afterCash.me.pts);
     // Match Odds show three Back and three Lay levels with volume (the exchange sends two here)
     const mo = await p.$$eval('.mk', l => l.filter(e => /^Match Odds/.test(e.querySelector('.mkh')?.innerText || '')).map(e => e.innerText.replace(/\s+/g, ' ')));
     ok(/Melbourne Renegades 1\.27 4\.4K 1\.28 10\.7K/.test(mo[0] || '') && (await p.$$eval('.depth-cell', l => l.length)) === 8, 'Match Odds show volume under the best prices, with the deeper levels kept for wider screens: ' + mo[0]);
@@ -81,7 +92,7 @@ const journal = () => ({ journal: { started: true, ended: false, checkedAt: Date
     ok(/1\.27/.test(heldText) && /4\.6/.test(heldText), 'the last prices stay on screen during the ball: ' + heldText);
     [st, j] = await api('/api/bet', { mid: MID, mk: 'mo', kind: 'back', rate: 1.27, runner: HOME, stake: '100' }, token);
     ok(st === 409, 'no points go on Match Odds during the ball: ' + st);
-    await p.$eval('#sb', e => { e.scrollIntoView({ block: 'start' }); window.scrollBy(0, -70); }); await wait(300);
+    await p.$$eval('.mk', l => l.find(e => /^Match Odds/.test(e.querySelector('.mkh')?.innerText || ''))?.scrollIntoView({ block: 'start' })); await p.evaluate(() => window.scrollBy(0, -80)); await wait(300);
     await p.screenshot({ path: OUT + '/13-ball-running.jpg', type: 'jpeg', quality: 72 });
     fs.writeFileSync(path.join(dir, 'book-state'), 'OPEN');
     // Super Admin declares the 6 over line and voids the 10 over line
@@ -105,7 +116,7 @@ const journal = () => ({ journal: { started: true, ended: false, checkedAt: Date
     await a.click('.fd-row:has(.fd-runs[data-fd="sbf302"]) button:has-text("Void")'); await wait(1500);
     await a.waitForFunction(() => /Void/.test(document.querySelector('.fancy-declare')?.innerText || ''), null, { timeout: 10000 });
     const me = await (await fetch(B + '/api/me', { headers: { authorization: 'Bearer ' + token } })).json();
-    ok(me.me.pts === 1900 + 2000 + 1100, 'YES at 49 won with 52 runs (+1,000) and the voided NO returned 1,100: balance ' + me.me.pts);
+    ok(me.me.pts === 2879 + 2000 + 1100, 'YES at 49 won with 52 runs (+1,000) and the voided NO returned 1,100: balance ' + me.me.pts);
     [st, j] = await api('/api/admin/fancy-result', { mid: MID, key: 'sbf301', runs: 40 }, ownerToken);
     ok(st === 409, 'a declared line cannot be declared again: ' + st);
     await own.close();

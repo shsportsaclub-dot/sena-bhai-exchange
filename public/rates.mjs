@@ -140,3 +140,17 @@ export function settleExchangeFancy(b, result) {
   if (b.kind === 'no') return runs < b.line ? b.stake : -b.stake * fr / 100;
   return null;
 }
+
+// Cash out: the points a player locks now on Match Odds or Bookmaker by laying the team they stand to win most on, at the
+// current lay price, so both results pay the same. Rounded down to a whole point. null when there is nothing to cash out.
+export function cashoutValue(bets, mk, teams, layOf) {
+  const open = (Array.isArray(bets) ? bets : []).filter(b => !b.st && b.mk === mk && (b.type === 'odds' || b.type === 'bm'));
+  if (!open.length || !Array.isArray(teams) || teams.length !== 2) return null;
+  const net = n => open.reduce((a, b) => a + profitIf(b, n), 0);
+  const [A, B] = teams, a = net(A), b = net(B), hi = a >= b ? A : B, lo = Math.min(a, b), diff = Math.abs(a - b);
+  const type = open[0].type, L = layOf(hi);
+  if (!Number.isFinite(L) || L <= 0) return null;
+  const loss = type === 'bm' ? L / 100 : L - 1;
+  if (!(loss > 0)) return null;
+  return { value: Math.floor(lo + diff / (loss + 1)), bets: open.map(b => b.id) };
+}
