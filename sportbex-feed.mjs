@@ -2,7 +2,7 @@
 // so matching, freshness and the Back/Lay checks stay exactly as they are for The Odds API.
 // Docs: competition-list/{sport} → event-list/{sport}/{competition} → market-all-list/{event} → listMarketBook (10 markets per call).
 import {exchangeTeamKey} from './exchange-odds.mjs';
-const FANCY_TTL=5_000, LIST_TTL=300_000, LIST_RETRY=60_000, LIMIT=4*1024*1024, WINDOW_BEFORE=36*3600_000;
+const FANCY_TTL=5_000, LIST_TTL=900_000, FAR_TTL=60_000, NEAR=3*3600_000, LIST_RETRY=60_000, LIMIT=4*1024*1024, WINDOW_BEFORE=36*3600_000;
 // One gate per Sportbex account: calls go one at a time with a small gap, and after "too many requests" (429)
 // every reader waits (Retry-After, else 15 s doubling to 5 min) instead of asking again and staying blocked.
 const gates=new Map();
@@ -77,7 +77,7 @@ export function sportbexBookmaker(raw){
 export function createSportbexFeed({base,key='',sport='cricket',ahead=sport==='cricket'?7*86400_000:6*3600_000,fetchImpl=fetch,now=Date.now,spacing=fetchImpl===fetch?150:0}={}){
   const root=sportbexBase(typeof base==='function'?base():base), sportId=SPORTBEX_SPORTS[sport];
   const headers={accept:'application/json',...(key?{'sportbex-api-key':key}:{})};
-  let lists={at:-Infinity,events:new Map(),markets:[]}, calls=0;
+  let lists={at:-Infinity,events:new Map(),markets:[]}, calls=0, farAt=-Infinity;
   const marketOf=new Map(); // event id -> its Match Odds market (or null); market ids never change, so ask once
   const bookCache=new Map(); // market id -> {at, status, openAt, runners:{selectionId:{back:[[price,size]x3], lay:[...]}}} (last ladders kept while suspended)
   const gate=gateFor(root+'|'+key);
@@ -128,9 +128,13 @@ export function createSportbexFeed({base,key='',sport='cricket',ahead=sport==='c
     if(!root||!sportId)return new Response('[]',{status:400});
     try{
       if(at-lists.at>=LIST_TTL)await loadLists(at);
-      const books=[];
-      for(let i=0;i<lists.markets.length;i+=10){
-        const ids=lists.markets.slice(i,i+10).map(m=>String(m.marketId)).join(',');
+      // Prices every read only for matches in play or starting within 3 hours; later matches once a minute (saves the daily quota)
+      const startOf=m=>Date.parse(lists.events.get(String(m.eventId))?.openDate);
+      const near=lists.markets.filter(m=>!(startOf(m)>at+NEAR)),far=at-farAt>=FAR_TTL?lists.markets.filter(m=>startOf(m)>at+NEAR):[];
+      if(far.length)farAt=at;
+      const ask=[...near,...far],books=[];
+      for(let i=0;i<ask.length;i+=10){
+        const ids=ask.slice(i,i+10).map(m=>String(m.marketId)).join(',');
         books.push(...[].concat(await get('/api/betfair/listMarketBook',{marketIds:ids})||[]));
       }
       const ladder=(list,desc)=>(Array.isArray(list)?list:[]).map(x=>[Number(x?.price),Number(x?.size)]).filter(([p,z])=>Number.isFinite(p)&&p>1&&Number.isFinite(z)&&z>=0)
