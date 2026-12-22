@@ -34,11 +34,18 @@ test('only official free sports channels from the broadcaster\'s own delivery pa
   const ok = screenFree(parseM3U(LIST));
   assert.deepEqual(ok.map(c => c.name), ['Cricket Gold', 'ACC Digital Network', 'CBS Sports Golazo Network', 'ATG Live']);
   assert.equal(ok[0].logo, 'https://example.org/cg.png');
+  const paid = l => screenFree(parseM3U('#EXTM3U\n#EXTINF:-1 group-title="Sports",' + l + '\nhttps://x.amagi.tv/playlist.m3u8\n')).length;
+  for (const n of ['Premier Sports', 'TyC Sports', 'Tennis Channel', 'beIN SPORTS XTRA']) assert.equal(paid(n), 0, n + ' is a paid channel');
 });
 
 test('playable needs a real playlist and permission for another website to play it', async () => {
   const answer = (status, body, cors) => async () => new Response(body, { status, headers: cors ? { 'access-control-allow-origin': cors } : {} });
-  assert.equal(await playable('https://a.amagi.tv/p.m3u8', answer(200, '#EXTM3U\n#EXT-X-VERSION:3', '*')), true);
+  const site = (files, corsOn = () => true) => async u => { const k = new URL(String(u)).pathname; return k in files ? new Response(files[k], { headers: corsOn(k) ? { 'access-control-allow-origin': '*' } : {} }) : new Response('no', { status: 404 }); };
+  const master = { '/p.m3u8': '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nlow/index.m3u8\n', '/low/index.m3u8': '#EXTM3U\n#EXTINF:6,\nseg1.ts\n', '/low/seg1.ts': 'video' };
+  assert.equal(await playable('https://a.amagi.tv/p.m3u8', site(master)), true, 'playlist, quality level and video piece all answer');
+  assert.equal(await playable('https://a.amagi.tv/p.m3u8', site(master, k => !k.endsWith('.ts'))), false, 'the video piece refuses another website');
+  const noSeg = { ...master }; delete noSeg['/low/seg1.ts'];
+  assert.equal(await playable('https://a.amagi.tv/p.m3u8', site(noSeg)), false, 'the video piece is missing');
   assert.equal(await playable('https://a.amagi.tv/p.m3u8', answer(200, '#EXTM3U', null)), false, 'no CORS: a browser on our site could not play it');
   assert.equal(await playable('https://a.amagi.tv/p.m3u8', answer(403, '#EXTM3U', '*')), false);
   assert.equal(await playable('https://a.amagi.tv/p.m3u8', answer(200, '<html>blocked</html>', '*')), false);
@@ -49,7 +56,7 @@ test('the guide lists only the candidates that play, and the channel page gets t
   const fetchImpl = async (u) => {
     const url = String(u);
     if (url === 'https://lists.example.org/sports.m3u') return new Response(LIST);
-    if (/sofast|amagi/.test(url)) return new Response('#EXTM3U\n', { headers: { 'access-control-allow-origin': '*' } });
+    if (/sofast|amagi/.test(url)) return new Response(/\.ts$/.test(url) ? 'video' : '#EXTM3U\n#EXTINF:6,\nseg.ts\n', { headers: { 'access-control-allow-origin': '*' } });
     return new Response('nope', { status: 404 });
   };
   const G = createWatchGuide({ fetchImpl, env: { IPTV_PLAYLISTS: 'https://lists.example.org/sports.m3u' } });
