@@ -59,16 +59,17 @@ export function parseM3U(text) {
 }
 
 // Which playlist entries may be added, and why the others are not.
-export function screenImport(entries, limit = 50) {
+export const IMPORT_LIMIT = 300, CHANNEL_LIMIT = 1000;
+export function screenImport(entries, limit = IMPORT_LIMIT) {
   const ok = [], skipped = [], seen = new Set();
   for (const e of entries) {
     const name = String(e.name || '').trim();
     if (!name) { skipped.push({ name: '(no name)', reason: 'no channel name' }); continue; }
-    if (PAID.test(name)) { skipped.push({ name, reason: 'paid channel: add it by hand only with a licence' }); continue; }
+    if (PAID.test(name)) { skipped.push({ name, reason: 'paid channel: add it by hand in step 2 only with a licence', paid: true }); continue; }
     const url = streamUrl(e.url);
     if (!url) { skipped.push({ name, reason: 'not an https .m3u8 link on a public host' }); continue; }
     if (seen.has(url)) { skipped.push({ name, reason: 'same link listed twice' }); continue; }
-    if (ok.length >= limit) { skipped.push({ name, reason: 'more than ' + limit + ' channels in one import' }); continue; }
+    if (ok.length >= limit) { skipped.push({ name, reason: limit < IMPORT_LIMIT ? 'channel list is full (' + CHANNEL_LIMIT + ' at most)' : 'more than ' + IMPORT_LIMIT + ' channels in one import' }); continue; }
     seen.add(url);
     ok.push({ name, url, group: String(e.group || '').trim().slice(0, 40), logo: /^https:\/\//.test(e.logo || '') ? String(e.logo).slice(0, 400) : '' });
   }

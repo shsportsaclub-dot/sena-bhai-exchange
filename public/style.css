@@ -599,6 +599,9 @@ html:has(.match-tv-dock .tvbox.is-theater){overflow:hidden}
 .iptv-desk textarea{width:100%;font:12px/1.4 ui-monospace,monospace}
 .iptv-result{margin-top:8px;padding:8px 10px;border:1px solid var(--ln);border-radius:10px;background:var(--pn2)}
 .iptv-result ul{margin:6px 0 0;padding-left:18px;font-size:12px;color:var(--mu)}
+.iptv-skipped{max-height:320px;overflow:auto;margin-top:6px}
+.iptv-skipped details{border-top:1px solid var(--ln);padding:6px 0}
+.iptv-skipped summary{cursor:pointer;font-size:13px}
 .iptv-list{list-style:none;margin:8px 0 0;padding:0}
 .iptv-list li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--ln)}
 .iptv-list li small{color:var(--mu)}

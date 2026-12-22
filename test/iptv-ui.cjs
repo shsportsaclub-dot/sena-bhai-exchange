@@ -131,6 +131,19 @@ const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); console.log('ok 
     await (await a.$('#iptv-default-note')).scrollIntoViewIfNeeded(); await a.screenshot({ path: OUT + '/13-admin-default-picker.png' });
     await a.click('text=Turn off default'); await a.waitForSelector('.iptv-default.on', { state: 'detached' });
     ok((await call('/api/watch-options?id=x%3Afootball%3A704501', u)).play[0]?.name !== 'Club Sports TV', 'turning the default off takes it off live matches');
+    // Big playlist: 320 free channels plus a paid one and a bad link; 300 come in, the rest are listed by reason
+    const lines = ['#EXTM3U'];
+    for (let i = 0; i < 320; i++) lines.push('#EXTINF:-1 group-title="Sports",Free Channel ' + i, 'https://streams.example.org/free' + i + '/index.m3u8');
+    lines.push('#EXTINF:-1,Sony Ten 1 HD', 'https://x.example.org/ten/index.m3u8', '#EXTINF:-1,Old Box', 'http://x.example.org/old.m3u8');
+    await a.fill('#iptv-text', lines.join('\n')); await a.check('#iptv-import-authorized'); await a.click('text=Import channels');
+    await a.waitForFunction(() => /300 added/.test(document.querySelector('.iptv-result')?.textContent || ''));
+    const big = await a.textContent('.iptv-result');
+    ok(/300 added/.test(big) && /22 skipped/.test(big), 'a big playlist brings in 300 channels at once');
+    ok(/20\s*more than 300 channels/.test(big) && /1\s*paid channel/.test(big) && /1\s*not an https/.test(big), 'skipped channels are grouped by reason with a count');
+    ok(/add it by hand in step 2/.test(big), 'the result says a licensed paid channel can be added by hand');
+    await a.click('.iptv-skipped summary:has-text("paid channel")');
+    await (await a.$('.iptv-result')).scrollIntoViewIfNeeded();
+    await a.screenshot({ path: OUT + '/14-admin-import-300.png' });
     console.log('pictures in', OUT);
   } finally { await browser?.close(); srv.kill(); fake.close(); }
 })().catch(e => { console.error(e); process.exit(1); });

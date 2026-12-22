@@ -11,7 +11,7 @@ import * as feed from './feed.mjs';
 import { accountLedger,reconcileWallet } from './ledger.mjs';
 import { createProgrammeSync } from './iptv-sync.mjs';
 import { createWatchGuide } from './watch-guide.mjs';
-import { channelList, channelById, streamUrl, parseM3U, screenImport, fetchPlaylist, PAID } from './iptv-channels.mjs';
+import { channelList, channelById, streamUrl, parseM3U, screenImport, fetchPlaylist, PAID, IMPORT_LIMIT, CHANNEL_LIMIT } from './iptv-channels.mjs';
 import { createSportOdds, createScorePause, freshSportMarket, sportSelection, settleSport, sportMarketClosed } from './sport-points.mjs';
 import { createSportsFeed, SPORT_FEEDS, NO_FREE_FEED } from './sports-feed.mjs';
 import {controlFor,setSuspension,freshMatchMarket,verifiedSelection,isMatchVisible,visibilityFor,setMatchVisibility} from './verified-points.mjs';
@@ -560,7 +560,7 @@ R['POST /api/admin/iptv/channel'] = superOnly((me,b) => {
   if(!name)return [400,{error:'Enter the channel name'}];
   if(!url)return [400,{error:'Enter an https link that ends in .m3u8'}];
   if(b.authorized!==true)return [400,{error:'Confirm that this site has the right to show this channel'}];
-  if(Object.keys(db.iptv.channels).length>=300)return [400,{error:'300 channels at most'}];
+  if(Object.keys(db.iptv.channels).length>=CHANNEL_LIMIT)return [400,{error:CHANNEL_LIMIT+' channels at most'}];
   const id='c'+crypto.randomBytes(5).toString('hex');
   db.iptv.channels[id]={id,name,url,group:String(b.group||'').trim().slice(0,40),logo:/^https:\/\//.test(b.logo||'')?String(b.logo).slice(0,400):'',addedBy:me.id,at:Date.now()};
   if(b.isDefault===true)db.iptv.defaultChannelId=id;
@@ -582,11 +582,11 @@ R['POST /api/admin/iptv/import'] = superOnly(async (me,b) => {
   if(!text.trim())return [400,{error:'Paste an m3u playlist or give its https link'}];
   const entries=parseM3U(text);if(!entries.length)return [400,{error:'No channels found in this playlist'}];
   db.iptv ??= {channels:{},links:{}};db.iptv.channels??={};db.iptv.links??={};
-  const have=new Set(Object.values(db.iptv.channels).map(c=>c.url)),{ok,skipped}=screenImport(entries,Math.max(0,Math.min(50,300-Object.keys(db.iptv.channels).length)));
+  const have=new Set(Object.values(db.iptv.channels).map(c=>c.url)),{ok,skipped}=screenImport(entries,Math.max(0,Math.min(IMPORT_LIMIT,CHANNEL_LIMIT-Object.keys(db.iptv.channels).length)));
   const added=[];
   for(const c of ok){if(have.has(c.url)){skipped.push({name:c.name,reason:'already in the list'});continue;}const id='c'+crypto.randomBytes(5).toString('hex');db.iptv.channels[id]={id,...c,addedBy:me.id,at:Date.now()};added.push({id,name:c.name});}
   if(added.length)save();
-  return [200,{added,skipped:skipped.slice(0,100),found:entries.length}];
+  return [200,{added,skipped:skipped.slice(0,2000),found:entries.length}];
 });
 R['POST /api/admin/iptv/link'] = superOnly((me,b) => {
   const mid=String(b.mid||''), cid=String(b.channel||'');
