@@ -91,7 +91,12 @@ const journal = () => ({ journal: { started: true, ended: false, checkedAt: f.ch
     const strip = await p.$eval('.ball-timeline', e => e.innerText.replace(/\s+/g, ' ')).catch(() => '');
     ok(/Over 1[\s\S]*\(3\)\s*3\/0[\s\S]*Over 2[\s\S]*\(2-1\)\s*5\/1/.test(strip) && !/\(3\)|\(2-1\)/.test(t), 'each over shows its own runs in brackets with the team total under it: ' + strip);
     ok(await p.$$eval('.ball-timeline li.timeline-ball', l => l.length >= 13 && l.every(e => { const r = getComputedStyle(e); return parseFloat(r.borderTopLeftRadius) >= 12 && Math.abs(e.offsetWidth - e.offsetHeight) <= 1; })), 'every ball in the over strip is a round ball');
-    ok(/No live rates/.test(await p.$eval('#match-odds-status', e => e.innerText)), 'no exchange rate: says No live rates, not Suspended');
+    // No odds key: Demo odds worked out from the live score, clearly labelled, never called exchange odds
+    ok(await p.$('#match-odds-status') === null && /Demo odds/.test(await p.$eval('#view', e => e.innerText)) && !/Verified market rates/.test(await p.$eval('#view', e => e.innerText)), 'no exchange rate: Demo odds from the score, labelled Demo odds');
+    ok((await p.$$eval('.mk .mkh', l => l.map(e => e.innerText.split('\n')[0]))).filter(t => /Match Odds|Bookmaker|Fancy/.test(t)).length >= 3, 'Demo Match Odds, Bookmaker and session lines are on screen');
+    await p.$$eval('.mk', l => l[0]?.scrollIntoView({ block: 'start' })); await p.evaluate(() => window.scrollBy(0, -140)); await wait(400);
+    await p.screenshot({ path: OUT + '/10-demo-odds.jpg', type: 'jpeg', quality: 72 });
+    await p.evaluate(() => window.scrollTo(0, 0)); await wait(300);
     const codes = await p.$$eval('#sb .compact-team-code', l => l.map(e => e.textContent.trim()));
     ok(codes.join() === 'PHI,THAI', 'short team codes under the logos, not full names: ' + codes);
     const logos = await p.$$eval('#sb .compact-side .mc-logo', l => l.map(e => [e.offsetWidth, e.offsetHeight]));

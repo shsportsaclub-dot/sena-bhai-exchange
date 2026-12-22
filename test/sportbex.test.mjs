@@ -55,14 +55,14 @@ const user=(id,role,by)=>({id,name:id,role,by,salt,hash:scryptSync(password,salt
 
 test('Super Admin connects Sportbex: key checked, kept secret, and a domestic match The Odds API never listed gets live Back/Lay',async()=>{
  const d=await mkdtemp(join(tmpdir(),'sena-sportbex-')),file=join(d,'state.json'),log=join(d,'sb.log');
- await writeFile(file,JSON.stringify({secret:'test-only',users:{root:user('root','super'),adm:user('adm','admin','root'),ravi:user('ravi','user','adm')},bets:[]}));
+ await writeFile(file,JSON.stringify({secret:'test-only',users:{root:user('root','super'),adm:user('adm','admin','root'),ravi:user('ravi','user','adm')},bets:[],demoOdds:false}));
  await writeFile(log,'');
  const time=new Date(Date.now()-3600e3).toISOString().slice(0,19);
  const up=createServer((q,r)=>{r.setHeader('content-type','application/json');
   r.end(JSON.stringify(q.url.startsWith('/api/live')?{matches:[{id:'vh-1',type:'odi',series:'Vijay Hazare Trophy 2026',teams:[{name:'Karnataka'},{name:'Tamil Nadu'}],started:true,ended:false,dateTimeGMT:time,status:'Karnataka batting',score:[{inning:'Karnataka Inning 1',r:40,w:1,o:'8.0'}]}]}:{journal:{started:true,ended:false,checkedAt:Date.now(),sc:{status:'Karnataka batting',scorecard:[{inning:'Karnataka Inning 1',totals:{r:40,w:1,o:'8.0'},batting:[],bowling:[]}]}}}));});
  const upPort=await listen(up),port=await freePort();
  const app=spawn(process.execPath,['--import','./test/fixtures/sportbex-preload.mjs','server.js'],{env:{...process.env,SENA_WHATSAPP_LOGIN:'0',PORT:String(port),DATABASE_URL:'',DATA_FILE:file,FEED_URL:'http://127.0.0.1:'+upPort,
-  SENA_ODDS_TAB_ENABLED:'0',SENA_ODDS_API_KEY:'',SENA_OWNER_SETUP_HASH:'',SENA_FEED_POLL_MS:'500',SENA_TEST_SPORTBEX:JSON.stringify({home:'Karnataka',away:'Tamil Nadu',time:new Date(Date.parse(time+'Z')+7*60e3).toISOString()}),SENA_TEST_SPORTBEX_LOG:log,
+  SENA_ODDS_TAB_ENABLED:'0',SENA_ODDS_API_KEY:'',SENA_OWNER_SETUP_HASH:'',SENA_FEED_POLL_MS:'500',ODDS_CAPTURE_INTERVAL_MS:'10000',SENA_TEST_SPORTBEX:JSON.stringify({home:'Karnataka',away:'Tamil Nadu',time:new Date(Date.parse(time+'Z')+7*60e3).toISOString()}),SENA_TEST_SPORTBEX_LOG:log,
   SENA_SPORTS_BASE:'http://127.0.0.1:1',IPTV_PLAYLISTS:'https://127.0.0.1:1/none.m3u',WATCH_GUIDE_WAIT_MS:'300'},stdio:'ignore'});
  const call=async(path,token,body)=>{const res=await fetch('http://127.0.0.1:'+port+path,{method:body?'POST':'GET',headers:{...(token?{Authorization:'Bearer '+token}:{}),'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});return {status:res.status,json:await res.json()};};
  try{

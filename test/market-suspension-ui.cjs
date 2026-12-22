@@ -64,11 +64,14 @@ const journal = () => ({ journal: { started: true, ended: false, checkedAt: Date
 
     const shot = async (reason, file, msg) => {
       await p.waitForSelector('#match-odds-status[data-suspend-reason="' + reason + '"]', { timeout: 15000 });
-      ok(await p.$('.px:not([disabled])') === null && (await p.$$eval('.score-no-price.susp-px', x => x.map(e => e.textContent))).join() === 'SUSPENDED,SUSPENDED', msg);
+      // Under the logos: SUSPENDED, or the last captured prices kept on screen greyed (never pressable)
+      const under = (await p.$$eval('.score-no-price.susp-px', x => x.map(e => e.textContent))).join();
+      ok(await p.$('.px:not([disabled])') === null && (under === 'SUSPENDED,SUSPENDED' || await p.$('.score-pair-quote.held') !== null), msg);
       await wait(400); await p.screenshot({ path: OUT + '/' + file });
     };
     const showTicker = async pg => pg.evaluate(() => { const a = document.querySelector('#tech-ticker-text')?.getAnimations?.()[0]; if (a) { a.pause(); a.currentTime = a.effect.getComputedTiming().duration * 0.42; } });
-    const reopen = async () => p.waitForSelector('.px.bk:not([disabled]), #match-odds-status[data-market-status="OPEN"]', { timeout: 30000 });
+    // Reopened: pressable prices, or no ball/review/rain reason left (the last captured prices may stay greyed as Rates paused)
+    const reopen = async () => p.waitForSelector('.px.bk:not([disabled]), #match-odds-status[data-market-status="OPEN"], #match-odds-status[data-suspend-reason="EXCHANGE_SUSPENDED"]', { timeout: 30000 });
     ball(1); await shot('BALL_RUNNING', '03-ball-running.png', 'every ball: Match Odds SUSPENDED · Ball running, nothing can be pressed');
     const homeSusp = await call('/api/matches', ravi); ok(homeSusp.json.matches.find(m => m.id === MID).marketState.reason === 'BALL_RUNNING', 'home list carries the same suspension');
     await reopen(); ok(true, 'market reopens by itself after the ball');

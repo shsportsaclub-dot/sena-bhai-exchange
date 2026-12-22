@@ -82,10 +82,10 @@ export function fancyoddsRows(event) {
   }
   return { rows: rows.slice(0, 60), bookmaker: bookmaker.slice(0, 10) };
 }
-export function createFancyOddsFeed({ key = '', fetchImpl = fetch, now = Date.now } = {}) {
+export function createFancyOddsFeed({ key = '', fetchImpl = fetch, now = Date.now, ttl = 5_000 } = {}) {
   const base = /^fg_test_/.test(key) ? FANCYODDS_SANDBOX : FANCYODDS_LIVE, headers = { 'x-api-key': key };
   const gate = { until: 0, calls: 0, lastAt: -Infinity, lastStatus: null };
-  let events = { at: -Infinity, list: [] }; const cache = new Map();
+  let events = { at: -Infinity, list: [] }; const cache = new Map(), pending = new Map();
   async function list(at) {
     if (at - events.at < 60_000) return events.list;
     const j = await getJson(fetchImpl, base + '/v1/events?sport=cricket&state=inplay', headers, gate);
@@ -101,7 +101,13 @@ export function createFancyOddsFeed({ key = '', fetchImpl = fetch, now = Date.no
     const at = now(); if (!key) return { state: 'off', rows: [] };
     try {
       const ev = await eventFor(names, at); if (!ev) return { state: 'no-event', rows: [] };
-      const hit = cache.get(ev.id); if (hit && at - hit.at < 5_000) return hit.answer;
+      const hit = cache.get(ev.id); if (hit && at - hit.at < ttl) return hit.answer;
+      if (pending.has(ev.id)) return pending.get(ev.id);   // one capture on its way serves every reader
+      const job = (async () => { try { return await capture(ev, at); } finally { pending.delete(ev.id); } })(); pending.set(ev.id, job); return job;
+    } catch (e) { return { state: 'error', httpStatus: e?.status ?? null, rows: [] }; }
+  }
+  async function capture(ev, at) {
+    try {
       const j = await getJson(fetchImpl, base + '/v1/events/' + encodeURIComponent(ev.id), headers, gate);
       const { rows, bookmaker } = fancyoddsRows(j?.event ?? j);
       const answer = { state: rows.length ? 'ok' : 'empty', rows, bookmaker, at, source: 'fancyodds' };

@@ -19,6 +19,7 @@ import { marketClosed, resultKnown } from './market-close.mjs';
 import { createOddsTab } from './odds-tab.mjs';
 import { createSportbexHub, sportbexBase, SPORTBEX_TRIAL } from './sportbex-feed.mjs';
 import { createOddsPapiFeed, createFancyOddsFeed } from './odds-providers.mjs';
+import { createDemoMarkets, demoSelection } from './demo-markets.mjs';
 import { createOddsPlan } from './odds-plan.mjs';
 import {probeOddsCatalog} from './odds-provider-audit.mjs';
 import {exchangeTime,usageHeaders,exchangeTeamKey} from './exchange-odds.mjs';
@@ -43,9 +44,13 @@ iptvSync.start();
 const oddsKey = () => (typeof db.oddsApiKey==='string'&&db.oddsApiKey) || (process.env.SENA_ODDS_TAB_ENABLED==='1' ? process.env.SENA_ODDS_API_KEY||'' : '');
 const oddsPlan = createOddsPlan();
 // Sportbex (Betfair exchange mirror, no monthly limit). Saved by the Super Admin; one reader per address+key.
+// Single capture, unlimited relay: outside odds are asked at most once per ODDS_CAPTURE_INTERVAL_MS (default 30 s), only while
+// someone is watching a live match, and every request is answered from that capture.
+const CAPTURE_MS = Math.max(2000, +process.env.ODDS_CAPTURE_INTERVAL_MS || 30_000);
+const demoOdds = createDemoMarkets();
 let sbHub=null, sbHubFor='';
 const sportbex = () => { const c=db.sportbex; if(!c||!sportbexBase(c.base))return null; const id=c.base+'|'+(c.key||'');
-  if(id!==sbHubFor){sbHub=createSportbexHub({base:c.base,key:c.key||''});sbHubFor=id;} return sbHub; };
+  if(id!==sbHubFor){sbHub=createSportbexHub({base:c.base,key:c.key||'',fancyTtl:CAPTURE_MS});sbHubFor=id;} return sbHub; };
 // More odds companies, each with its own key saved by the Super Admin: they stand in when Sportbex is at its daily limit.
 const PROVIDERS = { oddspapi: { name:'OddsPapi', make:createOddsPapiFeed }, fancyodds: { name:'Fancy Odds', make:createFancyOddsFeed } };
 const providerFeeds = new Map();
@@ -53,7 +58,7 @@ const providerFeed = id => { const k=db.providers?.[id]?.key; if(!k||!PROVIDERS[
   if(hit?.key===k)return hit.feed; const f=PROVIDERS[id].make({key:k}); providerFeeds.set(id,{key:k,feed:f}); return f; };
 const oddspapi = () => providerFeed('oddspapi'), fancyodds = () => providerFeed('fancyodds');
 let lastFancySource = null;
-const marketOddsTab = createOddsTab({ enabled:true, key:oddsKey, plan:oddsPlan, sportbex, oddspapi });
+const marketOddsTab = createOddsTab({ enabled:true, key:oddsKey, plan:oddsPlan, sportbex, oddspapi, sbGap:CAPTURE_MS, paused:()=>!!db.oddsHold });
 
 // Other sports: match-winner points on the same verified exchange prices (own daily budget), paused after each score change.
 const sportOdds = createSportOdds({ enabled:true, key:oddsKey, plan:oddsPlan, sportbex });
@@ -206,15 +211,28 @@ function view(m, full, quote=null, actor=null) {
     if(rows.length===2&&rows.every(x=>x.l?.back?.length&&x.l?.lay?.length)){held=true;
       shownMarket={key:'mo',name:'Match Odds',type:'odds',held:true,run:rows.map(({t,l})=>({n:t.n,b:[l.back[0][0]],l:[l.lay[0][0]],depth:{b:l.back,l:l.lay}}))};}
   }
-  const mk=shownMarket?[shownMarket]:[];
+  // Last captured exchange prices: shown greyed and locked while the outside feed is paused (limit, restart) or the
+  // Super Admin holds the odds; never taken for live rates and no points go on them.
+  const hold=!!db.oddsHold&&!closed, snap=db.capturedOdds?.[m.id];
+  let heldLabel=null;
+  if(hold&&shownMarket){heldLabel='Rates held';shownMarket={...shownMarket,held:true};held=true;}
+  if(!shownMarket&&!closed&&m.started&&snap&&Date.now()-snap.at<1800e3&&(m.teams||[]).every(t=>snap.runners.some(r=>r.name===t.n))){
+    held=true;heldLabel=hold?'Rates held':'Rates paused';
+    shownMarket={key:'mo',name:'Match Odds',type:'odds',held:true,run:m.teams.map(t=>{const r=snap.runners.find(x=>x.name===t.n);return {n:t.n,b:[r.back],l:[r.lay]};})};
+  }
+  // No outside exchange price for this match: Demo odds worked out from the live score, captured once per score change
+  const demo=db.demoOdds!==false&&!shownMarket&&!closed&&!feed.isTestFormat(m.fmt)?demoOdds.capture(m):null;
+  const mk=shownMarket?[shownMarket]:demo?demo.markets:[];
   o.marketState=state;
-  if(held){o.susp=true;o.heldOdds=true;if(state.status!=='SUSPENDED')o.marketState={status:'SUSPENDED',reason:'EXCHANGE_SUSPENDED',label:book.status==='SUSPENDED'&&Date.now()-book.at<30e3?'Ball running':'Rates paused'};}
+  if(held){o.susp=true;o.heldOdds=true;if(state.status!=='SUSPENDED')o.marketState={status:'SUSPENDED',reason:'EXCHANGE_SUSPENDED',label:heldLabel||(book.status==='SUSPENDED'&&Date.now()-book.at<30e3?'Ball running':'Rates paused')};}
+  if(demo&&hold){o.susp=true;o.heldOdds=true;if(state.status!=='SUSPENDED')o.marketState={status:'SUSPENDED',reason:'ODDS_HELD',label:'Rates held'};}
   if(state.status==='SUSPENDED')o.susp=true;
   if(m.resultSource)o.resultSource=m.resultSource;
   if(feed.isTestFormat(m.fmt))o.testInnings=m.testInnings??[];
-  o.oddsSource='exchange';
-  o.oddsAvailable=!!verified&&!held;
-  o.pointsMarketEnabled=!!(verified&&!held&&actor?.role==='user'&&state.status==='OPEN');
+  o.oddsSource=demo?'demo':'exchange';
+  if(demo){o.demoCapturedAt=demo.at;o.oddsAvailable=!hold;o.pointsMarketEnabled=!!(!hold&&actor?.role==='user'&&state.status==='OPEN'&&!control.suspended);}
+  else{o.oddsAvailable=!!verified&&!held;
+  o.pointsMarketEnabled=!!(verified&&!held&&actor?.role==='user'&&state.status==='OPEN');}
   if(control.suspended){o.susp=true;o.rateSuspended=true;}
   if(actor?.role==='admin'||actor?.role==='super'){o.rateControl=control;o.visibilityControl=visibilityFor(db,actor,m.id);}
   if(verified&&!held){o.oddsExpiresAt=quote.expiresAt;o.marketOdds=quote;}
@@ -291,6 +309,8 @@ async function runProviderAudit(){
 let sportbexSampled=false;
 const fancyLogAt=new Map();
 const watching = new Map();   // match id -> last time someone opened it
+// Someone has a live match open (in the last minute): only then are outside odds captured
+const liveWatched = () => [...watching].some(([id,t])=>Date.now()-t<60e3&&matches.get(id)?.started&&!matches.get(id)?.ended);
 async function loop() {
   await refreshList();
   if(!providerAuditStarted&&process.env.RENDER_SERVICE_ID&&marketOddsTab.configured&&feed.source==='live'&&matches.size){
@@ -302,6 +322,8 @@ async function loop() {
   for (const b of db.bets) if (!b.st) need.add(b.mid);
   for (const id of need) { const m = matches.get(id); if (m && m.live && !m.ended || m && m.live && db.bets.some(b => !b.st && b.mid === id)) await refreshDetail(m); }
   for(const m of matches.values()) archiveResult(m);
+  // Demo odds: worked out once per feed tick (and only again when the score changed) for every live match
+  if(db.demoOdds!==false)for(const m of matches.values())if(!m.demo&&!m.ended&&!feed.isTestFormat(m.fmt))demoOdds.capture(m);
   settleAll();
   // watch other sports' scores even when nobody has the match open, so a goal pauses its market at once
   try{for(const list of Object.values(await sportsFeed.all()))list.forEach(scorePause.see);}catch{}
@@ -465,14 +487,19 @@ R['GET /api/market-odds'] = async (req, q) => {
 async function cachedQuotes(actor,refresh=false,mid=null){
   if(!actor||!marketOddsTab.configured)return new Map();
   const {matches:list}=await marketOddsTab.read(()=>[...matches.values()].filter(m=>isMatchVisible(db,actor,m.id)),refresh,mid);
-  return new Map(list.filter(q=>q.runners).map(q=>[q.id,q]));
+  const out=new Map(list.filter(q=>q.runners).map(q=>[q.id,q]));
+  // Keep the latest capture per match (kept with the saved data, so a restart or a feed limit still has it)
+  db.capturedOdds??={};
+  for(const q of out.values()){const prev=db.capturedOdds[q.id];if(Number.isSafeInteger(q.updatedAt)&&(!prev||q.updatedAt>prev.at))db.capturedOdds[q.id]={at:q.updatedAt,runners:q.runners};}
+  for(const [id,v] of Object.entries(db.capturedOdds))if(Date.now()-v.at>6*3600e3)delete db.capturedOdds[id];
+  return out;
 }
 const alertsFor=actor=>technicalAlerts(matches,Date.now(),id=>isMatchVisible(db,actor,id));
 R['GET /api/technical-alerts'] = req => [200,{alerts:alertsFor(who(req))}];
 R['GET /api/matches'] = async req => {
   const first=who(req);
   // Score requests must not wait on the odds vendor. Polling will pick up a fresh cache later.
-  if(first&&!helplineLocked(first))void cachedQuotes(first,'auto').catch(()=>{});
+  if(first&&!helplineLocked(first)&&liveWatched())void cachedQuotes(first,'auto').catch(()=>{});
   const quotes=await cachedQuotes(first), actor=who(req);
   const current=[...matches.values()].filter(m=>isMatchVisible(db,actor,m.id)).map(m=>view(m,false,actor?quotes.get(m.id):null,actor));
   const history=recentResults(db.results);
@@ -692,9 +719,13 @@ R['POST /api/bet'] = async (req, b) => {
     const state=marketState(m,controlFor(db,u,id));
     if(state.status==='SUSPENDED')return suspendedReply(state);
     }
+    if(!sportSel&&db.oddsHold)return suspendedReply({status:'SUSPENDED',reason:'ODDS_HELD',label:'Rates held'});
     const exchangeExtra=!sportSel&&typeof b.mk==='string'&&(b.mk==='sbbm'||/^sbf[\w-]*$/.test(b.mk));
     if(!sportSel&&!exchangeExtra){const bk=exchangeBookFor(m);if(bk&&bk.status!=='OPEN'&&Date.now()-bk.at<30e3)return suspendedReply({status:'SUSPENDED',reason:'EXCHANGE_SUSPENDED',label:'Ball running'});}
-    const result=sportSel?{ok:true,selection:sportSel}:exchangeExtra?(marketClosed(m)?{ok:false,error:'Odds closed'}:exchangeSelection(await fancyFor(m),b)):verifiedSelection(db,u,m,cached.get(id),b);
+    const shownNow=!sportSel&&!exchangeExtra?view(m,true,cached.get(id),u):null;
+    const demoPick=shownNow?.oddsSource==='demo';
+    if(demoPick&&!shownNow.pointsMarketEnabled)return suspendedReply(shownNow.marketState);
+    const result=sportSel?{ok:true,selection:sportSel}:exchangeExtra?(marketClosed(m)?{ok:false,error:'Odds closed'}:exchangeSelection(await fancyFor(m),b)):demoPick?demoSelection(demoOdds.get(m.id),b):verifiedSelection(db,u,m,cached.get(id),b);
     if(!result.ok&&result.code==='MARKET_SUSPENDED')return suspendedReply();
     if(!result.ok)return [409,{error:result.error,code:result.code}];
     const stake=typeof b.stake==='number'?b.stake:typeof b.stake==='string'&&/^\d+$/.test(b.stake.trim())?Number(b.stake):NaN;
@@ -714,13 +745,19 @@ R['POST /api/bet'] = async (req, b) => {
 R['POST /api/cashout'] = async (req, b) => {
   const u=who(req);if(!u)return [401,{error:'Login'}];
   if(u.role!=='user')return [403,{error:'Player account required'}];
-  const id=typeof b.mid==='string'?b.mid:'', mk=b.mk==='mo'||b.mk==='sbbm'?b.mk:null;
+  const id=typeof b.mid==='string'?b.mid:'', mk=b.mk==='mo'||b.mk==='sbbm'||b.mk==='bm'?b.mk:null;
   const m=matches.get(id);if(!m||!mk||!isMatchVisible(db,u,id))return [404,{error:'Match not found'}];
   const paused=[409,{error:'Market suspended. Cash out reopens with the market.',code:'MARKET_SUSPENDED'}];
-  if(marketClosed(m)||controlFor(db,u,id).suspended||marketState(m,controlFor(db,u,id)).status==='SUSPENDED')return paused;
+  if(db.oddsHold||marketClosed(m)||controlFor(db,u,id).suspended||marketState(m,controlFor(db,u,id)).status==='SUSPENDED')return paused;
   if(ownerResetInFlight||storageFailed)return [503,{error:'Storage unavailable'}];
   let layOf;
-  if(mk==='mo'){
+  const shownNow=view(m,true,(await cachedQuotes(u)).get(id),u);
+  if(shownNow.oddsSource==='demo'){
+    if(!shownNow.pointsMarketEnabled||mk==='sbbm')return paused;
+    const market=demoOdds.get(id)?.markets.find(x=>x.key===mk);if(!market)return paused;
+    layOf=n=>market.run.find(r=>r.n===n)?.l?.[0];
+  }else if(mk==='bm')return paused;
+  else if(mk==='mo'){
     const bk=exchangeBookFor(m);if(bk&&bk.status!=='OPEN'&&Date.now()-bk.at<30e3)return paused;
     const q=(await cachedQuotes(u)).get(id), market=freshMatchMarket(m,q);if(!market)return paused;
     layOf=n=>market.run.find(r=>r.n===n)?.l?.[0];
@@ -965,6 +1002,8 @@ function exchangeSelection(f,input){
 // Fancy / Session lines from Sportbex for a cricket match
 async function fancyFor(m){
   const hub=sportbex(),fo=fancyodds();if(!(hub?.configured||fo)||!m||marketClosed(m)||feed.isTestFormat(m.fmt))return null;
+  if(db.oddsHold){const last=db.fancyLast?.[m.id];if(!last)return null;const lock=r=>({...r,susp:true,held:true,status:'Rates held'});
+    return {state:'held',rows:last.rows.map(lock),bookmaker:bookmakerFor(m,(last.bookmaker||[]).map(lock)),at:last.at,rawBook:null};}
   const names=(m.teams||[]).map(t=>t?.n).filter(Boolean);
   let f={state:'off',rows:[]};
   if(hub?.configured){try{f=await hub.feed('cricket').fancy(names,m.time);f.source='sportbex';}catch{f={state:'error',rows:[]};}}
@@ -999,13 +1038,31 @@ const providersInfo = () => {
   for(const [id,p] of Object.entries(PROVIDERS)){const c=db.providers?.[id],f=providerFeed(id),i=f?.info?.()||{};
     list.push({id,name:p.name,on:!!c?.key,ending:c?.key?c.key.slice(-4):'',savedAt:c?.savedAt??null,gives:id==='oddspapi'?'Match Odds':'Fancy, Bookmaker',
       state:!c?.key?'off':i.coolingUntil?'limit reached':c.check&&!c.check.ok?'key not accepted yet ('+(c.check.status??'no answer')+')':'ok',lastStatus:i.lastStatus??null,calls:i.calls??0});}
-  return {providers:list,matchOdds:marketOddsTab.active(),fancy:lastFancySource};
+  const caps=Object.values(db.capturedOdds||{}).map(v=>v.at).filter(Number.isFinite);
+  return {providers:list,matchOdds:marketOddsTab.active(),fancy:lastFancySource,captureEverySeconds:Math.round(CAPTURE_MS/1000),
+    lastCaptureAt:caps.length?Math.max(...caps):null,held:db.oddsHold?{at:db.oddsHold.at}:null,demoOdds:db.demoOdds!==false};
 };
 // Which companies are connected and working (never the keys): at start, after a save, and every 15 minutes
 const logProviders = why => { try { const i=providersInfo(); console.info('SENA_PROVIDERS '+JSON.stringify({why,matchOdds:i.matchOdds,fancy:i.fancy,
   list:i.providers.map(p=>({id:p.id,on:p.on,state:p.state,remaining:p.remaining??undefined,lastStatus:p.lastStatus??undefined,calls:p.calls||undefined}))})); } catch {} };
 setTimeout(()=>logProviders('start'),20_000).unref(); setInterval(()=>logProviders('timer'),900_000).unref();
 R['GET /api/admin/odds-providers'] = superOnly(() => [200, providersInfo()]);
+// Super Admin: Capture now (asks the outside feed once, right away), Hold (no outside calls; everyone sees the last capture,
+// greyed and locked), Release, and Demo odds on or off for matches with no outside exchange price
+let captureNowAt=0;
+R['POST /api/admin/odds-capture'] = superOnly(async (me, b) => {
+  if(b.action==='hold'){db.oddsHold={at:Date.now(),by:me.id};}
+  else if(b.action==='release'){delete db.oddsHold;}
+  else if(b.action==='demo'&&typeof b.on==='boolean'){db.demoOdds=b.on;}
+  else if(b.action==='now'){
+    if(db.oddsHold)return [409,{error:'Odds are held. Release them first.'}];
+    if(Date.now()-captureNowAt<10e3)return [429,{error:'Captured a moment ago. Try again in a few seconds.'}];
+    captureNowAt=Date.now();
+    try{sportbex()?.feed('cricket')?.forget?.();await cachedQuotes(me,'force');}catch{}
+  }else return [400,{error:'Unknown action'}];
+  if(b.action!=='now'&&!await flush())return [503,{error:'Storage unavailable'}];
+  return [200, providersInfo()];
+});
 R['POST /api/admin/odds-providers'] = superOnly(async (me, b) => {
   const id=typeof b.id==='string'?b.id:'';if(!PROVIDERS[id])return [400,{error:'Unknown odds company'}];
   if (b.remove === true) { if(db.providers)delete db.providers[id]; providerFeeds.delete(id); return await flush() ? [200, providersInfo()] : [503, {error:'Storage unavailable; not removed'}]; }
@@ -1294,7 +1351,7 @@ http.createServer(async (req, res) => {
     try { const [c, o] = await R[key](req, body, res); if(!res.destroyed)return send(c, o); } catch (e) { console.error(e); return send(500, { error: 'Server error' }); }
   }
   if (u.pathname.startsWith('/api/')) return send(404, { error: 'Not found' });
-  if (u.pathname === '/health') return send(200, { ok: true, source: feed.source, matches: matches.size, freeSportsTv: watchGuide.free.list.map(c=>c.name), freeSportsTvChecked: watchGuide.free.checked, marketOddsEnabled: marketOddsTab.configured, sportbex: !!(db.sportbex&&sportbexBase(db.sportbex.base)) });
+  if (u.pathname === '/health') return send(200, { ok: true, demoBuilds: demoOdds.builds(), source: feed.source, matches: matches.size, freeSportsTv: watchGuide.free.list.map(c=>c.name), freeSportsTvChecked: watchGuide.free.checked, marketOddsEnabled: marketOddsTab.configured, sportbex: !!(db.sportbex&&sportbexBase(db.sportbex.base)) });
   let f = path.normalize(path.join(DIR, 'public', u.pathname === '/' ? 'index.html' : u.pathname));
   if (!f.startsWith(path.join(DIR, 'public'))) { res.writeHead(403); return res.end(); }
   fs.readFile(f, (e, d) => { if (e) return webRelease.shell(req,res);

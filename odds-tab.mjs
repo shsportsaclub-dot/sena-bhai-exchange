@@ -40,7 +40,7 @@ const liveFixtures=(fixtures,at,keyOf=cricketOddsKey)=>fixtures.filter(m=>!m.dem
 const open=(m,at)=>!(m.susp===true || (typeof m.susp==='number'&&m.susp>at));
 
 export const SPORTBEX_KEY='sportbex_cricket', SPORTBEX_GAP=10_000, ODDSPAPI_KEY='oddspapi_cricket', ODDSPAPI_GAP=300_000, ODDSPAPI_DAY=8;
-export function createOddsTab({enabled=false,key,plan=null,sportbex=null,oddspapi=null,now=Date.now,fetchImpl=fetch}={}){
+export function createOddsTab({enabled=false,key,plan=null,sportbex=null,oddspapi=null,now=Date.now,fetchImpl=fetch,sbGap=SPORTBEX_GAP,paused=()=>false}={}){
   // sportbex: a function giving the Sportbex account when the Super Admin chose it (every Betfair cricket match, no monthly limit)
   // While Sportbex is waiting out its daily limit, The Odds API key (if saved) stands in for Match Odds
   const opFeedNow=()=>{const f=typeof oddspapi==='function'?oddspapi():oddspapi;return f?.configured?f:null;};
@@ -81,6 +81,9 @@ export function createOddsTab({enabled=false,key,plan=null,sportbex=null,oddspap
   let sbLast=-Infinity;
   async function read(getMatches,refresh=false,mid=null){
     let at=now();resetDay(at);
+    // Odds held by the Super Admin: nothing is asked upstream; everyone gets the last capture
+    if(paused())refresh=false;
+    const forced=refresh==='force';if(forced)refresh=true;
     const automatic=refresh==='auto';
     const configured=isOn(), sb=sbNow(), op=sb?null:opNow();
     const keyOf=sb?(()=>SPORTBEX_KEY):op?(()=>ODDSPAPI_KEY):cricketOddsKey;
@@ -93,7 +96,7 @@ export function createOddsTab({enabled=false,key,plan=null,sportbex=null,oddspap
     }else if(configured&&sb){
       // Sportbex: one call set covers every match; no monthly limit, so check every 10 s while anyone is looking
       if(pending)await pending;
-      else if((refresh===true||automatic)&&at-sbLast>=SPORTBEX_GAP&&liveFixtures(getMatches(),at,keyOf).length){
+      else if((refresh===true||automatic)&&(forced||at-sbLast>=sbGap)&&liveFixtures(getMatches(),at,keyOf).length){
         sbLast=at;last=at;pending=engine(SPORTBEX_KEY).refresh().finally(()=>{pending=null;});await pending;
       }
     }else if(configured&&(refresh===true||automatic)&&plan?.paid()){
@@ -137,7 +140,7 @@ export function createOddsTab({enabled=false,key,plan=null,sportbex=null,oddspap
         updatedAt:q?q.expiresAt-FRESH:null,expiresAt:q?.expiresAt??null,
         runners:q?q.market.run.map(x=>({name:x.n,back:x.b[0],lay:x.l[0]})):null};
     });
-    const paidNext=op?Math.max(opLast+ODDSPAPI_GAP,opCount>=ODDSPAPI_DAY?Date.parse(date(at)+'T00:00:00Z')+DAY:0):sb?sbLast+SPORTBEX_GAP:plan?.paid()?Math.min(...[...byKey.keys()].map(k=>plan.nextAt(k,at)??at)):null;
+    const paidNext=op?Math.max(opLast+ODDSPAPI_GAP,opCount>=ODDSPAPI_DAY?Date.parse(date(at)+'T00:00:00Z')+DAY:0):sb?sbLast+sbGap:plan?.paid()?Math.min(...[...byKey.keys()].map(k=>plan.nextAt(k,at)??at)):null;
     return {configured,checkedAt:at,lastAttemptAt:Number.isFinite(last)?last:null,
       retryAt:!configured?null:(op||sb||plan?.paid())?(Number.isFinite(paidNext)&&paidNext>at?paidNext:null):next(at)>at?next(at):null,matches};
   }
