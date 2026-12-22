@@ -34,7 +34,7 @@ test('free plan keeps the careful limits; a paid plan spreads its credits over t
 
 test('Super Admin pastes the paid key: it is checked, saved, never shown again, and live rates flow at the paid pace',async()=>{
  const d=await mkdtemp(join(tmpdir(),'sena-oddskey-')),file=join(d,'state.json'),log=join(d,'odds.log');
- await writeFile(file,JSON.stringify({secret:'test-only',users:{root:user('root','super'),adm:user('adm','admin','root'),ravi:user('ravi','user','adm')},bets:[]}));
+ await writeFile(file,JSON.stringify({secret:'test-only',users:{root:user('root','super'),adm:user('adm','admin','root'),ravi:user('ravi','user','adm')},bets:[],demoOdds:false}));
  await writeFile(log,'');
  const time=new Date(Date.now()-3600e3).toISOString().slice(0,19);
  const up=createServer((q,r)=>{r.setHeader('content-type','application/json');

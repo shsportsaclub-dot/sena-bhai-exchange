@@ -1267,7 +1267,7 @@ function match() {
 
   h += m.oddsSource==='exchange'?'<p class="sub">Verified market rates · points only</p>':'<p class="sub" aria-label="Demo odds">Demo odds</p>';
   // Cash out on each Match Odds / Bookmaker header: purple with no bet, green when it locks a profit, red when it locks a loss
-  const cashoutButton = mk => { if (GUEST || ME?.role !== 'user' || !['mo','sbbm'].includes(mk.key)) return '';
+  const cashoutButton = mk => { if (GUEST || ME?.role !== 'user' || !['mo','sbbm','bm'].includes(mk.key)) return '';
     const cv = cashoutValue(MINE, mk.key, m.teams.map(t => t.n), n => mk.run.find(r => r.n === n)?.l?.[0]);
     if (!cv) return `<button type="button" class="cashout none" disabled>Cashout</button>`;
     const tone = cv.value > 0 ? 'up' : cv.value < 0 ? 'down' : 'even';
@@ -1956,12 +1956,22 @@ function providersV(){
     <p class="sub" role="status">Match Odds now from: <b>${esc(c.matchOdds?nameOf(c.matchOdds):'none')}</b> · Fancy now from: <b>${esc(c.fancy?nameOf(c.fancy):'none')}</b></p>
     <ol class="prov-list">${c.providers.map(row).join('')}</ol>
     ${c.providers.filter(p=>PROVIDER_SIGNUP[p.id]).map(p=>`<label for="prov-${p.id}">${esc(p.name)} key</label>${box(p)}`).join('')}
-    <p class="sub">When one company stops (daily or monthly limit), the next one in the list gives the rates.</p></div>`;
+    <p class="sub">When one company stops (daily or monthly limit), the next one in the list gives the rates.</p>
+    <p class="sub" role="status">Odds are captured once every ${fmt(c.captureEverySeconds||30)} s while someone watches a live match, and every player gets that capture.${c.lastCaptureAt?' Last capture '+agoText(c.lastCaptureAt)+'.':''}${c.held?' <b>Odds are held</b>: everyone sees the last capture, greyed and locked.':''}</p>
+    <div class="two cap-btns"><button class="mini-btn" type="button" onclick="S.adm.oddsCapture(this,'now')" ${c.held?'disabled':''}>Capture now</button>${c.held?`<button class="mini-btn" type="button" onclick="S.adm.oddsCapture(this,'release')">Release odds</button>`:`<button class="mini-btn danger" type="button" onclick="S.adm.oddsCapture(this,'hold')">Hold odds</button>`}</div>
+    <label class="chk"><input type="checkbox" ${c.demoOdds!==false?'checked':''} onchange="S.adm.oddsCapture(this,'demo',this.checked)"> Demo odds from the live score when no exchange price</label></div>`;
 }
 S.adm.saveProvider=async(button,id)=>{
   const key=$('#prov-'+id)?.value.trim();if(!key)return toast('Paste the API key first');
   button.disabled=true;
   try{PROVIDERS=await api('/api/admin/odds-providers',{id,key});render();toast('Key saved');}
+  catch(e){toast(e.message);button.disabled=false;}
+};
+const agoText=t=>{const s=Math.max(0,Math.round((Date.now()-t)/1000));return s<60?s+' s ago':s<3600?Math.round(s/60)+' min ago':Math.round(s/3600)+' h ago';};
+S.adm.oddsCapture=async(button,action,on)=>{
+  button.disabled=true;
+  try{PROVIDERS=await api('/api/admin/odds-capture',{action,...(action==='demo'?{on:!!on}:{})});render();
+    toast(action==='now'?'Odds captured':action==='hold'?'Odds held':action==='release'?'Odds released':on?'Demo odds on':'Demo odds off');}
   catch(e){toast(e.message);button.disabled=false;}
 };
 S.adm.removeProvider=async(button,id)=>{

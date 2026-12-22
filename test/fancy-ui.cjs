@@ -26,7 +26,7 @@ const journal = () => ({ journal: { started: true, ended: false, checkedAt: Date
     ravi: { id: 'ravi', name: 'Ravi', role: 'user', by: 'admin1', salt, hash, pts: 5000, won: 0, lost: 0, n: 0, created } };
   fs.writeFileSync(path.join(dir, 'sb.json'), JSON.stringify({ secret: 'ui-test-only', users, bets: [], sportbex: { base: 'https://trial-api.sportbex.com', key: 'goodtestkey1234567890', savedAt: Date.now() } }));
   const srv = spawn(process.execPath, ['--import', './test/fixtures/sportbex-preload.mjs', 'server.js'], { cwd: path.join(__dirname, '..'), stdio: 'ignore', env: { ...process.env, SENA_WHATSAPP_LOGIN: '0', PORT: String(port), DATA_FILE: path.join(dir, 'sb.json'), DATABASE_URL: '',
-    SENA_TEST_SPORTBEX: JSON.stringify({ home: HOME, away: AWAY, time: TIME + 'Z', code: 'MLR' }), SENA_TEST_SPORTBEX_STATE: path.join(dir, 'book-state'),
+    SENA_TEST_SPORTBEX: JSON.stringify({ home: HOME, away: AWAY, time: TIME + 'Z', code: 'MLR' }), SENA_TEST_SPORTBEX_STATE: path.join(dir, 'book-state'), ODDS_CAPTURE_INTERVAL_MS: '2000',
     FEED_URL: 'http://127.0.0.1:' + up.address().port, SENA_FEED_POLL_MS: '1000', SENA_SPORTS_BASE: 'http://127.0.0.1:1', IPTV_PLAYLISTS: 'https://127.0.0.1:1/none.m3u', WATCH_GUIDE_WAIT_MS: '300' } });
   let browser;
   try {

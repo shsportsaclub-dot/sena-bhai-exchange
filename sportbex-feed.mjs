@@ -74,7 +74,7 @@ export function sportbexBookmaker(raw){
   return out.slice(0,10);
 }
 
-export function createSportbexFeed({base,key='',sport='cricket',ahead=sport==='cricket'?7*86400_000:6*3600_000,fetchImpl=fetch,now=Date.now,spacing=fetchImpl===fetch?150:0}={}){
+export function createSportbexFeed({base,key='',sport='cricket',ahead=sport==='cricket'?7*86400_000:6*3600_000,fetchImpl=fetch,now=Date.now,spacing=fetchImpl===fetch?150:0,fancyTtl=FANCY_TTL}={}){
   const root=sportbexBase(typeof base==='function'?base():base), sportId=SPORTBEX_SPORTS[sport];
   const headers={accept:'application/json',...(key?{'sportbex-api-key':key}:{})};
   let lists={at:-Infinity,events:new Map(),markets:[]}, calls=0, farAt=-Infinity;
@@ -167,14 +167,19 @@ export function createSportbexFeed({base,key='',sport='cricket',ahead=sport==='c
       return pair===want&&Number.isFinite(o)&&Math.abs(o-t)<=12*3600_000;});
     return hits.length===1?String(hits[0].eventId):null;
   }
-  const fancyCache=new Map(); // event id -> {at, answer}
+  const fancyCache=new Map(), fancyPending=new Map(); // event id -> {at, answer}; event id -> capture on its way
   const lastLines=new Map();  // event|line -> last open prices, shown greyed while the line is suspended
   async function fancy(names,time){
     if(sport!=='cricket'||!root)return {state:'off',rows:[]};
     const at=now();
     if(at-lists.at>=LIST_TTL){try{await loadLists(at);}catch(e){return {state:'error',httpStatus:e?.status??null,rows:[]};}}
     const id=eventFor(names,time);if(!id)return {state:'no-event',rows:[]};
-    const hit=fancyCache.get(id);if(hit&&at-hit.at<FANCY_TTL)return hit.answer;
+    const hit=fancyCache.get(id);if(hit&&at-hit.at<fancyTtl)return hit.answer;
+    // One capture serves everyone: readers who ask while it is on its way share the same answer
+    if(fancyPending.has(id))return fancyPending.get(id);
+    const job=fancyNow(id,at).finally(()=>fancyPending.delete(id));fancyPending.set(id,job);return job;
+  }
+  async function fancyNow(id,at){
     let answer;
     try{const raw=await get('/api/betfair/fancy-bookmaker-odds/'+encodeURIComponent(id));const rows=sportbexFancy(raw),bookmaker=sportbexBookmaker(raw);
       // During a ball the feed zeroes the prices of suspended lines: keep showing the last ones (greyed, locked) for 5 minutes
@@ -198,17 +203,17 @@ export function createSportbexFeed({base,key='',sport='cricket',ahead=sport==='c
     const runners=[];for(const r of mk.runners||[]){const n=teamName(r.runnerName);if(n==='Draw')continue;const l=book.runners[String(r.selectionId)];if(l)runners.push({name:n,back:l.back,lay:l.lay});}
     return {at:book.at,status:book.status,openAt:book.openAt,runners};
   }
-  return {configured:!!root&&!!sportId,respond,alignTime,fancy,bookFor,reset(){lists={at:-Infinity,events:new Map(),markets:[]};}};
+  return {configured:!!root&&!!sportId,respond,alignTime,fancy,bookFor,forget(){fancyCache.clear();},reset(){lists={at:-Infinity,events:new Map(),markets:[]};}};
 }
 
 // One Sportbex account for the whole site: a reader per sport, made when first needed.
-export function createSportbexHub({base,key='',fetchImpl=fetch,now=Date.now}={}){
+export function createSportbexHub({base,key='',fetchImpl=fetch,now=Date.now,fancyTtl}={}){
   const root=sportbexBase(base),feeds=new Map();
   return {configured:!!root,base:root,
     // Sportbex said "too many requests" (daily limit) and we are waiting: other odds sources may stand in meanwhile
     cooling(){return sportbexCooling(root,key)>0;},
     feed(sport){const s=sport==='soccer'?'football':sport;if(!root||!SPORTBEX_SPORTS[s])return null;
-      if(!feeds.has(s))feeds.set(s,createSportbexFeed({base:root,key,sport:s,fetchImpl,now}));return feeds.get(s);},
+      if(!feeds.has(s))feeds.set(s,createSportbexFeed({base:root,key,sport:s,fetchImpl,now,...(fancyTtl?{fancyTtl}:{})}));return feeds.get(s);},
     // A cheap call that proves the address and key work (the cricket competition list).
     async check(){const r=await fetchImpl(root+'/api/betfair/competition-list/4',{redirect:'error',signal:AbortSignal.timeout(8000),
       headers:{accept:'application/json',...(key?{'sportbex-api-key':key}:{})}});
