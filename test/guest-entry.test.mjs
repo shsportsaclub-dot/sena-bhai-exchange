@@ -942,7 +942,7 @@ test('an account list request started before deletion cannot restore a deleted r
     ADM={users:[removing]};
     globalThis.prompt=()=>removing.id;
     render=()=>{};toast=()=>{};
-    loadWaLogins=async()=>{};loadBot=async()=>{};
+    loadBot=async()=>{};
     let resolveOld, requestCount=0;
     api=async(path)=>{
       if(path==='/api/admin/delete-account')return {deleted:true};

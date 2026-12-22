@@ -23,11 +23,8 @@ import { createWebRelease } from './web-release.mjs';
 import { retainedPlacements,historyDates } from './history-retention.mjs';
 import { createPointNotices,normalizeMobile } from './point-notices.mjs';
 import {createPlacementFence,technicalSettlementNotice} from './placement-suspension.mjs';
-import {chatList,readRoom,sendMessage,systemNote,loginChatNotice,unreadTotal,dropRooms,openRoom,addBotMessages,roomBot} from './chat.mjs';
+import {chatList,readRoom,sendMessage,systemNote,unreadTotal,dropRooms,openRoom,addBotMessages,roomBot} from './chat.mjs';
 import {botFor,botReply,menuOptions,cleanFaq,DEFAULT_FAQ,LANGS} from './chat-bot.mjs';
-import {deviceHash,deviceOk,needsCheck,startRequest,checkRequest,requestsFor,decide} from './whatsapp-login.mjs';
-import {cloudCfg,cloudActive,cloudView,applySettings,handshake,signatureOk,handleDelivery} from './whatsapp-cloud.mjs';
-const WA_LOGIN = process.env.SENA_WHATSAPP_LOGIN === '1'; // Off: logins need only ID and password. The in-app Chat is used instead of WhatsApp.
 import {marketState} from './market-state.mjs';
 import {runTechnicalGuard,technicalAlerts,technicalVoidNotice,incidentsFor} from './technical-guard.mjs';
 const pointNotices=createPointNotices(), placementFence=createPlacementFence();
@@ -117,8 +114,6 @@ function session(req) {
   // Everyone stays signed in on their device until Logout (or a password change, block or delete).
   if (!Number.isSafeInteger(lastActive) || lastActive < o.t || lastActive > now + 30000) return null;
   if (!u || u.blocked || u.deletedAt || (o.v ?? 0) !== (u.pwVersion ?? 0) || (u.pwAt && o.t < u.pwAt)) return null;
-  // Without a WhatsApp-verified device (or after the registered number changed) no page opens.
-  if (needsCheck(u, WA_LOGIN) && !deviceOk(u, o.d)) return null;
   return { u, issuedAt: o.t, expiresAt: null, d: typeof o.d === 'string' ? o.d : null };
 }
 const who = req => session(req)?.u ?? null;
@@ -300,19 +295,10 @@ R['POST /api/login'] = (req, b) => {
   if(b.flow==='browser'&&u.role==='user'){
     const check=browserPin(u,b);if(check)return check;
   }
-  const h = deviceHash(b.device);
-  if (needsCheck(u, WA_LOGIN) && !deviceOk(u, h)) { const out = startRequest(db, u, b.device, waDeps); save(); return out; }
-  daily(u); return [200, { token: sign(u.id, Date.now(), Date.now(), h), me: pub(u) }];
+  daily(u); return [200, { token: sign(u.id), me: pub(u) }];
 };
-const waDeps = { helplineNumber, helplineLocked, onNewRequest:(u, now)=>loginChatNotice(db,u,now,()=>crypto.randomUUID()), autoNumber:()=>cloudActive(db.waCloud)?db.waCloud.number:null };
-// Polled by the login screen while the approver checks the WhatsApp message. Not named "login" so polling is not rate limited as a password try.
-R['POST /api/whatsapp-check'] = async (req, b) => {
-  const [code, out] = checkRequest(db, b.ticket, b.device);
-  if (!out.approved) { if (code !== 200) save(); return [code, out]; }
-  if (!await flush()) return [503, { error: 'Storage unavailable; try again' }];
-  const u = out.user; daily(u);
-  return [200, { token: sign(u.id, Date.now(), Date.now(), out.h), me: pub(u) }];
-};
+// Retired OTP tickets cannot issue sessions, including tickets from older app versions.
+R['POST /api/whatsapp-check'] = () => [410, {error:'WhatsApp login approval has been removed. Return to Login and sign in again.'}];
 function playerHelpline(user){
   if(user.role!=='user')return null;
   const manager=account(user.by);
@@ -363,7 +349,7 @@ R['POST /api/chat/send'] = async (req,b) => {
   return [503,{error:'Storage unavailable; message not sent'}];
 };
 // With the WhatsApp login check off, the bot does not answer questions about WhatsApp login codes.
-const chatBotFor=manager=>{const s=botFor(db,[manager?.id,Object.values(db.users).find(u=>u.role==='super'&&!u.deletedAt)?.id]);return WA_LOGIN||!Array.isArray(s?.faq)?s:{...s,faq:s.faq.filter(f=>f.id!=='whatsapp')};};
+const chatBotFor=manager=>{const s=botFor(db,[manager?.id,Object.values(db.users).find(u=>u.role==='super'&&!u.deletedAt)?.id]);return !Array.isArray(s?.faq)?s:{...s,faq:s.faq.filter(f=>f.id!=='whatsapp')};};
 function chatNoteForPlayers(managerId,text){
   for(const x of Object.values(db.users))if(x.role==='user'&&!x.deletedAt&&x.by===managerId)systemNote(db,x,text,Date.now(),()=>crypto.randomUUID());
 }
@@ -751,29 +737,11 @@ R['POST /api/admin/bot'] = admin(async (me,b) => {
   if(before)db.bot[me.id]=before;else delete db.bot[me.id];
   return [503,{error:'Storage unavailable; bot settings not saved'}];
 });
-R['GET /api/admin/whatsapp-logins'] = admin(me => [200, { requests: requestsFor(db, me, waDeps), enabled: WA_LOGIN, auto: cloudActive(db.waCloud), myWhatsApp: me.mobile || '' }]);
-R['POST /api/admin/whatsapp-login'] = admin(async (me, b) => {
-  const [code, out] = decide(db, me, b, waDeps);
-  if (code === 200 && !await flush()) return [503, { error: 'Storage unavailable; not confirmed' }];
-  if (code !== 200) save();
-  return [code, out];
-});
-// Super Admin settings for automatic approval through the WhatsApp Cloud API (receive-only, free).
-const webhookUrl = req => 'https://' + String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim() + '/api/whatsapp/webhook';
-R['GET /api/admin/whatsapp-cloud'] = admin((me, b, req) => {
-  if (me.role !== 'super') return [403, { error: 'Super Admin only' }];
-  const fresh = !db.waCloud?.verifyToken, c = cloudCfg(db); if (fresh) save();
-  return [200, cloudView(c, webhookUrl(req))];
-});
-R['POST /api/admin/whatsapp-cloud'] = admin(async (me, b, req) => {
-  if (me.role !== 'super') return [403, { error: 'Super Admin only' }];
-  const c = cloudCfg(db), before = JSON.stringify(c);
-  const err = applySettings(c, b || {}, normalizeMobile);
-  if (err) return [400, { error: err }];
-  if (await flush()) return [200, cloudView(c, webhookUrl(req))];
-  db.waCloud = JSON.parse(before);
-  return [503, { error: 'Storage unavailable; settings not saved' }];
-});
+// Compatibility endpoints reject all obsolete pending approvals.
+R['GET /api/admin/whatsapp-logins'] = admin(me => [200, {requests:[], enabled:false, auto:false, myWhatsApp:me.mobile||''}]);
+R['POST /api/admin/whatsapp-login'] = admin(() => [410, {error:'WhatsApp login approval has been removed.'}]);
+R['GET /api/admin/whatsapp-cloud'] = admin(me => me.role==='super'?[410,{error:'WhatsApp login approval has been removed.'}]:[403,{error:'Super Admin only'}]);
+R['POST /api/admin/whatsapp-cloud'] = R['GET /api/admin/whatsapp-cloud'];
 R['POST /api/admin/my-whatsapp'] = admin(async (me, b) => {
   if (me.role !== 'super') return [403, { error: 'Super Admin only' }];
   const mobile = normalizeMobile(b.mobile);
@@ -1019,27 +987,6 @@ async function pruneHistory(){
 }
 await pruneHistory();
 setInterval(pruneHistory,60_000).unref();
-// Meta's WhatsApp Cloud API calls this. GET is the one-time subscription check; POST carries
-// incoming messages, signed with the App Secret. Always answers quickly so Meta does not retry.
-async function whatsappWebhook(req, res, u, ip) {
-  const text = (code, t) => { res.writeHead(code, { 'content-type': 'text/plain', 'cache-control': 'no-store' }); res.end(t); };
-  if (limited('wh' + ip, 600, 6e4)) return text(429, 'Too many');
-  const c = cloudCfg(db);
-  if (req.method === 'GET') { const [code, t] = handshake(c, Object.fromEntries(u.searchParams)); if (code === 200) save(); return text(code, t); }
-  if (req.method !== 'POST') return text(405, 'Method not allowed');
-  const parts = []; let n = 0;
-  for await (const ch of req) { n += ch.length; if (n > 512e3) return text(413, 'Too big'); parts.push(ch); }
-  const raw = Buffer.concat(parts);
-  if (!signatureOk(c.appSecret, raw, req.headers['x-hub-signature-256'])) {
-    c.lastProblem = { at: Date.now(), text: c.appSecret ? 'A delivery came with a wrong signature. Check the App Secret.' : 'A delivery came in but no App Secret is saved yet.' };
-    save(); return text(401, 'Bad signature');
-  }
-  let payload; try { payload = JSON.parse(raw.toString('utf8')); } catch { return text(400, 'Bad JSON'); }
-  if (!c.enabled) { c.lastEventAt = Date.now(); save(); return text(200, 'OK'); }
-  const out = handleDelivery(db, c, payload);
-  if (out.approved.length) await flush(); else save();
-  return text(200, 'OK');
-}
 http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x'), key = req.method + ' ' + u.pathname, ip = req.headers['x-forwarded-for']?.split(',')[0] || req.socket.remoteAddress;
   const send = (code, obj) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj)); };
@@ -1047,7 +994,7 @@ http.createServer(async (req, res) => {
   if (key === 'GET /api/web-version') return send(200, { revision: webRelease.revision });
   if (ownerResetInFlight && u.pathname.startsWith('/api/') && key !== 'POST /api/owner-setup') return send(503, { error: 'Owner setup in progress; retry shortly' });
   if (storageFailed && req.method === 'POST' && u.pathname.startsWith('/api/') && !['/api/owner-setup','/api/login','/api/session/activity'].includes(u.pathname)) return send(503,{error:'Primary storage unavailable; changes are disabled'});
-  if (u.pathname === '/api/whatsapp/webhook') return whatsappWebhook(req, res, u, ip);
+  if (u.pathname === '/api/whatsapp/webhook') return send(410, {error:'WhatsApp login approval has been removed.'});
   if (R[key]) {
     if (/login|setup/.test(key) && req.method === 'POST' && limited('l' + ip, 20, 6e5)) return send(429, { error: 'Too many tries, wait 10 minutes' });
     let body = Object.fromEntries(u.searchParams);

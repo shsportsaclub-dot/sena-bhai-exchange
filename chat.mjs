@@ -49,7 +49,7 @@ export function roomsOf(db, u) {
   return out;
 }
 // Bot replies are not unread for anyone, except the requests the bot hands to the Admin (refill, return, new account, issue).
-const unreadFor = (room, uid) => room ? room.msgs.filter(m => m.from !== uid && !m.sys && (!m.bot || (m.request && m.member !== uid)) && m.at > (room.seen?.[uid] || 0)).length : 0;
+const unreadFor = (room, uid) => room ? room.msgs.filter(m => m.from !== uid && !m.sys && (!m.bot || (m.request && m.request.kind !== 'login' && m.member !== uid)) && m.at > (room.seen?.[uid] || 0)).length : 0;
 const cleanText = s => String(s ?? '').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').replace(/\n{4,}/g, '\n\n\n').trim();
 /** List for the chat screen. whatsapp(peer) gives a wa.me link or null. */
 export function chatList(db, u, { whatsapp = () => null, online = () => false } = {}) {
@@ -109,18 +109,6 @@ export function systemNote(db, member, text, now = Date.now(), newId = () => Mat
   const manager = chatManager(db, member); if (!manager) return null;
   const room = store(db, roomId(manager, member));
   const msg = { id: newId(), from: '', sys: true, text: cleanText(text).slice(0, 200), at: Math.max(now, (room.msgs.at(-1)?.at || 0) + 1) };
-  room.msgs.push(msg);
-  if (room.msgs.length > CHAT_KEEP) room.msgs.splice(0, room.msgs.length - CHAT_KEEP);
-  return msg;
-}
-/** Records a new-device login request without the code, password, or ticket. */
-export function loginChatNotice(db, member, now = Date.now(), newId = () => Math.random().toString(36).slice(2)) {
-  const manager = chatManager(db, member);
-  if (!manager) return null;
-  const room = store(db, roomId(manager, member));
-  const msg = { id: newId(), from: '~bot', bot: true, member: member.id, lang: 'en',
-    text: 'New device login request. Verify the registered WhatsApp sender and code before approving.',
-    request: { kind: 'login' }, at: Math.max(now, (room.msgs.at(-1)?.at || 0) + 1) };
   room.msgs.push(msg);
   if (room.msgs.length > CHAT_KEEP) room.msgs.splice(0, room.msgs.length - CHAT_KEEP);
   return msg;

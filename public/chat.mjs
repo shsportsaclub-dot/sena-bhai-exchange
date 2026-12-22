@@ -7,7 +7,7 @@ const WA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor
 const SEND = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z"/></svg>';
 const BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg>';
 const BOT_LABEL = {"en": "Auto-reply", "te": "ఆటో జవాబు", "te-latn": "Auto reply", "hi": "स्वचालित जवाब", "hi-latn": "Auto reply", "ta": "தானியங்கி பதில்", "kn": "ಸ್ವಯಂ ಉತ್ತರ", "ml": "ഓട്ടോ മറുപടി", "bn": "স্বয়ংক্রিয় উত্তর", "mr": "स्वयंचलित उत्तर", "gu": "આપમેળે જવાબ"};
-const REQUEST = { refill: 'Points refill request', return: 'Points return request', account: 'New account request', issue: 'Issue for Admin', login: 'Login approval request' };
+const REQUEST = { refill: 'Points refill request', return: 'Points return request', account: 'New account request', issue: 'Issue for Admin', login: 'Previous login request (retired)' };
 const COLORS = ['#7c3aed', '#e3122c', '#0e9f6e', '#d97706', '#2563eb', '#db2777', '#0891b2', '#65a30d'];
 const colour = s => COLORS[[...String(s)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % COLORS.length];
 const initials = n => String(n || '?').trim().split(/\s+/).map(x => x[0]).join('').slice(0, 2).toUpperCase() || '?';
@@ -163,9 +163,9 @@ export function createChat({ api, esc, toast, me, active, onUnread }) {
       if (m.sys) { out += `<p class="wa-chip">${esc(m.text)}</p>`; continue; }
       if (m.bot) {
         const forAdmin = u.role !== 'user', req = m.request;
-        const reqCard = req ? `<span class="wa-request"><b>🔔 ${esc(REQUEST[req.kind] || 'Request')}</b>${req.points ? ` · ${esc(Number(req.points).toLocaleString('en-IN'))} points` : ''}${req.text ? `<br>${esc(req.text)}` : ''}${forAdmin && (req.kind === 'refill' || req.kind === 'return' || req.kind === 'account' || req.kind === 'login') ? `<br><button type="button" class="mini-btn" onclick="S.go('admin')">${req.kind==='login'?'Open Login Requests':'Open Manage Users'}</button>` : ''}</span>` : '';
+        const reqCard = req ? `<span class="wa-request"><b>🔔 ${esc(REQUEST[req.kind] || 'Request')}</b>${req.points ? ` · ${esc(Number(req.points).toLocaleString('en-IN'))} points` : ''}${req.text ? `<br>${esc(req.text)}` : ''}${forAdmin && (req.kind === 'refill' || req.kind === 'return' || req.kind === 'account') ? `<br><button type="button" class="mini-btn" onclick="S.go('admin')">Open Manage Users</button>` : ''}</span>` : '';
         const opts = !forAdmin && m.options?.length && m === all.filter(x => x.bot).at(-1) ? `<span class="wa-options">${m.options.map(o => `<button type="button" data-chat-send="${esc(o)}" onclick="S.chat.quick(this.dataset.chatSend)">${esc(o)}</button>`).join('')}</span>` : '';
-        out += `<div class="wa-msg in bot"><span class="wa-bot-label">🤖 Sena Bhai Bot · ${esc(BOT_LABEL[m.lang] || BOT_LABEL.en)}</span><span class="wa-text">${esc(m.text)}</span>${reqCard}${opts}<span class="wa-meta">${esc(clock(m.at))}</span></div>`;
+        out += `<div class="wa-msg in bot"><span class="wa-bot-label">🤖 Sena Bhai Bot · ${esc(BOT_LABEL[m.lang] || BOT_LABEL.en)}</span><span class="wa-text">${esc(req?.kind==='login'?'Previous WhatsApp login request. Approval is no longer needed.':m.text)}</span>${reqCard}${opts}<span class="wa-meta">${esc(clock(m.at))}</span></div>`;
         continue;
       }
       const out1 = m.from === u.id, ts = tickState(m, u.id, S.peerGot, S.peerSeen);
