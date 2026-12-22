@@ -1823,7 +1823,7 @@ async function admin() {
     if (epoch !== sessionEpoch || request !== accountsRequest || !management()) return;
     ADM = data;
     if(!BOTCFG)await loadBot();
-    await loadOddsKey();await loadSportbex();
+    await loadOddsKey();await loadSportbex();await loadProviders();
     if (request !== accountsRequest || epoch !== sessionEpoch || st.tab !== 'admin') return;
     render();
   } catch (e) {
@@ -1942,6 +1942,33 @@ S.adm.removeSportbex=async button=>{
   try{SPORTBEX=await api('/api/admin/sportbex',{remove:true});render();toast('Sportbex disconnected');}
   catch(e){toast(e.message);button.disabled=false;}
 };
+/* ---------- Odds companies in line (Super Admin): who gives rates now, and a key box for each extra company ---------- */
+let PROVIDERS=null;
+async function loadProviders(){ if(ME?.role!=='super')return; try{PROVIDERS=await api('/api/admin/odds-providers');}catch{PROVIDERS=null;} }
+const PROVIDER_SIGNUP={oddspapi:'Paste the API key from your OddsPapi dashboard',fancyodds:'Paste the X-API-Key Fancy Odds sent you (fg_test_… or fg_live_…)'};
+function providersV(){
+  if(ME?.role!=='super')return '';
+  const c=PROVIDERS;if(!c||!Array.isArray(c.providers))return '<div class="form odds-key" id="odds-providers"><label>Odds companies</label><p class="sub">Checking…</p></div>';
+  const nameOf=id=>c.providers.find(p=>p.id===id)?.name||'none';
+  const row=p=>`<li class="prov ${p.state==='ok'?'ok':p.on?'warn':'off'}"><b>${esc(p.name)}</b> <small>${esc(p.gives)}</small><span>${p.on?esc(p.state==='ok'?'Ready':p.state):'Not connected'}${p.ending?' · key ending '+esc(p.ending):''}${p.remaining!=null&&p.on?' · '+fmt(p.remaining)+' credits left':''}</span></li>`;
+  const box=p=>`<div class="two"><input id="prov-${p.id}" type="password" autocomplete="off" spellcheck="false" placeholder="${esc(PROVIDER_SIGNUP[p.id]||'Paste the API key')}" aria-label="${esc(p.name)} key"><button class="mini-btn" type="button" onclick="S.adm.saveProvider(this,'${p.id}')">Save</button>${p.on?`<button class="mini-btn danger" type="button" onclick="S.adm.removeProvider(this,'${p.id}')">Remove</button>`:''}</div>`;
+  return `<div class="form odds-key" id="odds-providers"><label>Odds companies (in order)</label>
+    <p class="sub" role="status">Match Odds now from: <b>${esc(c.matchOdds?nameOf(c.matchOdds):'none')}</b> · Fancy now from: <b>${esc(c.fancy?nameOf(c.fancy):'none')}</b></p>
+    <ol class="prov-list">${c.providers.map(row).join('')}</ol>
+    ${c.providers.filter(p=>PROVIDER_SIGNUP[p.id]).map(p=>`<label for="prov-${p.id}">${esc(p.name)} key</label>${box(p)}`).join('')}
+    <p class="sub">When one company stops (daily or monthly limit), the next one in the list gives the rates.</p></div>`;
+}
+S.adm.saveProvider=async(button,id)=>{
+  const key=$('#prov-'+id)?.value.trim();if(!key)return toast('Paste the API key first');
+  button.disabled=true;
+  try{PROVIDERS=await api('/api/admin/odds-providers',{id,key});render();toast('Key saved');}
+  catch(e){toast(e.message);button.disabled=false;}
+};
+S.adm.removeProvider=async(button,id)=>{
+  button.disabled=true;
+  try{PROVIDERS=await api('/api/admin/odds-providers',{id,remove:true});render();toast('Key removed');}
+  catch(e){toast(e.message);button.disabled=false;}
+};
 function myWhatsAppV(){
   return ME.role==='super'?`<div class="form" id="my-whatsapp"><label for="my-wa">My WhatsApp contact number</label><div class="two"><input id="my-wa" type="tel" value="${esc(ME.mobile||'')}" placeholder="10 digits or + country code"><button class="mini-btn" type="button" onclick="S.adm.myWhatsApp(this)">Save</button></div></div>`:'';
 }
@@ -1994,7 +2021,7 @@ S.adm.botReset=async button=>{
 function adminV() {
   if(ME.helplineLocked)return helplineRecoveryV();
   const owner = ME.role === 'super';
-  const heading = `<h2>${owner ? 'Super Admin Panel' : 'Admin Panel'}</h2>${myWhatsAppV()}${sportbexV()}${oddsKeyV()}${botEditorV()}`;
+  const heading = `<h2>${owner ? 'Super Admin Panel' : 'Admin Panel'}</h2>${myWhatsAppV()}${providersV()}${sportbexV()}${oddsKeyV()}${botEditorV()}`;
   const retry = `<div class="card" role="alert">${esc(accountsError)} <button type="button" class="mini-btn" onclick="S.go('admin')">Retry</button></div>`;
   if (!ADM) return heading + (accountsError ? retry : '<div class="card empty" role="status">Loading accounts…</div>');
   const admins = ADM.users.filter(u => u.role === 'admin');

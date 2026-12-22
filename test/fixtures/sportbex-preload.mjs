@@ -6,6 +6,15 @@ const real=globalThis.fetch;
 const json=(b,s=200)=>new Response(JSON.stringify(b),{status:s,headers:{'content-type':'application/json'}});
 globalThis.fetch=async(url,options={})=>{
   const u=new URL(String(url));
+  // Stand-ins for the extra odds companies: OddsPapi (key check only) and the Fancy Odds sandbox (one in-play match)
+  if(u.hostname==='api.oddspapi.io')return u.pathname==='/v4/sports'?json([{sportId:27,slug:'cricket',name:'Cricket'}]):json([]);
+  if(u.hostname==='api-sandbox.fancyodds.live'){
+    if(u.pathname==='/v1/events')return json({events:spec?[{id:'ev777',name:spec.home+' v '+spec.away,sport:'cricket',state:'inplay'}]:[]});
+    if(u.pathname==='/v1/events/ev777')return json({event:{id:'ev777',name:spec.home+' v '+spec.away,markets:[
+      {id:'fo1',name:'12 over runs '+(spec.code||'HOME'),type:'fancy',format:'line',status:'OPEN',runners:[{name:'12 over runs',status:'OPEN',back:[{price:96,size:100}],lay:[{price:95,size:100}]}]},
+      {id:'bm1',name:'Bookmaker',type:'bookmaker',format:'rate',status:'OPEN',runners:[{name:spec.home,status:'OPEN',back:[{price:40,size:1e5}],lay:[{price:44,size:1e5}]},{name:spec.away,status:'OPEN',back:[{price:220,size:1e5}],lay:[{price:240,size:1e5}]}]}]}});
+    return json({error:'not found'},404);
+  }
   if(u.hostname!=='trial-api.sportbex.com'&&u.hostname!=='sportbex-paid.test')return real(url,options);
   const key=options.headers?.['sportbex-api-key']||'';
   if(log)appendFileSync(log,u.pathname+' '+(key?key.slice(-4):'-')+'\n');

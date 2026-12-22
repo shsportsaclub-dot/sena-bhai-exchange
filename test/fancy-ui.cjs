@@ -149,6 +149,22 @@ const journal = () => ({ journal: { started: true, ended: false, checkedAt: Date
     ok(me.me.pts === 2879 + 2000 + 1100, 'YES at 49 won with 52 runs (+1,000) and the voided NO returned 1,100: balance ' + me.me.pts);
     [st, j] = await api('/api/admin/fancy-result', { mid: MID, key: 'sbf301', runs: 40 }, ownerToken);
     ok(st === 409, 'a declared line cannot be declared again: ' + st);
+    // Odds companies in Super Admin: save the OddsPapi and Fancy Odds keys, see the order and who gives rates now
+    [st, j] = await api('/api/admin/odds-providers', { id: 'oddspapi', key: 'op-test-key-1234' }, ownerToken);
+    ok(st === 200 && j.providers.find(x => x.id === 'oddspapi').state === 'ok', 'OddsPapi key saved and accepted: ' + st);
+    [st, j] = await api('/api/admin/odds-providers', { id: 'fancyodds', key: 'fg_test_ui12345678' }, ownerToken);
+    ok(st === 200 && j.providers.map(x => x.id).join() === 'sportbex,theoddsapi,oddspapi,fancyodds', 'Fancy Odds key saved; order Sportbex, The Odds API, OddsPapi, Fancy Odds');
+    // Sportbex busy: Fancy lines now come from Fancy Odds
+    fs.writeFileSync(path.join(dir, 'book-state'), 'RATELIMIT'); await wait(6000);
+    const fm = await (await fetch(B + '/api/match?id=' + MID, { headers: { authorization: 'Bearer ' + token } })).json();
+    ok((fm.match.fancy?.rows || []).some(r => r.n === '12 over runs MLR' && r.yes === 96 && !r.susp), 'Sportbex busy: Fancy lines come from Fancy Odds: ' + JSON.stringify((fm.match.fancy?.rows || []).map(r => r.n)));
+    await a.evaluate(() => S.go('admin')); await wait(2500);
+    await a.waitForSelector('#odds-providers .prov-list', { timeout: 15000 });
+    const prov = await a.$eval('#odds-providers', e => e.innerText.replace(/\s+/g, ' '));
+    ok(/Fancy now from: (Fancy Odds|Sportbex)/.test(prov) && /OddsPapi/.test(prov), 'Super Admin shows the companies and who gives rates now: ' + prov.slice(0, 300));
+    await a.$eval('#odds-providers', e => { e.scrollIntoView({ block: 'start' }); window.scrollBy(0, -70); }); await wait(300);
+    await a.screenshot({ path: OUT + '/17-odds-companies.jpg', type: 'jpeg', quality: 75 });
+    fs.writeFileSync(path.join(dir, 'book-state'), 'OPEN');
     await own.close();
     console.log('pictures in', OUT);
   } finally { await browser?.close(); srv.kill(); up.close(); }

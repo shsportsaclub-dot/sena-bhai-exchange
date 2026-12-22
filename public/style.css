@@ -873,3 +873,12 @@ html[data-match-theme=day] .wa-options button,html[data-match-theme=day] .wa-qui
 #sports .ht-live,.sn-inplay .ht-live{flex:none;display:inline-block;width:9px;height:9px}
 #sports button.on .ht-ico{stroke:var(--gold)}
 .tv-head{display:flex;align-items:center;gap:8px}
+
+/* odds companies list (Super Admin) */
+.prov-list{margin:6px 0 10px;padding-left:20px;display:grid;gap:6px}
+.prov-list li{line-height:1.35}
+.prov-list li small{opacity:.75;margin-left:4px}
+.prov-list li span{display:block;font-size:.9em}
+.prov-list li.ok span{color:#22c55e}
+.prov-list li.warn span{color:#f59e0b}
+.prov-list li.off span{opacity:.7}
