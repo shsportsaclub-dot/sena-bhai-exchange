@@ -953,23 +953,19 @@ function sbar(m,showTeamNames=false) {
   const same=comparison&&[0,1].includes(m.batFirst)?`<div class="same-ball-scores"><small>At ${ov(comparison.second.b)} overs</small><span>${esc(m.teams[m.batFirst].s||m.teams[m.batFirst].n)} <b>${scoreText(comparison.first)}</b></span><span>${esc(m.teams[1-m.batFirst].s||m.teams[1-m.batFirst].n)} <b>${scoreText(comparison.second)}</b></span></div>`:'';
   return `<div class="sbar compact-score" id="sb">
     ${sides[0]}<div class="compact-mid"><small>${esc((m.fmt||'').toUpperCase())}${current!==-1?' · '+esc(m.teams[current].s||'Batting'):''}</small>
-      <div class="big">${underway?scoreText(s):'VS'}</div>${underway&&Number.isSafeInteger(s?.b)?`<small>${ov(s.b)} ov</small>`:''}${runrates}${left}${estimate}</div>${sides[1]}${same}${scoreBannerHTML(m)}</div>
-    ${!m.ballTimeline?.length && (m.strip||[]).length ? `<div class="strip">${m.strip.map(x=>`<i class="${x==='W'?'w':x===4?'f':x===6?'x':typeof x==='string'?'e':''}">${esc(x)}</i>`).join('')}</div>` : ''}`;
+      <div class="big">${underway?scoreText(s):'VS'}</div>${underway&&Number.isSafeInteger(s?.b)?`<small>${ov(s.b)} ov</small>`:''}${runrates}${left}${estimate}</div>${sides[1]}${same}${scoreBannerHTML(m)}</div>`;
 }
-// Batters and bowler now, batting side LEFT with the green light, bowling side RIGHT, then the last two overs.
+// Batters and bowler now; delivery history stays in the single scoreboard ticker.
 function creasePanel(m){
   if(!m||isClosed(m)||/\btest\b/i.test(m.fmt??'')||![0,1].includes(m.inn)||![0,1].includes(m.batFirst))return '';
   const bat=Array.isArray(m.batters)?m.batters.filter(b=>b&&typeof b.name==='string'&&b.name):[];
   const bowler=m.bowler&&typeof m.bowler.name==='string'&&m.bowler.name?m.bowler:null;
-  const overs=Array.isArray(m.recentOvers)?m.recentOvers.filter(g=>Array.isArray(g?.balls)&&g.balls.length).slice(-2):[];
-  if(!m.started||(!bat.length&&!bowler&&!overs.length))return '';
+  if(!m.started||(!bat.length&&!bowler))return '';
   const bi=m.inn===0?m.batFirst:1-m.batFirst, batTeam=m.teams[bi], bowlTeam=m.teams[1-bi];
   const num=v=>Number.isFinite(+v)&&v!==null&&v!==''?+v:null;
   const sr=b=>{const v=num(b.sr)??(num(b.b)?num(b.r)*100/num(b.b):null);return v===null?'—':v.toFixed(2);};
   const order=[...bat].sort((a,b)=>Number(!!b.s)-Number(!!a.s));
   const batRow=b=>`<li class="crease-row${b.s?' on-strike':''}"><span class="crease-name">${esc(b.name)}${b.s?'<i class="strike-mark" aria-label="On strike">*</i>':''}</span><span class="crease-score"><b>${esc(num(b.r)??0)}</b> <small>(${esc(num(b.b)??0)})</small></span><small class="crease-stats">4s ${esc(num(b.f)??0)} · 6s ${esc(num(b.x)??0)} · SR ${esc(sr(b))}</small></li>`;
-  const tok=t=>{const c=t==='wk'?'ov-wk':t==='4'?'ov-4':t==='6'?'ov-6':/wd|nb/.test(t)?'ov-ex':/lb|b$/.test(t)?'ov-by':t==='0'?'ov-0':'';return `<i class="${c}">${esc(t)}</i>`;};
-  const overLine=overs.map(g=>`<span class="ov-group" aria-label="Over ${esc(g.over)}"><span class="ov-balls">${g.balls.map(tok).join('<span class="ov-c">,</span>')}</span>${g.score?` <b class="ov-score">(${esc(g.score)})</b>`:''}</span>`).join('<span class="ov-sep" aria-hidden="true">|</span>');
   return `<section class="crease-panel" aria-label="Batters and bowler">
     <div class="crease-grid">
       <div class="crease-side crease-bat"><h4><span class="bat-light" role="img" aria-label="Batting now"></span>${esc(batTeam?.s||batTeam?.n||'Batting')}<small>Batting</small></h4>
@@ -977,7 +973,6 @@ function creasePanel(m){
       <div class="crease-side crease-bowl"><h4>${esc(bowlTeam?.s||bowlTeam?.n||'Bowling')}<small>Bowling</small></h4>
         <ul>${bowler?`<li class="crease-row"><span class="crease-name">${esc(bowler.name)}</span><span class="crease-score"><b>${esc(num(bowler.r)??0)}/${esc(num(bowler.w)??0)}</b> <small>(${esc(bowler.o??0)})</small></span><small class="crease-stats">Runs/Wickets (Overs)</small></li>`:'<li class="crease-row crease-wait">Bowler not listed yet</li>'}</ul></div>
     </div>
-    ${overLine?`<div class="crease-overs" aria-label="Last overs">${overLine}</div>`:''}
   </section>`;
 }
 function px(mk, ri, kind, v, sub, lv) {
@@ -1067,17 +1062,61 @@ function matchTvDock(m, frame, placeholder){
   return `<aside class="match-tv-dock${player?' is-playing':''}" data-tv-match="${esc(m.id)}" aria-label="Match Live TV"><div class="tvbar"><button class="match-tv-toggle" type="button" aria-label="Live TV" role="switch" aria-checked="${st.tv}" onclick="S.claimTv()"><span>📺 Live TV</span><span class="sw ${st.tv ? 'on' : ''}" aria-hidden="true"><i></i></span></button></div>${player||placeholder}</aside>`;
 }
 function ballTimelineV(m){
-  const rows=Array.isArray(m.ballTimeline)?m.ballTimeline:[];
-  if(!rows.length)return `<section class="ball-timeline" aria-label="Ball by ball"><h3>Ball by ball</h3><p class="sub">${m.started?'No verified deliveries in the feed.':'Waiting for the first recorded ball.'}</p></section>`;
+  const rows=Array.isArray(m.ballTimeline)?m.ballTimeline.filter(g=>Array.isArray(g?.balls)&&g.balls.length):[];
+  const recent=Array.isArray(m.recentOvers)?m.recentOvers.filter(g=>Array.isArray(g?.balls)&&g.balls.length):[];
   const ballClass=new Set(['four','six','out','dot','wide','no-ball','extras']);
-  const lines=groups=>groups.map(g=>`<div class="timeline-over">
-    <h4>${g.stage==='super'?'Super Over · ':''}Innings ${esc(g.inning)} · Over ${esc(g.over)}</h4>
-    <ol>${g.balls.map(b=>`<li class="${ballClass.has(b.code)?'timeline-'+b.code:''}"><small>${esc(b.label)}</small><b>${esc(b.result)}</b></li>`).join('')}</ol>
-    ${g.complete?`<p class="timeline-end">End of over ${esc(g.over)}</p>`:''}</div>`).join('');
-  return `<section class="ball-timeline" aria-label="Ball by ball"><h3>Ball by ball</h3>
-    ${rows.length>6?`<details class="timeline-earlier" data-timeline-match="${esc(m.id)}"><summary>Earlier overs</summary>${lines(rows.slice(0,-6))}</details>`:''}
-    ${lines(rows.slice(-6))}</section>`;
+  const rawClass=x=>{const t=String(x).toLowerCase();return t==='w'||t==='wk'?'out':t==='4'?'four':t==='6'?'six':t==='0'?'dot':/wd|wide/.test(t)?'wide':/nb|no.ball/.test(t)?'no-ball':/lb|b$/.test(t)?'extras':'';};
+  const ball=(result,code,label='')=>`<li class="${ballClass.has(code)?'timeline-'+code:''}">${label?`<small>${esc(label)}</small>`:''}<b>${esc(result)}</b></li>`;
+  const divider=g=>g.complete?`<span class="timeline-end" role="separator" aria-label="End of over ${esc(g.over)}" title="End of over ${esc(g.over)}">│</span>`:'';
+  const score=g=>g.score?`<b class="timeline-over-score">(${esc(g.score)})</b>`:'';
+  const group=(name,balls,extra='')=>`<div class="timeline-over"><span class="timeline-over-label">${name}</span><ol>${balls}</ol>${extra}</div>`;
+  const currentScore=g=>g.stage!=='super'&&g.inning===m.inn+1?recent.find(r=>r.over===g.over)?.score:null;
+  let content=rows.map(g=>group(`${g.stage==='super'?'Super Over · ':''}Innings ${esc(g.inning)} · Over ${esc(g.over)}`,g.balls.map(b=>ball(b.result,b.code,b.label)).join(''),score({score:currentScore(g)})+divider(g))).join('');
+  if(!content&&recent.length)content=recent.map((g,i)=>group('Over '+esc(g.over),g.balls.map(x=>ball(x,rawClass(x))).join(''),score(g)+(i<recent.length-1?divider({...g,complete:true}):''))).join('');
+  if(!content&&Array.isArray(m.strip)&&m.strip.length)content=group('Recent balls',m.strip.map(x=>ball(x,rawClass(x))).join(''));
+  if(!content)content=`<span class="timeline-empty">${m.started?'No verified deliveries in the feed.':'Waiting for the first recorded ball.'}</span>`;
+  return `<section class="ball-timeline" aria-label="Ball by ball" tabindex="0" data-timeline-match="${esc(m.id)}">${content}</section>`;
 }
+// Preserve an older-over view across live score refreshes; follow the newest ball only when already at the right edge.
+let ballTimelineDrag=null;
+function captureBallTimeline(el){
+  if(!el?.dataset?.timelineMatch)return null;
+  const max=Math.max(0,el.scrollWidth-el.clientWidth),left=Math.max(0,el.scrollLeft);
+  return {mid:el.dataset.timelineMatch,left,atEnd:max-left<=12,dragging:ballTimelineDrag?.mid===el.dataset.timelineMatch};
+}
+function restoreBallTimeline(el,saved){
+  if(!el?.dataset?.timelineMatch)return;
+  const max=Math.max(0,el.scrollWidth-el.clientWidth),same=saved?.mid===el.dataset.timelineMatch;
+  if(!same){el.scrollLeft=max;return;}
+  const left=Math.min(saved.left,max);el.scrollLeft=left;
+  if(saved.dragging)el.classList?.add('timeline-dragging');
+  if(saved.atEnd&&!saved.dragging&&max>left){
+    if(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches||!el.scrollTo)el.scrollLeft=max;
+    else el.scrollTo({left:max,behavior:'smooth'});
+  }
+}
+function startBallTimelineDrag(e){
+  if(e.pointerType!=='mouse'||e.button!==0)return;
+  const el=e.target?.closest?.('.ball-timeline');
+  if(!el||el.scrollWidth<=el.clientWidth)return;
+  ballTimelineDrag={mid:el.dataset.timelineMatch,pointerId:e.pointerId,x:e.clientX,left:el.scrollLeft};
+  el.classList?.add('timeline-dragging');e.preventDefault();
+}
+function moveBallTimelineDrag(e){
+  const d=ballTimelineDrag;if(!d||d.pointerId!==e.pointerId)return;
+  const el=document.querySelector('.ball-timeline');
+  if(!el||el.dataset?.timelineMatch!==d.mid){ballTimelineDrag=null;return;}
+  el.scrollLeft=d.left+d.x-e.clientX;e.preventDefault();
+}
+function endBallTimelineDrag(e){
+  if(!ballTimelineDrag||e.pointerId!==undefined&&e.pointerId!==ballTimelineDrag.pointerId)return;
+  document.querySelector('.ball-timeline')?.classList?.remove('timeline-dragging');ballTimelineDrag=null;
+}
+document.addEventListener?.('pointerdown',startBallTimelineDrag);
+document.addEventListener?.('pointermove',moveBallTimelineDrag);
+document.addEventListener?.('pointerup',endBallTimelineDrag);
+document.addEventListener?.('pointercancel',endBallTimelineDrag);
+window.addEventListener?.('blur',endBallTimelineDrag);
 function matchOddsStatus(m){
   if(m.oddsSource!=='exchange'||isClosed(m))return '';
   const scoreOnly=/\btest\b/i.test(m.fmt), fresh=freshExchange(m);
@@ -1122,8 +1161,8 @@ async function refreshMatchOdds(){
 }
 function match() {
   const m = CUR; if (!m) return `<button class="back" onclick="S.go('home')">‹ Back</button><div class="card empty">Loading match…</div>`;
-  let h = `<button class="back" onclick="S.go('home')">‹ ${esc(m.league)}</button><div class="mtitle">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</div>` + (/\btest\b/i.test(m.fmt)?'<div class="card score-test-board">'+esc(line(m)||'Innings scores unavailable')+scoreBannerHTML(m)+'</div>':sbar(m,true)) + creasePanel(m) + `<div class="status">${esc(m.status)}</div>`;
-  h+=matchOddsStatus(m)+ballTimelineV(m);
+  let h = `<button class="back" onclick="S.go('home')">‹ ${esc(m.league)}</button><div class="mtitle">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</div>` + (/\btest\b/i.test(m.fmt)?'<div class="card score-test-board">'+esc(line(m)||'Innings scores unavailable')+scoreBannerHTML(m)+'</div>':sbar(m,true)) + ballTimelineV(m) + creasePanel(m) + `<div class="status">${esc(m.status)}</div>`;
+  h+=matchOddsStatus(m);
   if(ME?.role==='user'&&!isClosed(m)){
     const rows=matchOutcomePreview(MINE.filter(b=>b.mid===m.id),m.teams.map(t=>t.n));
     h+=teamOutcomePanel(rows.map(({team,placed,userNet})=>({team,placed,net:userNet})),false);
@@ -1478,7 +1517,7 @@ async function loadReviewScore() {
       const live = document.getElementById?.('review-live');
       if (!live) render();
       else {
-        const expanded=live.querySelector('.timeline-earlier[open]')?.dataset?.timelineMatch;
+        const priorTimeline=captureBallTimeline(live.querySelector('.ball-timeline'));
         const next = reviewLivePanel(review.match);
         if (live.dataset.markup !== next) {
           const currentVideo = live.querySelector('.tvbox iframe');
@@ -1491,7 +1530,7 @@ async function loadReviewScore() {
               if (replacement) live.querySelector('#' + id)?.replaceWith(replacement);
             }
           } else live.innerHTML = next;
-          const earlier=live.querySelector('.timeline-earlier');if(expanded&&earlier?.dataset?.timelineMatch===expanded)earlier.open=true;
+          restoreBallTimeline(live.querySelector('.ball-timeline'),priorTimeline);
           live.dataset.markup = next;
         }
       }
@@ -1625,8 +1664,8 @@ function reviewLivePanel(m) {
   const visibility=matchVisibilityControl(detail), suspension=matchSuspensionControl(detail);
   const controls=management()?`<section class="review-match-controls" id="review-match-controls" aria-label="Match controls">
     ${visibility||'<div class="sub">Loading match visibility…</div>'}${suspension||'<div class="sub">Loading odds controls…</div>'}</section>`:'';
-  return `${controls}<section id="review-summary" tabindex="-1" aria-label="Match score"><h2>Match score</h2>${board}
-    <p class="sub">${esc(detail.status || '')}${current?.error ? ' · Updates unavailable' : ''}</p>${!isClosed(detail)?teamOutcomePanel(current?.error?null:current?.teamOutcomes,true,current?.error?{...detail,oddsAvailable:false}:detail):''}${ballTimelineV(detail)}</section>
+  return `${controls}<section id="review-summary" tabindex="-1" aria-label="Match score"><h2>Match score</h2>${board}${ballTimelineV(detail)}
+    <p class="sub">${esc(detail.status || '')}${current?.error ? ' · Updates unavailable' : ''}</p>${!isClosed(detail)?teamOutcomePanel(current?.error?null:current?.teamOutcomes,true,current?.error?{...detail,oddsAvailable:false}:detail):''}</section>
     ${reviewPlacementTotals(current?.placementSummary??review.summary)}${technicalIncidentsCard(current?.technicalIncidents)}
     ${isClosed(detail)||/\btest\b/i.test(detail.fmt)?'':reviewMatchTv(m,current)}
     <div id="review-rates" tabindex="-1">${reviewOdds(current?.error ? null : detail, detail.oddsSource)}</div>`;
@@ -2368,7 +2407,7 @@ function render() {
   const guestAccount = GUEST && (st.tab === 'bets' || st.tab === 'ledger');
   const html = guestAccount ? '<div class="card empty">Sign in to view your account.<br><button type="button" class="btn ghost" onclick="S.exitGuest()">Sign in</button></div>' : reminder + { home, match, smatch: smatchV, bets: betsV, ledger: ledgerV, board: boardV, rules: rulesV, admin: adminV, review: reviewV, odds: oddsV, tv: tvChannelsV, chat: () => CHAT.view() }[st.tab]();
   const openPoints=[...document.querySelectorAll?.('.mc-points[open]')??[]].map(x=>x.dataset.pointsId);
-  const earlierMatch=$('#view .timeline-earlier[open]')?.dataset?.timelineMatch;
+  const priorTimeline=captureBallTimeline($('#view .ball-timeline'));
   const keepCashOutOpen = $('#view .cashout-preview')?.open;
   const fr=(st.tab==='match'||st.tab==='smatch'||st.tab==='tv')&&st.tv&&$('#view .match-tv-dock iframe');
   if(fr){
@@ -2382,7 +2421,7 @@ function render() {
     }else{finishTvFullView();view.replaceChildren(...t.childNodes);}
   }else{finishTvFullView();$('#view').innerHTML=html;}
   for(const d of document.querySelectorAll?.('.mc-points')??[])if(openPoints.includes(d.dataset.pointsId))d.open=true;
-  const earlier=$('#view .timeline-earlier');if(earlierMatch&&earlier?.dataset?.timelineMatch===earlierMatch)earlier.open=true;
+  restoreBallTimeline($('#view .ball-timeline'),priorTimeline);
   if (keepCashOutOpen && $('#view .cashout-preview')) $('#view .cashout-preview').open=true;
   $('#side').innerHTML = '';
   paintSide();loadSports();
