@@ -1200,6 +1200,9 @@ async function refreshMatchOdds(){
 }
 function match() {
   const m = CUR; if (!m) return `<button class="back" onclick="S.go('home')">‹ Back</button><div class="card empty">Loading match…</div>`;
+  // Super Admin: declare each Fancy line's final runs (or void it); open points on that line settle at once
+  const fancyDeclareBox=mm=>{const list=mm.fancyDeclare;if(!Array.isArray(list)||!list.length)return '';
+    return `<div class="mk fancy-declare"><div class="mkh">Declare Fancy results<small>Super Admin</small></div>${list.map(g=>`<div class="fd-row"><div class="n">${esc(g.name)}<small>${g.open} open · ${fmt(g.points)} pts${g.settled?' · '+g.settled+' settled':''}</small></div>${g.result?`<b class="fd-done">${g.result.void?'Void':'Runs '+g.result.runs}</b>`:`<input class="fd-runs" inputmode="numeric" placeholder="Runs" aria-label="Final runs for ${esc(g.name)}" data-fd="${esc(g.key)}"><button type="button" class="mini-btn" onclick="S.fancyDeclare('${esc(mm.id)}','${esc(g.key)}',false)">Declare</button><button type="button" class="mini-btn" onclick="S.fancyDeclare('${esc(mm.id)}','${esc(g.key)}',true)">Void</button>`}</div>`).join('')}</div>`;};
   let h = `<button class="back" onclick="S.go('home')">‹ ${esc(m.league)}</button><div class="mtitle">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)}</div>` + upcomingScheduleMeta(m) + (/\btest\b/i.test(m.fmt)?'<div class="card score-test-board">'+esc(line(m)||'Innings scores unavailable')+scoreBannerHTML(m)+'</div>':sbar(m,true)) + ballTimelineV(m) + creasePanel(m) + `<div class="status">${esc(m.status)}</div>`;
   h+=matchOddsStatus(m);
   if(ME?.role==='user'&&!isClosed(m)){
@@ -1208,7 +1211,7 @@ function match() {
   }
   if(oddsChangeNoticeId===m.id)h+='<p id="odds-change-notice" class="odds-change-notice" role="status">'+ODDS_CHANGED_NOTICE+'</p>';
   if(m.resultSource && /^https:\/\/(?:www\.)?(?:cricket\.com\.au|icc-cricket\.com|bcci\.tv)\//i.test(m.resultSource)) h += `<p><a href="${esc(m.resultSource)}" target="_blank" rel="noopener noreferrer">Official result</a></p>`;
-  if(isClosed(m)) return h + '<div class="card empty">' + (isResult(m) ? 'Match finished. Odds closed.' : 'Odds closed. Awaiting the official result.') + '</div>' + (ME?.role==='user' ? matchReceipts(m) : '');
+  if(isClosed(m)) return h + '<div class="card empty">' + (isResult(m) ? 'Match finished. Odds closed.' : 'Odds closed. Awaiting the official result.') + '</div>' + (ME?.role==='user' ? matchReceipts(m) : '') + fancyDeclareBox(m);
   if (/\btest\b/i.test(m.fmt)) return h + '<div class="card empty">Test Match · Score view only</div>';
   if(GUEST) h += '<div class="lim">Guest preview · 1,000 demo points · Read only</div>';
   if(ME?.role==='user') h += `<div class="lim">Available points: <b>${fmt(ME.pts)}</b></div>` + matchReceipts(m);
@@ -1233,9 +1236,6 @@ function match() {
     }else placeholder='<div class="card empty">No authorized TV stream is attached to this match.'+(virtualButton?'<br>'+virtualButton:'')+'</div>';
     tvLinks+=watchPanel(m);
   }
-  // Super Admin: declare each Fancy line's final runs (or void it); open points on that line settle at once
-  const fancyDeclareBox=mm=>{const list=mm.fancyDeclare;if(!Array.isArray(list)||!list.length)return '';
-    return `<div class="mk fancy-declare"><div class="mkh">Declare Fancy results<small>Super Admin</small></div>${list.map(g=>`<div class="fd-row"><div class="n">${esc(g.name)}<small>${g.open} open · ${fmt(g.points)} pts${g.settled?' · '+g.settled+' settled':''}</small></div>${g.result?`<b class="fd-done">${g.result.void?'Void':'Runs '+g.result.runs}</b>`:`<input class="fd-runs" inputmode="numeric" placeholder="Runs" aria-label="Final runs for ${esc(g.name)}" data-fd="${esc(g.key)}"><button type="button" class="mini-btn" onclick="S.fancyDeclare('${esc(mm.id)}','${esc(g.key)}',false)">Declare</button><button type="button" class="mini-btn" onclick="S.fancyDeclare('${esc(mm.id)}','${esc(g.key)}',true)">Void</button>`}</div>`).join('')}</div>`;};
   // Fancy / Session lines from the exchange feed: shown read-only when this viewer cannot place
   const fancyBox=mm=>{const f=mm.fancy;if(!f||!Array.isArray(f.rows))return '';
     if(!f.rows.length)return `<div class="mk fancy-view"><div class="mkh">Fancy / Session<small>${f.state==='error'?'Fancy lines not available from the exchange right now':'No fancy lines open right now'}</small></div></div>`;
