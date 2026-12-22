@@ -79,6 +79,21 @@ const journal = () => ({ journal: { started: true, ended: false, checkedAt: Date
     await p.click('.cashout.down'); await wait(1500);
     const afterCash = await (await fetch(B + '/api/me', { headers: { authorization: 'Bearer ' + token } })).json();
     ok(afterCash.me.pts === 1900 + 1000 - 21, 'cash out closed the Bookmaker bet at −21: balance ' + afterCash.me.pts);
+    // Desktop: side menu fixed at the left edge; batters and bowler inside the score card; 3 Back / 3 Lay visible
+    const desk = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    await desk.route(/espncdn|youtube|googlevideo|jsdelivr|unpkg|yorker99/, r => r.abort());
+    await desk.addInitScript(t => { try { localStorage.setItem('sb_tok', t); } catch {} }, token);
+    const dp = await desk.newPage();
+    await dp.goto(B + '/'); await dp.waitForSelector('#tabs:not([hidden])', { timeout: 20000 });
+    await dp.waitForSelector('#splash', { state: 'detached', timeout: 8000 }).catch(() => {});
+    await dp.evaluate(id => S.open(id), MID); await dp.waitForSelector('.fancy-pick .run', { timeout: 30000 }); await wait(800);
+    const nav = await dp.$eval('#sidenav', e => { const r = e.getBoundingClientRect(), c = getComputedStyle(e); return [c.position, Math.round(r.left)]; });
+    ok(nav[0] === 'fixed' && nav[1] === 0, 'desktop: side menu fixed at the left edge: ' + nav);
+    const dc = await dp.$eval('.desk-crease', e => e.innerText.replace(/\s+/g, ' ')).catch(() => '');
+    ok(/FRASER-MCGURK\* 31 \(19\) SR: 163/.test(dc) && /ABBOTT 0-9 \(1\.2\) ER: 6\.75/.test(dc), 'desktop score card shows batters and bowler: ' + dc);
+    ok((await dp.$$eval('.depth-cell', l => l.filter(e => e.offsetWidth > 0).length)) >= 4, 'desktop shows the deeper Back and Lay levels');
+    await dp.screenshot({ path: OUT + '/15-desktop.jpg', type: 'jpeg', quality: 70 });
+    await desk.close();
     // Match Odds show three Back and three Lay levels with volume (the exchange sends two here)
     const mo = await p.$$eval('.mk', l => l.filter(e => /^Match Odds/.test(e.querySelector('.mkh')?.innerText || '')).map(e => e.innerText.replace(/\s+/g, ' ')));
     ok(/Melbourne Renegades 1\.27 4\.4K 1\.28 10\.7K/.test(mo[0] || '') && (await p.$$eval('.depth-cell', l => l.length)) === 8, 'Match Odds show volume under the best prices, with the deeper levels kept for wider screens: ' + mo[0]);

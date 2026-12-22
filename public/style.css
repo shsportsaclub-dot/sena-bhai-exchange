@@ -828,3 +828,21 @@ html[data-match-theme=day] .wa-options button,html[data-match-theme=day] .wa-qui
 .timeline-wrap{position:relative}
 .timeline-wrap:has(.ball-event-banner) .ball-timeline{opacity:.35;filter:grayscale(.6)}
 .timeline-wrap .ball-event-banner span{font-size:clamp(15px,3.2vw,22px);letter-spacing:.08em}
+/* The suspended label sits over the price cells only, never over the team or line name */
+.run.susp::after{left:auto;right:0;width:min(52%,260px);font-size:12px;letter-spacing:.1em;white-space:nowrap}
+/* Desktop: batters and bowler inside the score card, like an exchange scoreboard */
+.desk-crease{display:none}
+@media (min-width:900px){
+ .desk-crease{display:grid;grid-column:1/-1;grid-template-columns:1fr 1fr;gap:12px;padding:6px 14px 8px;border-top:1px solid #ffffff1a;font-size:13px}
+ .desk-crease span{display:block;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .desk-crease .dc-bat span.on b{color:#4ade80}
+ .desk-crease .dc-bowl{text-align:right}
+ .desk-crease small{opacity:.75;margin-left:6px}
+ .crease-panel{display:none}
+}
+/* Desktop: the sports menu is fixed against the left edge and scrolls on its own */
+@media (min-width:1050px){
+ main{max-width:none;padding-left:0}
+ .layout,.layout:has(#side:empty){display:grid;grid-template-columns:minmax(0,1fr);margin-left:272px;margin-right:16px;max-width:1240px}
+ #sidenav{position:fixed;left:0;top:var(--sn-top,72px);bottom:56px;width:258px;max-height:none;border-radius:0;border-width:0 1px 0 0;z-index:6}
+}

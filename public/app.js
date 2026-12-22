@@ -60,6 +60,9 @@ for(const event of ['pointerdown','keydown'])document.addEventListener?.(event,C
 const CHAT = createChat({ api, esc, toast, me: () => (GUEST ? null : ME), active: () => st.tab === 'chat' && !!ME && !GUEST,
   onUnread: (count,previous) => { if (ME && !GUEST) {nav();if(management())CHAT_ALERT.notify(count,previous);} }
 });
+function syncTopOffset(){const h=document.getElementById('hdr');if(h)document.documentElement.style.setProperty('--sn-top',h.getBoundingClientRect().height+'px');}
+if(typeof addEventListener==='function'){addEventListener('resize',syncTopOffset);addEventListener('load',syncTopOffset);}
+if(typeof queueMicrotask==='function')queueMicrotask(()=>{try{syncTopOffset();}catch{}});
 window.S = { chat: CHAT.actions, go, open, openSport, sideOpenMatch, sideToggle, toggleMatchTheme, pageFixtures, closeProfile, profileGo, openHomeQuote, claimTv, tvFullView, showVirtual: () => { st.virtual = true; render(); }, wtHow: open => { st.wtHow = !!open; }, slipOpen, slipClose, place, setStake, addStake, logout, exitGuest, arcadeAction, sport, filterSports, reviewMatch, reviewBack, loadReview, filterReview, jumpReview, loadOdds, setMatchSuspension, setVisibility, refreshMatchOdds, adm: {} };
 
 /* ---------- idle session ---------- */
@@ -989,7 +992,21 @@ function sbar(m,showTeamNames=false) {
   const same=comparison&&[0,1].includes(m.batFirst)?`<div class="same-ball-scores"><small>At ${ov(comparison.second.b)} overs</small><span>${esc(m.teams[m.batFirst].s||m.teams[m.batFirst].n)} <b>${scoreText(comparison.first)}</b></span><span>${esc(m.teams[1-m.batFirst].s||m.teams[1-m.batFirst].n)} <b>${scoreText(comparison.second)}</b></span></div>`:'';
   return `<div class="sbar compact-score" id="sb">
     ${sides[0]}<div class="compact-mid"><small>${esc((m.fmt||'').toUpperCase())}${current!==-1?' · '+esc(m.teams[current].s||'Batting'):''}</small>
-      <div class="big">${underway?scoreText(s):'VS'}</div>${underway&&Number.isSafeInteger(s?.b)?`<small>${ov(s.b)} ov</small>`:''}${runrates}${left}${estimate}</div>${sides[1]}${same}</div>`;
+      <div class="big">${underway?scoreText(s):'VS'}</div>${underway&&Number.isSafeInteger(s?.b)?`<small>${ov(s.b)} ov</small>`:''}${runrates}${left}${estimate}</div>${sides[1]}${same}${deskCrease(m)}</div>`;
+}
+// Desktop: batters (runs (balls) SR) on the left and the bowler (W-R (overs) ER) on the right, inside the score card
+function deskCrease(m){
+  if(!m||isClosed(m)||!m.started||/\btest\b/i.test(m.fmt??'')||![0,1].includes(m.inn)||![0,1].includes(m.batFirst))return '';
+  const bat=(Array.isArray(m.batters)?m.batters:[]).filter(b=>b&&typeof b.name==='string'&&b.name).sort((a,b)=>Number(!!b.s)-Number(!!a.s)).slice(0,2);
+  const bw=m.bowler&&typeof m.bowler.name==='string'&&m.bowler.name?m.bowler:null;
+  if(!bat.length&&!bw)return '';
+  const n=v=>Number.isFinite(+v)&&v!==null&&v!==''?+v:null;
+  const short=x=>{const p=String(x).trim().split(/\s+/);return (p.length>1?p.at(-1):p[0]).toUpperCase();};
+  const sr=b=>{const v=n(b.sr)??(n(b.b)?n(b.r)*100/n(b.b):null);return v===null?'—':Math.round(v);};
+  const balls=o=>{const [w,f]=String(o??'0').split('.');return (+w||0)*6+(+f||0);};
+  const er=b=>{const x=balls(b.o);return x?(n(b.r)*6/x).toFixed(2):'—';};
+  return `<div class="desk-crease" aria-hidden="true"><div class="dc-bat">${bat.map(b=>`<span class="${b.s?'on':''}"><b>${esc(short(b.name))}${b.s?'*':''}</b> ${esc(n(b.r)??0)} (${esc(n(b.b)??0)}) <small>SR: ${sr(b)}</small></span>`).join('')}</div>
+    <div class="dc-bowl">${bw?`<span><b>${esc(short(bw.name))}</b> ${esc(n(bw.w)??0)}-${esc(n(bw.r)??0)} (${esc(bw.o??0)})</span><span><small>ER: ${er(bw)}</small></span>`:''}</div></div>`;
 }
 // Batters and bowler now; delivery history stays in the single scoreboard ticker.
 function creasePanel(m){
