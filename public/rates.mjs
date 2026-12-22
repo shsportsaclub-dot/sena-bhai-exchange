@@ -46,11 +46,15 @@ export function buildMarkets(st) {
   if (fancy.length) m.push({ key: 'fancy', name: 'Fancy · Session', type: 'fancy', run: fancy });
   return m;
 }
-export function riskOf(b) { return b.kind === 'lay' ? (b.type === 'bm' ? b.stake * b.rate / 100 : b.stake * (b.rate - 1)) : b.stake; }
+// Exchange fancy lines carry a rate per 100: YES risks the points and wins points x rate / 100; NO risks points x rate / 100 and wins the points.
+// Older session lines have no rate and stay even (1:1).
+const fancyRate = b => b.type === 'fancy' && typeof b.rate === 'number' && Number.isFinite(b.rate) && b.rate > 0 ? b.rate : null;
+export function riskOf(b) { const fr = fancyRate(b); if (fr) return b.kind === 'no' ? b.stake * fr / 100 : b.stake; return b.kind === 'lay' ? (b.type === 'bm' ? b.stake * b.rate / 100 : b.stake * (b.rate - 1)) : b.stake; }
 export function pointsQuote(b) {
   if (!Number.isSafeInteger(b.stake) || b.stake < 1) return {error:'Enter a positive whole number of demo points'};
   const risk=Math.round(riskOf(b));
-  const win=Math.round(b.type==='fancy' ? b.stake : b.kind==='lay' ? b.stake : riskOf({...b,kind:'lay'}));
+  const fr=fancyRate(b);
+  const win=Math.round(b.type==='fancy' ? (fr&&b.kind==='yes' ? b.stake*fr/100 : b.stake) : b.kind==='lay' ? b.stake : riskOf({...b,kind:'lay'}));
   if (!Number.isSafeInteger(risk) || risk<1 || !Number.isSafeInteger(win) || win<0)
     return {error:'Enter a whole-point amount for this selection'};
   if (!Number.isSafeInteger(risk+win)) return {error:'This point amount is too large to record safely'};
@@ -124,4 +128,15 @@ export function settleOutcome(b, m) {
   if (/\b(?:won|wins)(?: (?:in|after|via|on|by winning))? (?:the |a )?super[- ]over\b/i.test(m.statusText??'') || m.winner===-1) return 0;
   if (m.winner == null) return null;
   return profitIf(b, m.teams[m.winner].n);
+}
+
+// Exchange fancy settled from the declared final runs of that session: YES wins at or above the line, NO wins below it.
+export function settleExchangeFancy(b, result) {
+  if (!result) return null;
+  if (result.void === true) return 0;
+  const runs = result.runs, fr = fancyRate(b) ?? 100;
+  if (!Number.isSafeInteger(runs) || runs < 0 || !Number.isFinite(b.line)) return null;
+  if (b.kind === 'yes') return runs >= b.line ? b.stake * fr / 100 : -b.stake;
+  if (b.kind === 'no') return runs < b.line ? b.stake : -b.stake * fr / 100;
+  return null;
 }

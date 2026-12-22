@@ -805,7 +805,7 @@ function mcLogo(key,team,fixture){
 }
 const freshExchange = m => m?.oddsAvailable === true && Number.isFinite(m.oddsExpiresAt) && m.oddsExpiresAt > Date.now();
 const pickMatch=()=>st.tab==='smatch'?SMATCH:CUR;
-function mayPick(m){return !!m&&!isClosed(m)&&!m.susp&&(m.oddsSource!=='exchange'||m.pointsMarketEnabled===true&&freshExchange(m));}
+function mayPick(m){return !!m&&!isClosed(m)&&!m.susp&&(m.oddsSource!=='exchange'||m.pointsMarketEnabled===true&&freshExchange(m)||m.exchangeExtrasOpen===true);}
 function mcQuote(m,name,now){
   const q=m.marketOdds;
   if(GUEST||isClosed(m)||(m.susp&&!m.rateSuspended)||!Number.isFinite(q?.updatedAt)||q.updatedAt>now||!Number.isFinite(q.expiresAt)||q.expiresAt<=now||!Array.isArray(q.runners))return null;
@@ -1233,24 +1233,27 @@ function match() {
     }else placeholder='<div class="card empty">No authorized TV stream is attached to this match.'+(virtualButton?'<br>'+virtualButton:'')+'</div>';
     tvLinks+=watchPanel(m);
   }
-  // Fancy / Session lines from the exchange feed: shown read-only (no placement on them yet)
+  // Super Admin: declare each Fancy line's final runs (or void it); open points on that line settle at once
+  const fancyDeclareBox=mm=>{const list=mm.fancyDeclare;if(!Array.isArray(list)||!list.length)return '';
+    return `<div class="mk fancy-declare"><div class="mkh">Declare Fancy results<small>Super Admin</small></div>${list.map(g=>`<div class="fd-row"><div class="n">${esc(g.name)}<small>${g.open} open · ${fmt(g.points)} pts${g.settled?' · '+g.settled+' settled':''}</small></div>${g.result?`<b class="fd-done">${g.result.void?'Void':'Runs '+g.result.runs}</b>`:`<input class="fd-runs" inputmode="numeric" placeholder="Runs" aria-label="Final runs for ${esc(g.name)}" data-fd="${esc(g.key)}"><button type="button" class="mini-btn" onclick="S.fancyDeclare('${esc(mm.id)}','${esc(g.key)}',false)">Declare</button><button type="button" class="mini-btn" onclick="S.fancyDeclare('${esc(mm.id)}','${esc(g.key)}',true)">Void</button>`}</div>`).join('')}</div>`;};
+  // Fancy / Session lines from the exchange feed: shown read-only when this viewer cannot place
   const fancyBox=mm=>{const f=mm.fancy;if(!f||!Array.isArray(f.rows))return '';
     if(!f.rows.length)return `<div class="mk fancy-view"><div class="mkh">Fancy / Session<small>${f.state==='error'?'Fancy lines not available from the exchange right now':'No fancy lines open right now'}</small></div></div>`;
     return `<div class="mk fancy-view"><div class="mkh">Fancy / Session<small>Live lines · view only</small></div><div class="fhd"><span>Session</span><span class="no">NO</span><span class="yes">YES</span></div>${f.rows.map(r=>`<div class="run ${r.susp?'susp':''}"><div class="n">${esc(r.n)}${r.susp&&r.status?`<small class="fancy-state">${esc(r.status)}</small>`:''}</div><div class="fx no"><b>${r.no??'—'}</b><small>${r.noRate??''}</small></div><div class="fx yes"><b>${r.yes??'—'}</b><small>${r.yesRate??''}</small></div></div>`).join('')}</div>`;};
   const view=details=>matchTvDock(m,frame,placeholder)+'<div class="match-tv-details">'+details+tvLinks+'</div>';
-  if (m.oddsSource==='exchange'&&(GUEST||!mayPick(m))) return view(h+(GUEST&&freshExchange(m)&&!m.susp?reviewOdds(m,'exchange'):'')+fancyBox(m));
+  if (m.oddsSource==='exchange'&&(GUEST||!mayPick(m))) return view(h+(GUEST&&freshExchange(m)&&!m.susp?reviewOdds(m,'exchange'):'')+fancyBox(m)+fancyDeclareBox(m));
 
   h += m.oddsSource==='exchange'?'<p class="sub">Verified market rates · points only</p>':'<p class="sub" aria-label="Demo odds">Demo odds</p>';
   for (const mk of m.markets ?? []) {
     const off = m.susp;
-    if (mk.type === 'fancy') { h += `<div class="mk"><div class="mkh">${mk.name}<small>Even points · 1:1</small></div><div class="fhd"><span>Session</span><span class="no">NO</span><span class="yes">YES</span></div>`; mk.run.forEach((r, ri) => { h += `<div class="run ${off ? 'susp' : ''}"><div class="n">${esc(r.n)}</div>${px(mk, ri, 'no', r.no, '100')}${px(mk, ri, 'yes', r.yes, '100')}</div>`; }); h += '</div>'; continue; }
+    if (mk.type === 'fancy') { h += `<div class="mk${mk.exchange ? ' fancy-pick' : ''}"><div class="mkh">${mk.name}<small>${mk.exchange ? 'Live lines · rate per 100' : 'Even points · 1:1'}</small></div><div class="fhd"><span>Session</span><span class="no">NO</span><span class="yes">YES</span></div>`; mk.run.forEach((r, ri) => { h += `<div class="run ${off || r.susp ? 'susp' : ''}"><div class="n">${esc(r.n)}${r.susp && r.status ? `<small class="fancy-state">${esc(r.status)}</small>` : ''}</div>${r.no == null ? '<span></span>' : px(mk, ri, 'no', r.no, mk.exchange ? String(r.noRate ?? 100) : '100')}${r.yes == null ? '<span></span>' : px(mk, ri, 'yes', r.yes, mk.exchange ? String(r.yesRate ?? 100) : '100')}</div>`; }); h += '</div>'; continue; }
     const d = mk.type === 'odds' && m.oddsSource !== 'exchange';
     h += `<div class="mk"><div class="mkh">${mk.name}<small>${mk.type === 'bm' ? 'Rate per 100 points' : 'Back / Lay'}</small></div><div class="mkhd ${d ? 'd' : ''}"><span></span>${d ? '<span></span><span></span>' : ''}<span class="hb">BACK</span><span class="hl">LAY</span>${d ? '<span></span><span></span>' : ''}</div>`;
     mk.run.forEach((r, ri) => { const has = MINE.some(b => !b.st && b.mk === mk.key), pl = plOf(mk.key, r.n);
-      h += `<div class="run ${d ? 'd' : ''} ${off ? 'susp' : ''}"><div><div class="n">${esc(r.n)}</div>${has ? `<div class="pnl ${pl >= 0 ? 'pos' : 'neg'}">${pl >= 0 ? '+' : ''}${fmt(pl)}</div>` : ''}<div class="draft-outcome" data-draft-market="${esc(mk.key)}" data-draft-runner="${esc(r.n)}">${draftOutcomeBadge(mk.key,r.n)}</div></div>` + (d ? px(mk, ri, 'back', r.b[2], '', 2) + px(mk, ri, 'back', r.b[1], '', 1) : '') + px(mk, ri, 'back', r.b[0]) + px(mk, ri, 'lay', r.l[0]) + (d ? px(mk, ri, 'lay', r.l[1], '', 1) + px(mk, ri, 'lay', r.l[2], '', 2) : '') + `</div>`; });
+      h += `<div class="run ${d ? 'd' : ''} ${off || r.susp ? 'susp' : ''}"><div><div class="n">${esc(r.n)}</div>${has ? `<div class="pnl ${pl >= 0 ? 'pos' : 'neg'}">${pl >= 0 ? '+' : ''}${fmt(pl)}</div>` : ''}<div class="draft-outcome" data-draft-market="${esc(mk.key)}" data-draft-runner="${esc(r.n)}">${draftOutcomeBadge(mk.key,r.n)}</div></div>` + (d ? px(mk, ri, 'back', r.b[2], '', 2) + px(mk, ri, 'back', r.b[1], '', 1) : '') + px(mk, ri, 'back', r.b[0]) + px(mk, ri, 'lay', r.l[0]) + (d ? px(mk, ri, 'lay', r.l[1], '', 1) + px(mk, ri, 'lay', r.l[2], '', 2) : '') + `</div>`; });
     h += '</div>';
   }
-  return view(h+fancyBox(m));
+  return view(h+((m.markets??[]).some(x=>x.key==='sbf')?'':fancyBox(m))+fancyDeclareBox(m));
 }
 const pointSign = n => !Number.isFinite(n) ? '—' : (n>0?'+':n<0?'−':'')+fmt(Math.abs(n))+' pts';
 const pointTone = n => n>0?'pos':n<0?'neg':'neutral';
@@ -2273,6 +2276,12 @@ S.adm.copyCredential=async part=>{
 };
 S.adm.block = async (id, b) => { try { await api('/api/admin/block', { id, blocked: b }); admin(); } catch (e) { toast(e.message); } };
 S.adm.hideCredential = () => { NEWCRED = null; render(); };
+S.fancyDeclare = async (mid, key, isVoid) => {
+  const input=[...document.querySelectorAll('.fd-runs')].find(e=>e.dataset.fd===key), runs=input?.value?.trim()??'';
+  if(!isVoid&&!/^\d{1,4}$/.test(runs))return toast('Enter the final runs');
+  if(!confirm(isVoid?'Void this Fancy line? All open points on it are returned.':'Declare '+runs+' runs for this line? Open points settle now.'))return;
+  try{await api('/api/admin/fancy-result',isVoid?{mid,key,void:true}:{mid,key,runs:Number(runs)});toast(isVoid?'Line voided':'Result declared');await loadMatch();}catch(e){toast(e.message);}
+};
 S.adm.pwLater = () => { PW_LATER = true; render(); };
 S.adm.pwNow = () => { go('board'); $('#op')?.focus(); };
 S.adm.pw = async () => { try { const j = await api('/api/password', { old: $('#op').value, password: $('#np').value }); TOKEN = j.token; ls.set('tok', TOKEN); await loadMe(); toast('Password changed'); $('#op').value = $('#np').value = ''; render(); } catch (e) { $('#perr').textContent = e.message; } };
@@ -2287,7 +2296,8 @@ function slipOpen(mkKey, ri, kind, lv, previousRate = null) {
   const rate = (kind === 'back' ? r.b : r.l)?.[lv || 0];
   if (mk.type !== 'fancy' && (!['back','lay'].includes(kind) || !Number.isFinite(rate) || rate <= 0 || (mk.type === 'odds' && rate <= 1))) return;
   if (mk.type === 'fancy' && !['yes','no'].includes(kind)) return;
-  slip = mk.type === 'fancy' ? { mk: r.key, mkName: r.n, type: 'fancy', kind, line: kind === 'no' ? r.no : r.yes, runner: `${r.n} ${kind.toUpperCase()}` } : { mk: mk.key, mkName: mk.name, type: mk.type, kind, rate, runner: r.n };
+  if (r.susp) return toast('This line is suspended');
+  slip = mk.type === 'fancy' ? { mk: r.key, mkName: r.n, type: 'fancy', kind, line: kind === 'no' ? r.no : r.yes, ...(mk.exchange ? { rate: kind === 'no' ? (r.noRate ?? 100) : (r.yesRate ?? 100) } : {}), runner: `${r.n} ${kind.toUpperCase()}` } : { mk: mk.key, mkName: mk.name, type: mk.type, kind, rate, runner: r.n };
   slip.mid=m.id;
   oddsChangeNoticeId=null;
   const oldNotice=$('#odds-change-notice');if(oldNotice)oldNotice.hidden=true;
@@ -2296,7 +2306,7 @@ function slipOpen(mkKey, ri, kind, lv, previousRate = null) {
   const e = $('#slip'), isB = kind === 'back' || kind === 'yes'; e.className = 'slip on ' + (isB ? 'b' : 'l');
   e.innerHTML = `<div class="hd"><span><span class="tag ${isB ? 'b' : 'l'}">${kind.toUpperCase()}</span> ${esc(slip.runner)}</span><button onclick="S.slipClose()">✕</button></div><div class="sub" style="margin:-4px 0 8px">${esc(m.teams[0].n)} v ${esc(m.teams[1].n)} · ${esc(slip.mkName)}</div>
   ${previousRate === null ? '' : `<p class="quote-change" role="status">Rate changed from ${previousRate} to ${slip.rate}. Review updated rate before placing points.</p>`}
-  <div class="row"><div><label>${slip.type === 'fancy' ? 'Line' : slip.type === 'bm' ? 'Rate' : 'Odds'}</label><input value="${slip.type === 'fancy' ? slip.line : slip.rate}" readonly></div><div><label>Points</label><input id="stk" type="number" inputmode="numeric" min="0" step="1" value="" placeholder="0"></div></div>
+  <div class="row"><div><label>${slip.type === 'fancy' ? 'Line' : slip.type === 'bm' ? 'Rate' : 'Odds'}</label><input value="${slip.type === 'fancy' ? slip.line + (slip.rate ? ' · rate ' + slip.rate : '') : slip.rate}" readonly></div><div><label>Points</label><input id="stk" type="number" inputmode="numeric" min="0" step="1" value="" placeholder="0"></div></div>
   <div class="quick-points" role="group" aria-label="Quick points"><div class="quick-points-label"><span>Quick points</span><button type="button" class="mini-btn" aria-label="Clear points" onclick="S.setStake(0)">Clear</button></div><div class="quick-points-grid">${QUICK_POINTS.map(c => `<button type="button" aria-label="Add ${fmt(c)} points" onclick="S.addStake(${c})">+${c>=1000?c/1000+'k':c}</button>`).join('')}</div></div><div class="pr" id="calc" aria-live="polite"></div>
   <div class="act"><button class="btn ghost" onclick="S.slipClose()">Cancel</button><button class="btn" id="pl" onclick="S.place()">Place bet</button></div>`;
   $('#stk').oninput = calc; calc();

@@ -5,7 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import {matchOutcomePreview} from './public/points-receipt.mjs';
-import { matchAmountUsed, pointPlacementCheck, settleOutcome, ov } from './public/rates.mjs';
+import { matchAmountUsed, pointPlacementCheck, settleOutcome, settleExchangeFancy, ov } from './public/rates.mjs';
 import { matches, refreshList, refreshDetail, demoStep } from './feed.mjs';
 import * as feed from './feed.mjs';
 import { accountLedger,reconcileWallet } from './ledger.mjs';
@@ -20,7 +20,7 @@ import { createOddsTab } from './odds-tab.mjs';
 import { createSportbexHub, sportbexBase, SPORTBEX_TRIAL } from './sportbex-feed.mjs';
 import { createOddsPlan } from './odds-plan.mjs';
 import {probeOddsCatalog} from './odds-provider-audit.mjs';
-import {exchangeTime,usageHeaders} from './exchange-odds.mjs';
+import {exchangeTime,usageHeaders,exchangeTeamKey} from './exchange-odds.mjs';
 import { rememberResult, recentResults } from './result-archive.mjs';
 import { officialTests, missingOfficialTests } from './official-test-results.mjs';
 import { createWebRelease } from './web-release.mjs';
@@ -212,7 +212,9 @@ function settleAll() {
   let ch = false;
   const incidentNotices=[];
   for (const b of db.bets) {
-    if (b.st) continue; const m = matches.get(b.mid); if (!m) continue;
+    if (b.st) continue;
+    if (b.exchangeFancy) { const pl=settleExchangeFancy(b,db.fancyResults?.[b.mid]?.[b.mk]); if(pl===null)continue; const u=db.users[b.uid]; b.st=pl>0?'won':pl<0?'lost':'void'; b.pl=Math.round(pl); b.at2=Date.now(); if(u){u.pts+=b.risk+b.pl;b.settledBalanceAfter=u.pts;if(pl>0)u.won+=b.pl;if(pl<0)u.lost-=b.pl;} ch=true; continue; }
+    const m = matches.get(b.mid); if (!m) continue;
     const pl = settleOutcome(b, m); if (pl === null) continue;
     const u = db.users[b.uid]; b.st = pl > 0 ? 'won' : pl < 0 ? 'lost' : 'void'; b.pl = Math.round(pl); b.at2 = Date.now();
     if (u) { u.pts += b.risk + b.pl;b.settledBalanceAfter=u.pts; if (pl > 0) u.won += b.pl; if (pl < 0) u.lost -= b.pl; }
@@ -615,7 +617,10 @@ R['GET /api/match'] = async (req, b) => {
   const u=who(req);if(!isMatchVisible(db,u,id))return [404,{error:'Match not found'}];
   const mine=u?db.bets.filter(x=>x.uid===u.id&&x.mid===m.id):[];
   const fancy=u?await fancyFor(matches.get(m.id)||m):null;
-  return [200,{technicalAlerts:alertsFor(u),match:{...view(matches.get(m.id)||m,true,u?cached.get(m.id):null,u),...(fancy?{fancy}:{})},mine,used:u?matchAmountUsed(mine,u.id,m.id):0,...matchPlacementView(u,id,matches.get(id)||m)}];
+  const shown=view(matches.get(m.id)||m,true,u?cached.get(m.id):null,u);
+  if(fancy){const {rawBook,...pub}=fancy;shown.fancy=pub;const extra=exchangeMarkets(fancy);if(extra.length){shown.markets=[...(shown.markets||[]),...extra];if(u?.role==='user'&&shown.marketState?.status==='OPEN'&&!shown.rateSuspended)shown.exchangeExtrasOpen=true;}}
+  if(u?.role==='super')shown.fancyDeclare=fancyDeclareList(m.id);
+  return [200,{technicalAlerts:alertsFor(u),match:shown,mine,used:u?matchAmountUsed(mine,u.id,m.id):0,...matchPlacementView(u,id,matches.get(id)||m)}];
 };
 R['POST /api/bet'] = async (req, b) => {
   const first=who(req);if(!first)return [401,{error:'Login'}];
@@ -646,7 +651,9 @@ R['POST /api/bet'] = async (req, b) => {
     const state=marketState(m,controlFor(db,u,id));
     if(state.status==='SUSPENDED')return suspendedReply(state);
     }
-    const result=sportSel?{ok:true,selection:sportSel}:verifiedSelection(db,u,m,cached.get(id),b);
+    const exchangeExtra=!sportSel&&typeof b.mk==='string'&&(b.mk==='sbbm'||/^sbf[\w-]*$/.test(b.mk));
+    const result=sportSel?{ok:true,selection:sportSel}:exchangeExtra?(marketClosed(m)?{ok:false,error:'Odds closed'}:exchangeSelection(await fancyFor(m),b)):verifiedSelection(db,u,m,cached.get(id),b);
+    if(!result.ok&&result.code==='MARKET_SUSPENDED')return suspendedReply();
     if(!result.ok)return [409,{error:result.error,code:result.code}];
     const stake=typeof b.stake==='number'?b.stake:typeof b.stake==='string'&&/^\d+$/.test(b.stake.trim())?Number(b.stake):NaN;
     const sel=result.selection;
@@ -825,11 +832,64 @@ R['POST /api/admin/odds-key'] = superOnly(async (me, b) => {
 // Never sent back: only the address and the key's last 4 characters.
 const sportbexInfo = () => { const c=db.sportbex; return c ? {on:true,base:c.base,ending:c.key?c.key.slice(-4):'',savedAt:c.savedAt??null,competitions:c.competitions??null} : {on:false,base:SPORTBEX_TRIAL,ending:''}; };
 R['GET /api/admin/sportbex'] = superOnly(() => [200, sportbexInfo()]);
-// Fancy / Session lines from Sportbex for a cricket match (view only: no placement on them yet)
+// Fancy results: the Super Admin declares the final runs of each session line (or voids it); open points settle at once.
+function fancyDeclareList(mid){
+  const groups=new Map();
+  for(const b of db.bets)if(b.exchangeFancy&&b.mid===mid){const g=groups.get(b.mk)??{key:b.mk,name:b.mkName,open:0,points:0,settled:0};if(b.st)g.settled++;else{g.open++;g.points+=b.stake;}groups.set(b.mk,g);}
+  const declared=db.fancyResults?.[mid]??{};
+  return [...groups.values()].map(g=>({...g,result:declared[g.key]??null}));
+}
+R['POST /api/admin/fancy-result'] = superOnly(async (me, b) => {
+  const mid=typeof b.mid==='string'?b.mid:'', key=typeof b.key==='string'?b.key:'';
+  if(!/^[\w:.-]{1,100}$/.test(mid)||!/^sbf[\w-]{0,60}$/.test(key))return [400,{error:'Choose a Fancy line'}];
+  if(!db.bets.some(x=>x.exchangeFancy&&x.mid===mid&&x.mk===key))return [404,{error:'No points on this Fancy line'}];
+  const prev=db.fancyResults?.[mid]?.[key];
+  if(prev)return [409,{error:'Result already declared for this line'}];
+  let result;
+  if(b.void===true)result={void:true,by:me.id,at:Date.now()};
+  else{const runs=typeof b.runs==='number'?b.runs:typeof b.runs==='string'&&/^\d{1,4}$/.test(b.runs.trim())?Number(b.runs):NaN;
+    if(!Number.isSafeInteger(runs)||runs<0||runs>2000)return [400,{error:'Enter the final runs as a whole number'}];
+    result={runs,by:me.id,at:Date.now()};}
+  db.fancyResults??={};db.fancyResults[mid]??={};db.fancyResults[mid][key]=result;
+  settleAll();
+  if(!await flush())return [503,{error:'Storage unavailable; result not saved'}];
+  return [200,{declared:result,lines:fancyDeclareList(mid)}];
+});
+// Bookmaker rows named exactly as the match's two teams (rows for other names are left out)
+function bookmakerFor(m,rows){
+  const teams=(m.teams||[]).map(t=>t?.n);if(teams.length!==2||!Array.isArray(rows))return [];
+  const out=[];for(const t of teams){const r=rows.find(x=>exchangeTeamKey(x.n)===exchangeTeamKey(t));if(!r)return [];out.push({...r,n:t});}
+  return out;
+}
+// Exchange Fancy and Bookmaker as markets the player can pick: fancy lines (YES/NO at a line, rate per 100) and Bookmaker (rate per 100)
+function exchangeMarkets(f){
+  const mk=[];if(!f)return mk;
+  const rows=(f.rows||[]).filter(r=>r.no!=null||r.yes!=null);
+  if(rows.length)mk.push({key:'sbf',name:'Fancy / Session',type:'fancy',exchange:true,run:rows.map(r=>({key:r.key,n:r.n,no:r.no,yes:r.yes,noRate:r.noRate??100,yesRate:r.yesRate??100,susp:!!r.susp,status:r.status}))});
+  if(f.bookmaker?.length===2)mk.push({key:'sbbm',name:'Bookmaker',type:'bm',exchange:true,run:f.bookmaker.map(r=>({n:r.n,b:[r.back??'—'],l:[r.lay??'—'],susp:!!r.susp||r.back==null||r.lay==null}))});
+  return mk;
+}
+// Checks a Fancy or Bookmaker pick against the live exchange line right now; the line and rate must be the ones shown.
+function exchangeSelection(f,input){
+  const changed={ok:false,code:'ODDS_CHANGED',error:'Rate changed. No points placed. Select the new rate and place again.'};
+  if(!f)return {ok:false,error:'Fancy and Bookmaker rates are not available right now'};
+  if(input.mk==='sbbm'){
+    const r=(f.bookmaker||[]).find(x=>x.n===input.runner);if(!r||!['back','lay'].includes(input.kind))return changed;
+    if(r.susp)return {ok:false,code:'MARKET_SUSPENDED',error:'Bookmaker suspended. No points placed.'};
+    const rate=input.kind==='back'?r.back:r.lay;if(typeof input.rate!=='number'||rate!==input.rate)return changed;
+    return {ok:true,selection:{type:'bm',mk:'sbbm',mkName:'Bookmaker',kind:input.kind,rate,runner:r.n,marketSource:'sportbex'}};
+  }
+  const r=(f.rows||[]).find(x=>x.key===input.mk);if(!r||!['yes','no'].includes(input.kind))return changed;
+  if(r.susp)return {ok:false,code:'MARKET_SUSPENDED',error:'This session line is suspended. No points placed.'};
+  const line=input.kind==='no'?r.no:r.yes,rate=(input.kind==='no'?r.noRate:r.yesRate)??100;
+  if(line==null||input.line!==line||input.rate!==rate)return changed;
+  return {ok:true,selection:{type:'fancy',mk:r.key,mkName:r.n,kind:input.kind,line,rate,runner:r.n+' '+input.kind.toUpperCase(),exchangeFancy:true,marketSource:'sportbex'}};
+}
+// Fancy / Session lines from Sportbex for a cricket match
 async function fancyFor(m){
   const hub=sportbex();if(!hub?.configured||!m||marketClosed(m)||feed.isTestFormat(m.fmt))return null;
   const names=(m.teams||[]).map(t=>t?.n).filter(Boolean);
-  try{const f=await hub.feed('cricket').fancy(names,m.time);return {state:f.state,rows:f.rows,at:f.at??Date.now()};}
+  try{const f=await hub.feed('cricket').fancy(names,m.time);return {state:f.state,rows:f.rows,bookmaker:bookmakerFor(m,f.bookmaker),at:f.at??Date.now(),rawBook:f.rawBook??null};}
   catch{return {state:'error',rows:[]};}
 }
 // After a save: read live prices for the started matches once and log what came back (no key in the log)
@@ -837,7 +897,7 @@ async function sportbexSample(){
   const live=[...matches.values()].filter(m=>m.started&&!m.ended);
   const out=await marketOddsTab.read(()=>live,true,null);
   const priced=out.matches.filter(m=>m.runners).map(m=>({id:m.id,runners:m.runners.map(x=>[x.name,x.back??null,x.lay??null])}));
-  const fancy=[];for(const m of live.slice(0,6)){const f=await fancyFor(m);if(f)fancy.push({id:m.id,state:f.state,lines:f.rows.length,first:f.rows.slice(0,2).map(r=>[r.n,r.no,r.yes,r.susp])});}
+  const fancy=[];for(const m of live.slice(0,6)){const f=await fancyFor(m);if(f)fancy.push({id:m.id,state:f.state,lines:f.rows.length,first:f.rows.slice(0,2).map(r=>[r.n,r.no,r.yes,r.susp]),bookmaker:f.bookmaker?.map(r=>[r.n,r.back,r.lay,r.susp]),rawBook:f.rawBook});}
   console.info('SENA_SPORTBEX_SAMPLE '+JSON.stringify({live:live.length,priced,fancy,engines:marketOddsTab.diagnostics().map(d=>({sportKey:d.sportKey,state:d.state,httpStatus:d.httpStatus}))}));
 }
 R['POST /api/admin/sportbex'] = superOnly(async (me, b) => {
