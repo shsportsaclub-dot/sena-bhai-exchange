@@ -14,6 +14,12 @@ function stamp(value,utcDefault=false){
   if(!Number.isFinite(calendar)||new Date(calendar).toISOString().slice(0,19)!==value.slice(0,19))return NaN;
   return Date.parse(value);
 }
+// Same exact normalization and timestamp contract for catalog diagnostics.
+export const exchangeTeamKey=norm, exchangeTime=stamp;
+export const usageHeaders=headers=>{
+  const read=name=>{const v=headers?.get(name);return typeof v==='string'&&/^\d+$/.test(v)&&Number.isSafeInteger(Number(v))?Number(v):null;};
+  return {quotaRemaining:read('x-requests-remaining'),quotaUsed:read('x-requests-used'),quotaCost:read('x-requests-last')};
+};
 function identity(names,time){const x=names.map(norm).sort();return x.length===2&&x[0]&&x[1]&&x[0]!==x[1]&&Number.isFinite(time)?JSON.stringify([x,time]):null;}
 const inKey=m=>!m?.demo&&!m?.ended?identity(Array.isArray(m?.teams)?m.teams.map(t=>t?.n):[],stamp(m?.time,true)):null;
 export function indexExchange(data,exchangeKey,sportKey){
@@ -49,23 +55,25 @@ export function makeExchangeOdds({url,key,exchangeKey,sportKey,pollMs,fetchImpl=
   let endpoint;try{const u=new URL(url);if(u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&!u.hash&&![...u.searchParams.keys()].some(k=>/^(api[_-]?key|token|access_token)$/i.test(k)))endpoint=u.href;}catch{}
   const polling=Number.isFinite(+pollMs)&&+pollMs>=10_000&&+pollMs<=86_400_000?+pollMs:15_000;
   const usable=!!endpoint&&typeof exchangeKey==='string'&&/^[a-z0-9_-]+$/.test(exchangeKey);
-  let snapshot=new Map(),pending,backoffUntil=0;
+  let snapshot=new Map(),pending,backoffUntil=0,attempt=null;
   function refresh(){
     if(!usable||now()<backoffUntil)return Promise.resolve(false);if(pending)return pending;
     pending=(async()=>{
+      attempt={checkedAt:now(),state:'network-error',httpStatus:null,events:null,paired:null};
       try{
         const r=await fetchImpl(endpoint,{redirect:'error',signal:AbortSignal.timeout(6000),headers:{accept:'application/json',...(key?{'x-api-key':key}:{})}});
+        attempt={...attempt,httpStatus:r.status,...usageHeaders(r.headers),state:r.ok?'invalid-response':'http-error'};
         if(!r.ok||!r.body||Number(r.headers.get('content-length'))>LIMIT){
           if(r.status===429){const raw=r.headers.get('retry-after'),seconds=raw&&/^\d+$/.test(raw)?+raw:NaN;backoffUntil=now()+Math.max(60_000,Number.isFinite(seconds)?seconds*1000:(Date.parse(raw)-now()||0));}
           await r.body?.cancel();throw Error('Odds feed unavailable');
         }
         const reader=r.body.getReader(),parts=[];let length=0;
         try{for(;;){const {done,value}=await reader.read();if(done)break;length+=value.byteLength;if(length>LIMIT){await reader.cancel();throw Error('Odds feed too large');}parts.push(value);}}finally{reader.releaseLock();}
-        snapshot=indexExchange(JSON.parse(Buffer.concat(parts,length).toString('utf8')),exchangeKey,sportKey);return true;
+        const data=JSON.parse(Buffer.concat(parts,length).toString('utf8'));snapshot=indexExchange(data,exchangeKey,sportKey);attempt={...attempt,state:'ok',events:data.length,paired:[...snapshot.values()].filter(Boolean).length};return true;
       }catch{snapshot=new Map();return false;}
     })().finally(()=>{pending=null});return pending;
   }
-  return { enabled,refresh,start(){if(!usable)return;void refresh();const t=setInterval(refresh,polling);t.unref();return ()=>clearInterval(t);},
+  return { enabled,refresh,diagnostics:()=>attempt?{...attempt}:null,start(){if(!usable)return;void refresh();const t=setInterval(refresh,polling);t.unref();return ()=>clearInterval(t);},
     resolve(m,fixtures,at=now()){
       const id=inKey(m), entry=id&&snapshot.get(id);
       if(!entry||entry.times.some(t=>t>at||at-t>=FRESH))return null;

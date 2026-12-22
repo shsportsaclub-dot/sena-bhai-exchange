@@ -17,6 +17,8 @@ import { createSportsFeed, SPORT_FEEDS, NO_FREE_FEED } from './sports-feed.mjs';
 import {controlFor,setSuspension,freshMatchMarket,verifiedSelection,isMatchVisible,visibilityFor,setMatchVisibility} from './verified-points.mjs';
 import { marketClosed, resultKnown } from './market-close.mjs';
 import { createOddsTab } from './odds-tab.mjs';
+import {probeOddsCatalog} from './odds-provider-audit.mjs';
+import {exchangeTime} from './exchange-odds.mjs';
 import { rememberResult, recentResults } from './result-archive.mjs';
 import { officialTests, missingOfficialTests } from './official-test-results.mjs';
 import { createWebRelease } from './web-release.mjs';
@@ -240,9 +242,31 @@ async function settleSports(){
 function archiveResult(m){
   if(m?.ended && [-1,0,1].includes(m.winner) && rememberResult(db.results,m,view(m,true)))save();
 }
+// One catalog check per production process. Catalog/event routes are free; a single
+// exact-fixture price sample, if possible, uses the normal automatic quota/cooldown.
+let providerAuditStarted=false;
+async function runProviderAudit(){
+  const fixtures=[...matches.values()].filter(m=>!m.demo&&!marketClosed(m));
+  const report=await probeOddsCatalog({key:process.env.SENA_ODDS_API_KEY,fixtures});
+  console.info('SENA_ODDS_CATALOG '+JSON.stringify(report));
+  if(report.state!=='ok'||!(report.quotaRemaining>0))return;
+  const exact=new Set(report.fixtures.filter(r=>r.status==='exact-event').map(r=>r.id));
+  const now=Date.now();
+  const candidate=fixtures.filter(m=>exact.has(m.id)&&(!m.susp||typeof m.susp==='number'&&m.susp<=now)&&
+    (m.started||exchangeTime(m.time,true)>=now&&exchangeTime(m.time,true)-now<=4*3600e3))
+    .sort((a,b)=>Number(!!b.started)-Number(!!a.started)||exchangeTime(a.time,true)-exchangeTime(b.time,true))[0];
+  if(!candidate){console.info('SENA_ODDS_SAMPLE '+JSON.stringify({state:'no-exact-nearby-fixture'}));return;}
+  const out=await marketOddsTab.read(()=>fixtures,'auto',candidate.id);
+  const row=out.matches.find(m=>m.id===candidate.id);
+  console.info('SENA_ODDS_SAMPLE '+JSON.stringify({fixtureId:candidate.id,verifiedPair:!!row?.runners,checkedAt:out.checkedAt,retryAt:out.retryAt,requests:marketOddsTab.diagnostics()}));
+}
 const watching = new Map();   // match id -> last time someone opened it
 async function loop() {
   await refreshList();
+  if(!providerAuditStarted&&process.env.RENDER_SERVICE_ID&&marketOddsTab.configured&&feed.source==='live'&&matches.size){
+    providerAuditStarted=true;
+    void runProviderAudit().catch(()=>console.info('SENA_ODDS_CATALOG {"state":"audit-failed"}'));
+  }
   const need = new Set([...watching].filter(([, t]) => Date.now() - t < 60e3).map(([id]) => id));
   for (const b of db.bets) if (!b.st) need.add(b.mid);
   for (const id of need) { const m = matches.get(id); if (m && m.live && !m.ended || m && m.live && db.bets.some(b => !b.st && b.mid === id)) await refreshDetail(m); }

@@ -91,5 +91,5 @@ export function createOddsTab({enabled=false,key,now=Date.now,fetchImpl=fetch}={
     return {configured,checkedAt:at,lastAttemptAt:Number.isFinite(last)?last:null,
       retryAt:configured&&next(at)>at?next(at):null,matches};
   }
-  return {read,configured};
+  return {read,configured,diagnostics:()=>[...engines].flatMap(([sportKey,e])=>{const status=e.diagnostics();return status?[{sportKey,...status}]:[];})};
 }
