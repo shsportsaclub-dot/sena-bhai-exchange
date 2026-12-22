@@ -828,3 +828,5 @@ html[data-match-theme=day] .wa-options button,html[data-match-theme=day] .wa-qui
 .timeline-wrap{position:relative}
 .timeline-wrap:has(.ball-event-banner) .ball-timeline{opacity:.35;filter:grayscale(.6)}
 .timeline-wrap .ball-event-banner span{font-size:clamp(15px,3.2vw,22px);letter-spacing:.08em}
+/* The suspended label sits over the price cells only, never over the team or line name */
+.run.susp::after{left:auto;right:0;width:min(52%,260px);font-size:12px;letter-spacing:.1em;white-space:nowrap}
