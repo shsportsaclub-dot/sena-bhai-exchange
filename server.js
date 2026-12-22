@@ -614,7 +614,8 @@ R['GET /api/match'] = async (req, b) => {
   const cached=await cachedQuotes(actor);
   const u=who(req);if(!isMatchVisible(db,u,id))return [404,{error:'Match not found'}];
   const mine=u?db.bets.filter(x=>x.uid===u.id&&x.mid===m.id):[];
-  return [200,{technicalAlerts:alertsFor(u),match:view(matches.get(m.id)||m,true,u?cached.get(m.id):null,u),mine,used:u?matchAmountUsed(mine,u.id,m.id):0,...matchPlacementView(u,id,matches.get(id)||m)}];
+  const fancy=u?await fancyFor(matches.get(m.id)||m):null;
+  return [200,{technicalAlerts:alertsFor(u),match:{...view(matches.get(m.id)||m,true,u?cached.get(m.id):null,u),...(fancy?{fancy}:{})},mine,used:u?matchAmountUsed(mine,u.id,m.id):0,...matchPlacementView(u,id,matches.get(id)||m)}];
 };
 R['POST /api/bet'] = async (req, b) => {
   const first=who(req);if(!first)return [401,{error:'Login'}];
@@ -824,12 +825,20 @@ R['POST /api/admin/odds-key'] = superOnly(async (me, b) => {
 // Never sent back: only the address and the key's last 4 characters.
 const sportbexInfo = () => { const c=db.sportbex; return c ? {on:true,base:c.base,ending:c.key?c.key.slice(-4):'',savedAt:c.savedAt??null,competitions:c.competitions??null} : {on:false,base:SPORTBEX_TRIAL,ending:''}; };
 R['GET /api/admin/sportbex'] = superOnly(() => [200, sportbexInfo()]);
+// Fancy / Session lines from Sportbex for a cricket match (view only: no placement on them yet)
+async function fancyFor(m){
+  const hub=sportbex();if(!hub?.configured||!m||marketClosed(m)||feed.isTestFormat(m.fmt))return null;
+  const names=(m.teams||[]).map(t=>t?.n).filter(Boolean);
+  try{const f=await hub.feed('cricket').fancy(names,m.time);return {state:f.state,rows:f.rows,at:f.at??Date.now()};}
+  catch{return {state:'error',rows:[]};}
+}
 // After a save: read live prices for the started matches once and log what came back (no key in the log)
 async function sportbexSample(){
   const live=[...matches.values()].filter(m=>m.started&&!m.ended);
   const out=await marketOddsTab.read(()=>live,true,null);
   const priced=out.matches.filter(m=>m.runners).map(m=>({id:m.id,runners:m.runners.map(x=>[x.name,x.back??null,x.lay??null])}));
-  console.info('SENA_SPORTBEX_SAMPLE '+JSON.stringify({live:live.length,priced,engines:marketOddsTab.diagnostics().map(d=>({sportKey:d.sportKey,state:d.state,httpStatus:d.httpStatus}))}));
+  const fancy=[];for(const m of live.slice(0,6)){const f=await fancyFor(m);if(f)fancy.push({id:m.id,state:f.state,lines:f.rows.length,first:f.rows.slice(0,2).map(r=>[r.n,r.no,r.yes,r.susp])});}
+  console.info('SENA_SPORTBEX_SAMPLE '+JSON.stringify({live:live.length,priced,fancy,engines:marketOddsTab.diagnostics().map(d=>({sportKey:d.sportKey,state:d.state,httpStatus:d.httpStatus}))}));
 }
 R['POST /api/admin/sportbex'] = superOnly(async (me, b) => {
   if (b.remove === true) { delete db.sportbex; return await flush() ? [200, sportbexInfo()] : [503, {error:'Storage unavailable; not removed'}]; }

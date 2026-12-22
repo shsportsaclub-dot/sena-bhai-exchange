@@ -1233,8 +1233,12 @@ function match() {
     }else placeholder='<div class="card empty">No authorized TV stream is attached to this match.'+(virtualButton?'<br>'+virtualButton:'')+'</div>';
     tvLinks+=watchPanel(m);
   }
+  // Fancy / Session lines from the exchange feed: shown read-only (no placement on them yet)
+  const fancyBox=mm=>{const f=mm.fancy;if(!f||!Array.isArray(f.rows))return '';
+    if(!f.rows.length)return `<div class="mk fancy-view"><div class="mkh">Fancy / Session<small>${f.state==='error'?'Fancy lines not available from the exchange right now':'No fancy lines open right now'}</small></div></div>`;
+    return `<div class="mk fancy-view"><div class="mkh">Fancy / Session<small>Live lines · view only</small></div><div class="fhd"><span>Session</span><span class="no">NO</span><span class="yes">YES</span></div>${f.rows.map(r=>`<div class="run ${r.susp?'susp':''}"><div class="n">${esc(r.n)}${r.susp&&r.status?`<small class="fancy-state">${esc(r.status)}</small>`:''}</div><div class="fx no"><b>${r.no??'—'}</b><small>${r.noRate??''}</small></div><div class="fx yes"><b>${r.yes??'—'}</b><small>${r.yesRate??''}</small></div></div>`).join('')}</div>`;};
   const view=details=>matchTvDock(m,frame,placeholder)+'<div class="match-tv-details">'+details+tvLinks+'</div>';
-  if (m.oddsSource==='exchange'&&(GUEST||!mayPick(m))) return view(h+(GUEST&&freshExchange(m)&&!m.susp?reviewOdds(m,'exchange'):''));
+  if (m.oddsSource==='exchange'&&(GUEST||!mayPick(m))) return view(h+(GUEST&&freshExchange(m)&&!m.susp?reviewOdds(m,'exchange'):'')+fancyBox(m));
 
   h += m.oddsSource==='exchange'?'<p class="sub">Verified market rates · points only</p>':'<p class="sub" aria-label="Demo odds">Demo odds</p>';
   for (const mk of m.markets ?? []) {
@@ -1246,7 +1250,7 @@ function match() {
       h += `<div class="run ${d ? 'd' : ''} ${off ? 'susp' : ''}"><div><div class="n">${esc(r.n)}</div>${has ? `<div class="pnl ${pl >= 0 ? 'pos' : 'neg'}">${pl >= 0 ? '+' : ''}${fmt(pl)}</div>` : ''}<div class="draft-outcome" data-draft-market="${esc(mk.key)}" data-draft-runner="${esc(r.n)}">${draftOutcomeBadge(mk.key,r.n)}</div></div>` + (d ? px(mk, ri, 'back', r.b[2], '', 2) + px(mk, ri, 'back', r.b[1], '', 1) : '') + px(mk, ri, 'back', r.b[0]) + px(mk, ri, 'lay', r.l[0]) + (d ? px(mk, ri, 'lay', r.l[1], '', 1) + px(mk, ri, 'lay', r.l[2], '', 2) : '') + `</div>`; });
     h += '</div>';
   }
-  return view(h);
+  return view(h+fancyBox(m));
 }
 const pointSign = n => !Number.isFinite(n) ? '—' : (n>0?'+':n<0?'−':'')+fmt(Math.abs(n))+' pts';
 const pointTone = n => n>0?'pos':n<0?'neg':'neutral';
