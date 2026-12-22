@@ -1189,10 +1189,12 @@ function matchOddsStatus(m){
     state?.message||'No live Back/Lay rate from the exchange for this match right now. Points placement opens when a fresh rate arrives.';
   const when=cooling?'<small class="sub"> Next refresh '+esc(mcDate(state.retryAt,{hour:'numeric',minute:'2-digit'}))+' IST.</small>':'';
   const held=m.rateSuspended||m.marketState?.status==='SUSPENDED', tech=m.marketState?.reason==='TECHNICAL';
+  // Last captured prices kept greyed (feed limit, slow plan): a fresh rate can still be asked for
+  const paused=!m.rateSuspended&&m.marketState?.reason==='EXCHANGE_SUSPENDED'&&m.marketState?.label==='Rates paused';
   const reason=m.rateSuspended?'Management':m.marketState?.label;
   return `<section class="match-odds-status${held?' market-held':''}${tech?' market-tech':''}" id="match-odds-status" aria-label="Match odds status" data-market-status="${esc(m.marketState?.status||'')}" data-suspend-reason="${esc(m.rateSuspended?'MANAGEMENT':m.marketState?.reason||'')}">
     <div class="match-odds-copy"><b>Match Odds · ${held||m.susp?'Suspended':scoreOnly?'Score view':GUEST?'Sign in to view':'No live rates'}</b>${held&&reason?` <span class="susp-reason">${esc(reason)}</span>`:''}<p role="status">${esc(note)}${when}</p></div>
-    ${m.oddsSource!=='demo'&&!scoreOnly&&!fresh&&!held&&!GUEST&&ME?.role==='user'&&!state?.uncovered?`<button type="button" class="mini-btn" onclick="S.refreshMatchOdds()" ${cooling||state?.busy?'disabled':''}>${state?.busy?'Checking odds…':'Refresh match odds'}</button>`:''}</section>`;
+    ${m.oddsSource!=='demo'&&!scoreOnly&&!fresh&&(!held||paused)&&!GUEST&&ME?.role==='user'&&!state?.uncovered?`<button type="button" class="mini-btn" onclick="S.refreshMatchOdds()" ${cooling||state?.busy?'disabled':''}>${state?.busy?'Checking odds…':'Refresh match odds'}</button>`:''}</section>`;
 }
 function suspendNote(state){
   return ({BALL_RUNNING:'Ball running. Match Odds reopen after the delivery.',WICKET:'Wicket. Match Odds reopen when the next batter is in.',REVIEW:'Third umpire review in progress.',RAIN:'Play stopped for rain or weather.',INNINGS_BREAK:'Innings break.',TECHNICAL:'Technical issue with the live score. Points placed during the issue are returned in full.',MANAGEMENT:'Placement is suspended by management.'})[state?.reason]||'Placement is temporarily suspended.';
