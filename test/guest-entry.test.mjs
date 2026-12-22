@@ -402,16 +402,16 @@ test('signed-in Home opens only the tapped Lay selection, without submitting poi
   }
 });
 
-test('Odds is a separate read-only signed-in tab; it does not fetch on Home or Guest', async ()=>{
+test('Odds tab is staff-only and does not fetch automatically for guests', async ()=>{
   const calls=[];
   const now=Date.now(), row={id:'fx',teams:['Team One','Team Two'],startTime:new Date(now).toISOString(),
     updatedAt:now-1000,expiresAt:now+59_000,runners:[{name:'Team One',back:1.72,lay:1.74},{name:'Team Two',back:2.01,lay:2.04}]};
   const {context,get}=openApp('','test-token',async (path,opts)=>{
     calls.push([path,opts.method]);
-    if(path==='/api/me') return response({me:{id:'player',role:'user',pts:1000}});
+    if(path==='/api/me') return response({me:{id:'reviewer',role:'admin',pts:0}});
     if(path==='/api/market-odds') return response({configured:true,matches:[row],retryAt:null});
     if(path==='/api/market-odds?refresh=1') return response({configured:true,matches:[],retryAt:now+300_000});
-    return response({source:'live',matches:[]});
+    return response({source:'live',matches:[],users:[]});
   });
   const tick=()=>new Promise(r=>setImmediate(r));
   await tick();
@@ -640,8 +640,8 @@ test('match review displays only its scoped placement totals and separates Fancy
 test('match-level Suspend and Resume labels respect Super Admin override',()=>{
  const {context}=openApp('?demo=1',null,async()=>response({source:'live',matches:[]}));
  const render=source=>vm.runInNewContext(source,context);
- assert.match(render("GUEST=false; ME={role:'super'}; matchSuspensionControl({rateControl:{ownSuspended:false}})"),/All users[\s\S]*Suspend placement/);
- assert.match(render("ME={role:'admin'}; matchSuspensionControl({rateControl:{ownSuspended:true,suspended:true}})"),/Your users only[\s\S]*Resume placement/);
+ assert.match(render("GUEST=false; ME={role:'super'}; matchSuspensionControl({rateControl:{ownSuspended:false}})"),/All users[\s\S]*Suspend Odds/);
+ assert.match(render("ME={role:'admin'}; matchSuspensionControl({rateControl:{ownSuspended:true,suspended:true}})"),/Your users only[\s\S]*Resume Odds/);
  assert.match(render("matchSuspensionControl({rateControl:{ownSuspended:true,suspended:true,globalSuspended:true}})"),/Suspended by Super Admin[\s\S]*disabled/);
  assert.equal(render("ME={role:'user'}; matchSuspensionControl({rateControl:{ownSuspended:false}})"),'');
 });
@@ -876,4 +876,20 @@ test('Home puts one compact market price directly under its own team name and ke
  assert.equal((missing.match(/home-price-placeholder/g)||[]).length,2);
  assert.match(missing,/Suspended/);
  assert.doesNotMatch(closed,/score-single-quote|home-price-placeholder|Suspended/);
+});
+
+test('players get Results instead of the management Odds page',()=>{
+ const {context,get}=openApp('?demo=1',null,()=>new Promise(()=>{}));
+ vm.runInNewContext(`GUEST=false;ME={role:'user',pts:0}; SOURCE='live'; nav();`,context);
+ assert.match(get('#tabs').innerHTML,/S\.go\('home','done'\)[^>]*>[\s\S]*?Results/);
+ assert.doesNotMatch(get('#tabs').innerHTML,/S\.go\('odds'\)/);
+ assert.equal(vm.runInNewContext("go('odds');st.tab",context),'home');
+});
+
+test('staff match controls appear together above the score: match visibility left and odds suspension right',()=>{
+ const {context}=openApp('?demo=1',null,()=>new Promise(()=>{}));
+ const markup=vm.runInNewContext(`GUEST=false;ME={role:'admin'}; const f={id:'staff-fixture',teams:[{n:'A'},{n:'B'}],visibilityControl:{hidden:false,ownHidden:false},rateControl:{suspended:false,ownSuspended:false}};reviewLivePanel(f)`,context);
+ assert.match(markup,/id="review-match-controls"[\s\S]*Match On\/Off[\s\S]*S\.setVisibility\(false\)[\s\S]*Odds[\s\S]*S\.setMatchSuspension\(true\)[\s\S]*id="review-summary"/);
+ assert.equal((markup.match(/S\.setVisibility/g)||[]).length,1);
+ assert.equal((markup.match(/S\.setMatchSuspension/g)||[]).length,1);
 });

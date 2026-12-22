@@ -597,3 +597,7 @@ html:has(.match-tv-dock .tvbox.is-theater){overflow:hidden}
 .iptv-preview-box{width:min(760px,100%);background:var(--pn);border:1px solid var(--ln);border-radius:14px;padding:10px}
 .iptv-preview .tvbox{aspect-ratio:16/9;background:#000;border-radius:10px;overflow:hidden}
 .iptv-preview iframe{width:100%;height:100%;border:0;display:block}
+
+.review-match-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 0 10px;align-items:stretch}
+.review-match-controls>.form,.review-match-controls>.card{margin:0;padding:8px;min-width:0;overflow-wrap:anywhere}
+.review-match-controls>:last-child{text-align:right}.review-match-controls .mini-btn{min-height:36px;white-space:normal}
