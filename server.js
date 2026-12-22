@@ -21,7 +21,8 @@ import { officialTests, missingOfficialTests } from './official-test-results.mjs
 import { createWebRelease } from './web-release.mjs';
 import { retainedPlacements,historyDates } from './history-retention.mjs';
 import { createPointNotices,normalizeMobile } from './point-notices.mjs';
-const pointNotices=createPointNotices();
+import {createPlacementFence,technicalSettlementNotice} from './placement-suspension.mjs';
+const pointNotices=createPointNotices(), placementFence=createPlacementFence();
 const iptvSync = createProgrammeSync({
   config:process.env.SENA_IPTV_PROGRAMMES_JSON,
   guideUrl:process.env.SENA_IPTV_GUIDE_URL
@@ -151,14 +152,17 @@ function view(m, full, quote=null, actor=null) {
 }
 function settleAll() {
   let ch = false;
+  const incidentNotices=[];
   for (const b of db.bets) {
     if (b.st) continue; const m = matches.get(b.mid); if (!m) continue;
     const pl = settleOutcome(b, m); if (pl === null) continue;
     const u = db.users[b.uid]; b.st = pl > 0 ? 'won' : pl < 0 ? 'lost' : 'void'; b.pl = Math.round(pl); b.at2 = Date.now();
     if (u) { u.pts += b.risk + b.pl;b.settledBalanceAfter=u.pts; if (pl > 0) u.won += b.pl; if (pl < 0) u.lost -= b.pl; }
+    const notice=technicalSettlementNotice(b);if(u&&notice)incidentNotices.push(notice);
     ch = true;
   }
-  if (ch) save();
+  if(incidentNotices.length)void flush().then(ok=>{if(ok)incidentNotices.forEach(pointNotices.add);});
+  else if (ch) save();
 }
 function archiveResult(m){
   if(m?.ended && [-1,0,1].includes(m.winner) && rememberResult(db.results,m,view(m,true)))save();
@@ -438,24 +442,30 @@ R['POST /api/bet'] = async (req, b) => {
   const first=who(req);if(!first)return [401,{error:'Login'}];
   if(first.role!=='user')return [403,{error:'Player account required'}];
   const id=typeof b.mid==='string'?b.mid:'';
-  const cached=await cachedQuotes(first);
-  const u=who(req);if(!u||u.id!==first.id)return [401,{error:'Login'}];
-  if(ownerResetInFlight||storageFailed)return [503,{error:'Storage unavailable'}];
-  const m=matches.get(id);if(!m||!isMatchVisible(db,u,id))return [404,{error:'Match not found'}];
-  if(feed.isTestFormat(m.fmt))return [409,{error:'Test matches are score view only'}];
-  const result=verifiedSelection(db,u,m,cached.get(id),b);
-  if(!result.ok)return [409,{error:result.error,code:result.code}];
-  const stake=typeof b.stake==='number'?b.stake:typeof b.stake==='string'&&/^\d+$/.test(b.stake.trim())?Number(b.stake):NaN;
-  const sel=result.selection;
-  daily(u);
-  const bet = { ...sel, sport:'Cricket', stake, id: crypto.randomBytes(5).toString('hex'), uid: u.id, mid: m.id, match: `${m.teams[0].n} v ${m.teams[1].n}`, at: Date.now(), st: null, pl: 0 };
-  const used=matchAmountUsed(db.bets,u.id,m.id);
-  const check=pointPlacementCheck(bet,u.pts,used);
-  if (check.error) return [400,{error:check.error,code:check.code}];
-  bet.risk=check.risk;
-  u.pts -= bet.risk;bet.placedBalanceAfter=u.pts; u.n++; db.bets.push(bet);
-  if(!await flush())return [503,{error:'Storage unavailable; placement was not confirmed. Refresh before retrying.'}];
-  return [200, { bet, me: pub(u), used:matchAmountUsed(db.bets,u.id,m.id) }];
+  const suspendedReply=()=>[409,{error:'Match Odds suspended. No points placed.',code:'MARKET_SUSPENDED'}];
+  if(controlFor(db,first,id).suspended)return suspendedReply();
+  const ticket=placementFence.start(id,first);
+  try{
+    const cached=await cachedQuotes(first);
+    const u=who(req);if(!u||u.id!==first.id)return [401,{error:'Login'}];
+    if(ownerResetInFlight||storageFailed)return [503,{error:'Storage unavailable'}];
+    if(ticket.invalid||controlFor(db,u,id).suspended)return suspendedReply();
+    const m=matches.get(id);if(!m||!isMatchVisible(db,u,id))return [404,{error:'Match not found'}];
+    if(feed.isTestFormat(m.fmt))return [409,{error:'Test matches are score view only'}];
+    const result=verifiedSelection(db,u,m,cached.get(id),b);
+    if(!result.ok)return [409,{error:result.error,code:result.code}];
+    const stake=typeof b.stake==='number'?b.stake:typeof b.stake==='string'&&/^\d+$/.test(b.stake.trim())?Number(b.stake):NaN;
+    const sel=result.selection;
+    daily(u);
+    const bet = { ...sel, sport:'Cricket', stake, id: crypto.randomBytes(5).toString('hex'), uid: u.id, mid: m.id, match: `${m.teams[0].n} v ${m.teams[1].n}`, at: Date.now(), st: null, pl: 0 };
+    const used=matchAmountUsed(db.bets,u.id,m.id);
+    const check=pointPlacementCheck(bet,u.pts,used);
+    if (check.error) return [400,{error:check.error,code:check.code}];
+    bet.risk=check.risk;
+    u.pts -= bet.risk;bet.placedBalanceAfter=u.pts; u.n++; db.bets.push(bet);ticket.placement=bet;
+    if(!await flush())return [503,{error:'Storage unavailable; placement was not confirmed. Refresh before retrying.'}];
+    return [200, { bet, me: pub(u), used:matchAmountUsed(db.bets,u.id,m.id) }];
+  }finally{placementFence.end(ticket);}
 };
 R['GET /api/ledger'] = (req,b) => {const actor=who(req);return helplineLocked(actor)?helplineLockReply():accountLedger(db,actor,b);};
 R['GET /api/point-notices'] = async (req,b,res) => {
@@ -509,7 +519,11 @@ R['POST /api/admin/match-suspension'] = admin(async (me,b)=>{
   if(marketClosed(match)&&!b.suspend)return [409,{error:'Finished markets cannot be reopened'}];
   const prior=controlFor(db,me,id).ownSuspended;
   const state=setSuspension(db,me,id,b.suspend);
-  if(await flush())return [200,{control:state}];
+  const overlapping=b.suspend&&!prior?placementFence.suspend(id,me):[];
+  if(await flush()){
+    overlapping.map(technicalSettlementNotice).filter(Boolean).forEach(pointNotices.add);
+    return [200,{control:state}];
+  }
   if(controlFor(db,me,id).ownSuspended===b.suspend)setSuspension(db,me,id,prior);
   return [503,{error:'Storage unavailable; update not confirmed'}];
 });
@@ -792,7 +806,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '
 const hits = new Map();
 const limited = (k, n, ms) => { const now = Date.now(), a = (hits.get(k) || []).filter(t => now - t < ms); a.push(now); hits.set(k, a); return a.length > n; };
 await load();
-pointNotices.rebuild(db.pointGrants??[]);
+pointNotices.rebuild([...(db.pointGrants??[]),...db.bets.map(technicalSettlementNotice).filter(Boolean)].sort((a,b)=>a.at-b.at));
 async function pruneHistory(){
   if(storageFailed||ownerResetInFlight)return;
   const retained=retainedPlacements(db.bets);

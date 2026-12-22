@@ -363,10 +363,10 @@ async function loadMatch() {
     }
     if(st.tab==='match')render();
     if (isClosed(CUR)) {
-      if (slip) { slipClose(); toast('Odds closed. No points placed.'); }
+      if (slip && !slip.submitting) { slipClose(); toast('Odds closed. No points placed.'); }
       const index=LIST.findIndex(m=>m.id===CUR.id);
       if(index>=0) LIST[index]={...LIST[index],ended:CUR.ended,marketClosed:true,resultKnown:CUR.resultKnown,status:CUR.status,mo:null};
-    } else if (slip && CUR.susp) { slipClose(); toast('Market suspended, bet not placed'); }
+    } else if (slip && CUR.susp && !slip.submitting) { slipClose(); toast('Market suspended, bet not placed'); }
     else if(slip&&!slip.submitting&&CUR.oddsSource==='exchange'&&slip.type==='odds'){
       const row=CUR.markets?.find(x=>x.key===slip.mk)?.run?.find(r=>r.n===slip.runner);
       const price=row?.[slip.kind==='back'?'b':'l']?.[0];
@@ -481,7 +481,8 @@ function stopPointNotices(){
 }
 function paintPointNotices(){
   const list=$('#point-notices-list');if(!list)return;
-  list.innerHTML=noticeItems.length?noticeItems.slice(0,12).map(n=>`<p><b class="${n.kind==='added'?'pos':'neg'}">${n.kind==='added'?'↑ +':'↓ −'}${fmt(n.amount)} pts</b> · ${n.kind==='added'?'Added':'Returned'}<small>${esc(ledgerTime(n.at))}${Number.isFinite(n.balanceAfter)?' · Balance after: '+fmt(n.balanceAfter)+' pts':''}</small></p>`).join(''):'<p class="sub">No points notifications yet.</p>';
+  list.innerHTML=noticeItems.length?noticeItems.slice(0,12).map(n=>n.kind==='technical'?
+    `<p><b>Technical issue</b> · ${esc(n.match)}<small>Placement overlapped market suspension and has settled. Check your match receipt. · ${esc(ledgerTime(n.at))}</small></p>`:`<p><b class="${n.kind==='added'?'pos':'neg'}">${n.kind==='added'?'↑ +':'↓ −'}${fmt(n.amount)} pts</b> · ${n.kind==='added'?'Added':'Returned'}<small>${esc(ledgerTime(n.at))}${Number.isFinite(n.balanceAfter)?' · Balance after: '+fmt(n.balanceAfter)+' pts':''}</small></p>`).join(''):'<p class="sub">No points notifications yet.</p>';
 }
 function startPointNotices(){
   if(ME?.role!=='user'||!TOKEN||typeof AbortController!=='function')return;
@@ -503,7 +504,8 @@ function startPointNotices(){
         const latest=noticeItems[0];
         if(latest&&latest.id!==after&&after!==null){
           const prior=noticeItems.findIndex(n=>n.id===after);
-          if(prior>1)toast(prior+' new points notifications');
+          if(latest.kind==='technical')toast('Technical issue: placement overlapped market suspension. Check your match receipt.');
+          else if(prior>1)toast(prior+' new points notifications');
           else toast((latest.kind==='added'?'+':'−')+fmt(latest.amount)+' points · '+ledgerTime(latest.at));
           void loadMe();
         }
@@ -2057,6 +2059,11 @@ async function place() {
   }catch(e){
     if(epoch!==sessionEpoch)return;
     b.submitting=false;
+    if(e.code==='MARKET_SUSPENDED'){
+      if(sameView()&&slip===b){slipClose();void loadMatch();}
+      toast(e.message);
+      return;
+    }
     if(e.code==='ODDS_CHANGED'){
       if(sameView()&&slip===b){oddsChanged(mid);void loadMatch();}
       else toast(ODDS_CHANGED_NOTICE);
