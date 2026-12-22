@@ -44,6 +44,10 @@ test('no live odds means no placement; both match controls enforce their scope a
   assert.equal((await control(p,true)).status,403);
   assert.equal((await control(a,true)).status,200);
   assert.equal((await detail(p)).json.match.rateSuspended,true);
+  const duringSuspend=await call('/api/bet',p,{mid:fixture.id,mk:'mo',runner:'Team A',kind:'back',rate:1.91,stake:10});
+  assert.equal(duringSuspend.status,409);
+  assert.equal(duringSuspend.json.code,'MARKET_SUSPENDED');
+  assert.deepEqual((await call('/api/point-notices',p)).json.notices,[]);
   assert.equal((await detail(q)).json.match.rateSuspended,undefined);
   assert.equal((await control(root,true)).status,200);
   assert.equal((await control(b,false)).json.control.suspended,true);
