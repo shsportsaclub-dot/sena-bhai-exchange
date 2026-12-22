@@ -2237,8 +2237,10 @@ function iptvAdminV(){
     <p class="sub">${licensed.length?'The channel plays first in that match’s Live TV.':'Add a licensed channel first. Test channels are never attached to a match.'}</p>
     <button class="btn" type="button" onclick="S.adm.iptvLink(this)">Attach</button>
     ${links.length?`<ul class="iptv-list">${links.map(([mid,cid])=>`<li><span>${esc(iptvMatchName(mid))} → <b>${esc((IPA.channels||[]).find(c=>c.id===cid)?.name||cid)}</b></span><button type="button" class="mini-btn red" data-mid="${esc(mid)}" onclick="S.adm.iptvUnlink(this,this.dataset.mid)">Remove</button></li>`).join('')}</ul>`:''}
+    <h3>5 · Default channel for all live matches</h3>
+    <p class="sub" id="iptv-default-note">${(()=>{const d=licensed.find(c=>c.id===IPA.defaultChannelId);return d?`<b>${esc(d.name)}</b> plays in every live match that has no channel of its own. A channel you attach to a match still comes first.`:'No default yet. Tap “Default for all live matches” beside one of your licensed channels below, so you don’t have to attach it to every match.';})()}</p>
     <h3>Channels (${own.length} licensed + test channels)</h3>
-    <ul class="iptv-list">${(IPA.channels||[]).map(c=>`<li><span><b>${esc(c.name)}</b> <small>${esc(c.group||'')}</small>${c.test?' <small class="tvch-test">TEST</small>':''}</span><span><button type="button" class="mini-btn" data-id="${esc(c.id)}" onclick="S.adm.iptvPlay(this.dataset.id)">▶ Play</button>${c.test||c.free?'':` <button type="button" class="mini-btn red" data-id="${esc(c.id)}" onclick="S.adm.iptvRemove(this,this.dataset.id)">Remove</button>`}</span></li>`).join('')}</ul>
+    <ul class="iptv-list">${(IPA.channels||[]).map(c=>`<li><span><b>${esc(c.name)}</b> <small>${esc(c.group||'')}</small>${c.test?' <small class="tvch-test">TEST</small>':''}</span><span><button type="button" class="mini-btn" data-id="${esc(c.id)}" onclick="S.adm.iptvPlay(this.dataset.id)">▶ Play</button>${c.test||c.free?'':(c.id===IPA.defaultChannelId?` <button type="button" class="mini-btn iptv-default on" aria-pressed="true" data-id="${esc(c.id)}" onclick="S.adm.iptvDefault(this,this.dataset.id,false)">★ Default for live matches</button>`:` <button type="button" class="mini-btn iptv-default" aria-pressed="false" data-id="${esc(c.id)}" onclick="S.adm.iptvDefault(this,this.dataset.id,true)">☆ Default for all live matches</button>`)+` <button type="button" class="mini-btn red" data-id="${esc(c.id)}" onclick="S.adm.iptvRemove(this,this.dataset.id)">Remove</button>`}</span></li>`).join('')}</ul>
   </div>`;
 }
 function iptvPreview(src,title){
@@ -2275,6 +2277,11 @@ S.adm.iptvLink=async button=>{
 S.adm.iptvUnlink=async(button,mid)=>{
   if(!confirm('Remove the channel from this match?'))return;button.disabled=true;
   try{await api('/api/admin/iptv/link',{mid,channel:''});IPA.msg='Channel removed from the match';await loadIptvAdmin();}
+  catch(e){iptvMsg(e.message);button.disabled=false;}
+};
+S.adm.iptvDefault=async(button,id,on)=>{
+  button.disabled=true;const c=IPA?.channels?.find(x=>x.id===id);
+  try{await api('/api/admin/iptv/channel',{id,isDefault:on});IPA.msg=on?(c?.name||'Channel')+' now plays in every live match that has no channel of its own':'Default channel turned off';await loadIptvAdmin();}
   catch(e){iptvMsg(e.message);button.disabled=false;}
 };
 S.adm.iptvRemove=async(button,id)=>{

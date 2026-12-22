@@ -602,6 +602,8 @@ html:has(.match-tv-dock .tvbox.is-theater){overflow:hidden}
 .iptv-list{list-style:none;margin:8px 0 0;padding:0}
 .iptv-list li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:7px 0;border-top:1px solid var(--ln)}
 .iptv-list li small{color:var(--mu)}
+.iptv-list li>span:last-child{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+.mini-btn.iptv-default.on{background:var(--gold);color:#1a0d38;border-color:var(--gold);font-weight:800}
 .iptv-preview{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:14px;background:#000c}
 .iptv-preview[hidden]{display:none}
 .iptv-preview-box{width:min(760px,100%);background:var(--pn);border:1px solid var(--ln);border-radius:14px;padding:10px}

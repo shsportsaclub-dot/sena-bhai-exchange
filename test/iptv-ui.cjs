@@ -108,6 +108,23 @@ const ok = (c, m) => { if (!c) throw new Error('FAILED: ' + m); console.log('ok 
     await (await a.$('.iptv-desk h3:nth-of-type(3)')).scrollIntoViewIfNeeded();
     await a.screenshot({ path: OUT + '/10-admin-import.png' });
     ok(/Club Sports TV/.test(await a.textContent('.iptv-desk')), 'attached channel is listed with its match');
+
+    // Super Admin: one tap makes a saved channel the default for every live match with no channel of its own
+    ok((await a.$$eval('.iptv-default', x => x.length)) === 2, 'each licensed channel has a "Default for all live matches" button; test channels have none');
+    await a.click('.iptv-default[data-id="' + club.id + '"]');
+    await a.waitForSelector('.iptv-default.on[data-id="' + club.id + '"]');
+    ok(/Club Sports TV<\/b> plays in every live match/.test(await a.innerHTML('#iptv-default-note')), 'the desk says which channel is the default');
+    await (await a.$('.iptv-default.on')).scrollIntoViewIfNeeded();
+    await a.screenshot({ path: OUT + '/11-admin-default-channel.png' });
+    await call('/api/admin/iptv/link', s, { mid: 'x:football:704501', channel: '' });
+    p = await phone.newPage(); await p.goto(B + '/'); await p.waitForSelector('#tabs:not([hidden])', { timeout: 8000 });
+    await p.evaluate(() => S.openSport('x:football:704501'));
+    const tv2 = p.getByRole('switch', { name: 'Live TV' }); await tv2.waitFor(); await tv2.click();
+    f = await playing(p); ok(!!f, 'a live match with no channel of its own plays the default channel');
+    ok((await call('/api/watch-options?id=x%3Afootball%3A704501', u)).play[0].name === 'Club Sports TV', 'the default channel is the one playing');
+    await p.waitForTimeout(500); await p.screenshot({ path: OUT + '/12-live-match-default-channel.png' });
+    await a.click('.iptv-default.on'); await a.waitForSelector('.iptv-default.on', { state: 'detached' });
+    ok((await call('/api/watch-options?id=x%3Afootball%3A704501', u)).play[0]?.name !== 'Club Sports TV', 'turning the default off takes it off live matches');
     console.log('pictures in', OUT);
   } finally { await browser?.close(); srv.kill(); fake.close(); }
 })().catch(e => { console.error(e); process.exit(1); });
