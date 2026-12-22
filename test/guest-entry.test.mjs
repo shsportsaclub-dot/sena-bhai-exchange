@@ -877,7 +877,7 @@ test('Home puts one compact market price directly under its own team name and ke
  assert.match(suspended,/Back 67[\s\S]*Lay 1\.54[\s\S]*Suspended/);
  assert.doesNotMatch(suspended,/data-quote-choice|openHomeQuote/);
  assert.equal((missing.match(/home-price-placeholder/g)||[]).length,2);
- assert.match(missing,/Suspended/);
+ assert.match(missing,/No live rates/);
  assert.doesNotMatch(closed,/score-single-quote|home-price-placeholder|Suspended/);
 });
 
