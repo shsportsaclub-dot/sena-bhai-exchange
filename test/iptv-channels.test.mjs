@@ -1,6 +1,6 @@
 // IP TV channels: the m3u reader, the paid-channel screen, link checks and the Super Admin routes (no network).
 import test from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import http from 'node:http'; import { spawn } from 'node:child_process'; import os from 'node:os'; import path from 'node:path';
-import { parseM3U, screenImport, streamUrl, channelList, channelById, TEST_CHANNELS } from '../iptv-channels.mjs';
+import { parseM3U, screenImport, streamUrl, channelList, channelById, TEST_CHANNELS, IMPORT_LIMIT } from '../iptv-channels.mjs';
 
 const M3U = `#EXTM3U
 #EXTINF:-1 tvg-logo="https://example.org/a.png" group-title="Sports",Club TV
@@ -34,6 +34,19 @@ test('import screen: paid channels, bad links and copies are left out with the r
   assert.match(why['Club TV again'], /twice/);
   for (const n of ['Sony Ten 1', 'Willow HD', 'JioHotstar Cricket', 'Sky Sports Main Event', 'beIN Sports 1', 'PTV Sports'])
     assert.equal(screenImport([{ name: n, url: 'https://x.example.org/a.m3u8' }]).ok.length, 0, n);
+});
+
+test('import screen: up to 300 channels in one go; paid names stay out even in a big playlist', () => {
+  assert.equal(IMPORT_LIMIT, 300);
+  const big = Array.from({ length: 350 }, (_, i) => ({ name: 'Club ' + i, url: `https://cdn.example.org/c${i}/index.m3u8` }));
+  big.splice(10, 0, { name: 'Star Sports 1 HD', url: 'https://cdn.example.org/star/index.m3u8' }, { name: 'Plain', url: 'http://cdn.example.org/p.m3u8' });
+  const { ok, skipped } = screenImport(big);
+  assert.equal(ok.length, 300);
+  assert.ok(!ok.some(c => /star/i.test(c.name)), 'paid channel is not imported');
+  assert.ok(skipped.some(x => x.name === 'Star Sports 1 HD' && x.paid && /by hand/.test(x.reason)));
+  assert.ok(skipped.some(x => x.name === 'Plain' && /https \.m3u8/.test(x.reason)));
+  assert.equal(skipped.filter(x => /more than 300/.test(x.reason)).length, 50);
+  assert.match(screenImport(big, 5).skipped.at(-1).reason, /full/);
 });
 
 test('stream links: https and .m3u8 only, no passwords or private addresses', () => {

@@ -2211,7 +2211,8 @@ function iptvAdminV(){
   if(ME?.role!=='super')return '';
   if(!IPA){loadIptvAdmin();return '<h2>IP TV channels</h2><div class="card empty" role="status">Loading IP TV…</div>';}
   const own=IPA.own||[], links=Object.entries(IPA.links||{}), licensed=(IPA.channels||[]).filter(c=>!c.test&&!c.free);
-  const imp=IPA.imp?`<div class="iptv-result" role="status"><p><b>${IPA.imp.added.length} added</b> · ${IPA.imp.skipped.length} skipped · ${IPA.imp.found} found in the playlist</p>${IPA.imp.skipped.length?`<ul>${IPA.imp.skipped.slice(0,12).map(s=>`<li>${esc(s.name||'(no name)')}: ${esc(s.reason)}</li>`).join('')}</ul>`:''}</div>`:'';
+  const imp=IPA.imp?(()=>{const by=new Map();for(const x of IPA.imp.skipped){const k=String(x.reason||'skipped');if(!by.has(k))by.set(k,[]);by.get(k).push(x.name||'(no name)');}
+    return `<div class="iptv-result" role="status"><p><b>${IPA.imp.added.length} added</b> · ${IPA.imp.skipped.length} skipped · ${IPA.imp.found} found in the playlist</p>${by.size?`<div class="iptv-skipped">${[...by].map(([why,names])=>`<details${by.size===1?' open':''}><summary><b>${names.length}</b> ${esc(why)}</summary><ul>${names.map(n=>`<li>${esc(n)}</li>`).join('')}</ul></details>`).join('')}</div>${IPA.imp.skipped.some(x=>x.paid)?'<p class="sub">Paid channels are never added from a playlist. If this site holds a licence for one, add it by hand in step 2 with the rights box ticked.</p>':''}`:''}</div>`;})():'';
   return `<h2>IP TV channels</h2>
   <div class="form iptv-desk">
     <p class="sub">Developers: paste only stream links this site has a licence or the owner’s permission to show. Paid channels are never imported from a playlist.</p>
