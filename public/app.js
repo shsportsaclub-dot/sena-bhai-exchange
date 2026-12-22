@@ -2412,7 +2412,8 @@ function showStartAlerts(alerts,now=Date.now()){
   bar.hidden=false;clearTimeout(bar._t);bar._t=setTimeout(()=>{bar.hidden=true;},20000);
 }
 function closeStartAlert(){const bar=$('#start-alert');if(bar)bar.hidden=true;}
-function openStartAlert(id,sport){closeStartAlert();if(sport==='cricket')return open(id);if(typeof openSportMatch==='function')return openSportMatch(id);}
+function openStartAlert(id,sport){closeStartAlert();return sport==='cricket'?open(id):openSport(id);}
+Object.assign(S,{closeStartAlert,openStartAlert,loadSports:force=>loadSports(force)});
 let SPORTS=null, SPORTS_AT=0, SMATCH=null;
 const sideOpen=new Map([['cricket',true]]);
 async function loadSports(force=false){

@@ -43,14 +43,19 @@ const card = () => [{ inning: HOME + ' Inning 1', totals: { r: 122, w: 9, o: 20 
     batting: [{ batsman: { name: 'Phiriyapong Suanchuai' }, r: 0, b: 3, '4s': 0, '6s': 0, 'dismissal-text': 'c Isorena b Singh' },
       ...Object.entries(bats).map(([name, s]) => ({ batsman: { name }, r: s.r, b: s.b, '4s': s.f, '6s': s.x, sr: s.b ? +(s.r * 100 / s.b).toFixed(2) : 0, 'dismissal-text': 'not out', ...(name === other ? { strike: 'N' } : {}) }))],
     bowling: Object.entries(bowl).map(([name, b]) => ({ bowler: { name }, o: b.o, r: b.r, w: b.w })) }];
-const list = () => ({ matches: [{ id: MID, type: 't20', series: 'Philippines tour of Thailand 2026', teams: [{ name: HOME, short: 'PHI' }, { name: AWAY, short: 'THAI' }], started: true, ended: false, dateTimeGMT: TIME,
+// A second match for the match-start alerts check: off until the end, then 10 minutes away, then live.
+const soon = { on: false, live: false, time: '' };
+const soonMatch = () => ({ id: 'nep-oman-soon', type: 't20', series: 'Oman tour of Nepal 2026', teams: [{ name: 'Nepal', short: 'NEP' }, { name: 'Oman', short: 'OMA' }], started: soon.live, ended: false, dateTimeGMT: soon.time,
+  status: soon.live ? 'Nepal opt to bat' : 'Match starts soon', score: soon.live ? [{ inning: 'Nepal Inning 1', r: 4, w: 0, o: '0.3' }] : [] });
+const list = () => ({ matches: [...(soon.on ? [soonMatch()] : []), { id: MID, type: 't20', series: 'Philippines tour of Thailand 2026', teams: [{ name: HOME, short: 'PHI' }, { name: AWAY, short: 'THAI' }], started: true, ended: false, dateTimeGMT: TIME,
   status: `${AWAY} need ${123 - f.r} runs in ${120 - f.b} balls`, score: [{ inning: HOME + ' Inning 1', r: 122, w: 9, o: 20 }, { inning: AWAY + ' Inning 2', r: f.r, w: f.w, o: ov(f.b) }] }] });
+const journalFor = q => q.includes('nep-oman-soon') ? { journal: { started: soon.live, ended: false, checkedAt: Date.now(), balls: [], status: soonMatch().status, sc: { status: soonMatch().status, scorecard: [] } } } : null;
 const journal = () => ({ journal: { started: true, ended: false, checkedAt: f.checked(), balls: [{ id: '1.19.6', inning: 1, over: 19, ball: 6, runs: 0, wicket: true, out: 'H', score: '122/9' }, ...f.balls],
   status: list().matches[0].status, sc: { status: list().matches[0].status, live: { state: 'live', code: f.code, text: f.code, target: 123 }, scorecard: card() } } });
 
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
-  const up = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'application/json' }); r.end(JSON.stringify(q.url.startsWith('/api/live') ? list() : journal())); });
+  const up = http.createServer((q, r) => { r.writeHead(200, { 'content-type': 'application/json' }); r.end(JSON.stringify(q.url.startsWith('/api/live') ? list() : (journalFor(q.url) || journal()))); });
   await new Promise(r => up.listen(0, '127.0.0.1', r));
   const port = 18000 + Math.floor(Math.random() * 9000), B = 'http://127.0.0.1:' + port, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sbpanel-'));
   const salt = 'ui-test-salt', password = 'TestOnly123', hash = crypto.scryptSync(password, salt, 32).toString('hex'), created = Date.now() - 86400e3;
@@ -142,6 +147,31 @@ const journal = () => ({ journal: { started: true, ended: false, checkedAt: f.ch
     await a.$eval('#sportbex', e => { e.scrollIntoView({ block: 'start' }); window.scrollBy(0, -90); }); await wait(300);
     await a.screenshot({ path: OUT + '/08-super-admin-odds-key.jpg', type: 'jpeg', quality: 72 });
     await own.close();
+
+    // Match-start alerts for players: 15 minutes before, then when it goes live (every sport uses the same list)
+    soon.on = true; soon.time = new Date(Date.now() + 10 * 60e3).toISOString().slice(0, 19);
+    const fan = await browser.newContext({ ...devices['iPhone 13'], hasTouch: true });
+    await fan.route(/espncdn|youtube|googlevideo|jsdelivr|unpkg|yorker99/, r => r.abort());
+    await fan.addInitScript(t => { try { localStorage.setItem('sb_tok', t); } catch {} }, token);
+    const g = await fan.newPage();
+    await g.goto(B + '/'); await g.waitForSelector('#tabs:not([hidden])', { timeout: 20000 });
+    await g.waitForSelector('#splash', { state: 'detached', timeout: 8000 }).catch(() => {});
+    for (let i = 0; i < 30 && !(await g.$('#start-alert:not([hidden]) .start-alert-item')); i++) { await g.evaluate(() => S.loadSports(true)); await wait(1000); }
+    let alertText = await g.$eval('#start-alert', e => e.innerText.replace(/\s+/g, ' '));
+    ok(/SOON/.test(alertText) && /Nepal v Oman starts in (9|10) min/.test(alertText), 'alert 15 minutes before: ' + alertText);
+    await wait(300); await g.screenshot({ path: OUT + '/09-alert-starts-soon.jpg', type: 'jpeg', quality: 72 });
+    await g.evaluate(() => S.closeStartAlert());
+    await g.evaluate(() => S.loadSports(true)); await wait(800);
+    ok(await g.$eval('#start-alert', e => e.hidden), 'the same alert does not come twice');
+    soon.live = true; soon.time = new Date(Date.now() - 60e3).toISOString().slice(0, 19);
+    for (let i = 0; i < 40 && !/LIVE/.test(await g.$eval('#start-alert', e => e.hidden ? '' : e.innerText)); i++) { await g.evaluate(() => S.loadSports(true)); await wait(1000); }
+    alertText = await g.$eval('#start-alert', e => e.innerText.replace(/\s+/g, ' '));
+    ok(/LIVE/.test(alertText) && /Nepal v Oman has started/.test(alertText), 'alert when the match starts: ' + alertText);
+    await wait(300); await g.screenshot({ path: OUT + '/10-alert-live-now.jpg', type: 'jpeg', quality: 72 });
+    await g.click('#start-alert .start-alert-item');
+    await g.waitForFunction(() => /Nepal/.test(document.querySelector('#view')?.innerText || document.body.innerText), null, { timeout: 15000 });
+    ok(await g.$eval('#start-alert', e => e.hidden), 'tapping the alert opens the match and closes the bar');
+    await fan.close();
     console.log('pictures in ' + OUT);
   } finally { await browser?.close(); srv.kill(); up.close(); }
 })().catch(e => { console.error(e); process.exit(1); });
