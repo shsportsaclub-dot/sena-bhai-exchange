@@ -90,6 +90,10 @@ export function createSportbexFeed({base,key='',sport='cricket',ahead=sport==='c
     calls++;const r=await fetchImpl(root+path,{method:body?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(8000),
       headers:body?{...headers,'content-type':'application/json'}:headers,...(body?{body:JSON.stringify(body)}:{})});
     if(r.status===429){const ra=Number(r.headers?.get?.('retry-after'));gate.strikes=Math.min(gate.strikes+1,6);
+      // Say once per wait what Sportbex answered (its message and any limit headers; never the key)
+      try{const hd={};r.headers?.forEach?.((v,k)=>{if(/limit|remaining|reset|retry|quota/i.test(k))hd[k]=String(v).slice(0,80);});
+        const txt=(await r.clone().text()).slice(0,300).replace(/[A-Za-z0-9_-]{24,}/g,'[hidden]');
+        console.warn('SENA_SPORTBEX_LIMIT '+JSON.stringify({path:path.replace(/\/\d{3,}.*/,'/…'),strikes:gate.strikes,headers:hd,body:txt}));}catch{}
       gate.until=Date.now()+(ra>0&&ra<=600?ra*1000:Math.min(300_000,15_000*2**(gate.strikes-1)));}
     else if(r.ok)gate.strikes=0;
     if(!r.ok){await r.body?.cancel?.();const e=Error('Sportbex HTTP '+r.status);e.status=r.status;throw e;}
