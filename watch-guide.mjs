@@ -162,14 +162,30 @@ export function screenFree(entries) {
   }
   const seen = new Set(); return ok.filter(c => !seen.has(c.name.toLowerCase()) && seen.add(c.name.toLowerCase()));
 }
-// answers with a playlist and lets another website play it (Access-Control-Allow-Origin)
+// Plays from another website: the channel playlist, its first quality level and its first video piece all
+// answer and allow playback from another website (Access-Control-Allow-Origin). Checking only the first playlist
+// is not enough: some channels answer there and then refuse the video itself.
 export async function playable(url, fetchImpl = fetch, ms = 8000) {
-  try {
-    const r = await fetchImpl(url, { signal: AbortSignal.timeout(ms), headers: { origin: 'https://sena-bhai-exchange.onrender.com' }, redirect: 'follow' });
-    if (!r.ok) return false;
+  const ORIGIN = 'https://sena-bhai-exchange.onrender.com';
+  const get = async (u, range) => {
+    const r = await fetchImpl(u, { signal: AbortSignal.timeout(ms), headers: { origin: ORIGIN, ...(range ? { range: 'bytes=0-1023' } : {}) }, redirect: 'follow' });
     const cors = r.headers.get('access-control-allow-origin');
-    if (cors !== '*' && cors !== 'https://sena-bhai-exchange.onrender.com') return false;
-    return /^\s*#EXTM3U/.test((await r.text()).slice(0, 2048));
+    if (!(r.ok || r.status === 206) || (cors !== '*' && cors !== ORIGIN)) { await r.body?.cancel?.(); return null; }
+    return r;
+  };
+  const lines = t => t.split(/\r?\n/).map(x => x.trim()).filter(x => x && !x.startsWith('#'));
+  try {
+    let r = await get(url); if (!r) return false;
+    let text = (await r.text()).slice(0, 200000), base = r.url || url;
+    if (!/^\s*#EXTM3U/.test(text)) return false;
+    if (/#EXT-X-STREAM-INF/.test(text)) {   // master playlist: go to its first quality level
+      const v = lines(text)[0]; if (!v) return false;
+      const vu = new URL(v, base).href; r = await get(vu); if (!r) return false;
+      text = (await r.text()).slice(0, 200000); base = r.url || vu;
+      if (!/^\s*#EXTM3U/.test(text)) return false;
+    }
+    const seg = lines(text)[0]; if (!seg) return false;
+    return !!(await get(new URL(seg, base).href, true));
   } catch { return false; }
 }
 
