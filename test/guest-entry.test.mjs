@@ -978,3 +978,16 @@ test('Edit mobile prefills +91 for an account without a number',async()=>{
   `,context);
   assert.equal(vm.runInNewContext('prefilled',context),'+91');
 });
+
+test('cricket tray, fixture card, and other sport cards use confirmed upcoming time only, with four-hour clock',()=>{
+ const {context}=openApp('?demo=1',null,()=>new Promise(()=>{}));
+ const [near,far,live,tray,sport,detail]=vm.runInNewContext(`
+   const now=Date.now(), m={id:'m',teams:[{n:'A'},{n:'B'}],league:'BBL',fmt:'t20',time:new Date(now+3600e3).toISOString(),started:false,inn:0,batFirst:0,sc:[{b:0,r:0,w:0},{b:0,r:0,w:0}],markets:[]};
+   const other={...m,id:'far',time:new Date(now+5*3600e3).toISOString()};
+   SOURCE='live';LIST=[m,other];CUR=m;
+   [mcCard(m),mcCard(other),mcCard({...m,started:true}),fixtureStrip(),sportListV({id:'football',name:'Football',leagues:[{league:'League',matches:[{id:'s',f:'A v B',time:m.time,live:false,ended:false}]}]}),match()]
+ `,context);
+ for(const page of [near,tray,sport,detail])assert.match(page,/class="match-countdown"[^>]*data-start-at="[0-9]+">[\s\S]*Starts in/);
+ assert.match(far,/class="match-countdown"[^>]*data-start-at="[0-9]+" hidden/);
+ assert.doesNotMatch(live,/class="match-countdown"/);
+});

@@ -13,7 +13,7 @@ const render=fields=>{
  const ctx=vm.createContext({CUR:{...fixture,...fields},GUEST:false,ME:{role:'user',pts:0},st:{tv:false},MINE:[],matchOddsRefresh:null,oddsChangeNoticeId:null,
   esc:s=>String(s??'').replaceAll('<','&lt;'),fmt:String,isResult:()=>false,line:()=>'',scoreBannerHTML:()=>'',mcLogo:()=>'',mcKey:s=>s,scoreMetrics,selectCompactPrices,formatCompactPrice,ballTimelineV:()=>'',matchOutcomePreview:()=>[],teamOutcomePanel:()=>'',matchReceipts:()=>'',matchTvDock:()=>''});
  vm.runInContext('const isClosed=m=>!!(m?.ended||m?.marketClosed);',ctx);
- return vm.runInContext(part('const freshExchange =','function mcTeamPair(')+part('function sbar(','function px(')+part('function matchOddsStatus(','async function refreshMatchOdds(')+part('function match()','const pointSign =')+'\nmatch()',ctx);
+ return vm.runInContext(part('function mcTime(','function mcLeague(')+part('const freshExchange =','function mcTeamPair(')+part('function sbar(','function px(')+part('function matchOddsStatus(','async function refreshMatchOdds(')+part('function match()','const pointSign =')+'\nmatch()',ctx);
 };
 test('an automatic suspension shows SUSPENDED with its reason, on the panel and under each team, and nothing can be pressed',()=>{
  for(const [reason,label,note] of [['BALL_RUNNING','Ball running',/Ball running/],['WICKET','Wicket',/Wicket/],['REVIEW','Third umpire review',/review/],['RAIN','Rain / weather stoppage',/rain/],['TECHNICAL','Technical issue',/returned in full/]]){
