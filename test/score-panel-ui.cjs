@@ -162,7 +162,7 @@ const journal = () => ({ journal: { started: true, ended: false, checkedAt: f.ch
     await g.goto(B + '/'); await g.waitForSelector('#tabs:not([hidden])', { timeout: 20000 });
     await g.waitForSelector('#splash', { state: 'detached', timeout: 8000 }).catch(() => {});
     for (let i = 0; i < 30 && !(await g.$('#start-alert:not([hidden]) .start-alert-item')); i++) { await g.evaluate(() => S.loadSports(true)); await wait(1000); }
-    const tabs = await g.$$eval('.home-tabs .home-tab', l => l.map(e => e.innerText.trim()));
+    const tabs = await g.$$eval('.home-tabs .home-tab b', l => l.map(e => e.innerText.trim()));
     ok(tabs.join('|') === 'Live Now|Upcoming|Results' && !(await g.$('text=Test Matches')), 'home tabs: Live Now first, then Upcoming and Results; no Test Matches row: ' + tabs);
     let alertText = await g.$eval('#start-alert', e => e.innerText.replace(/\s+/g, ' '));
     ok(/SOON/.test(alertText) && /Nepal v Oman starts in (9|10) min/.test(alertText), 'alert 15 minutes before: ' + alertText);
