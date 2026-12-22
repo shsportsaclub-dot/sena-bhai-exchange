@@ -171,7 +171,7 @@ function view(m, full, quote=null, actor=null) {
   return o;
 }
 function guardFeed(){
-  const r=runTechnicalGuard({db,matches,fence:placementFence,staleMs:FEED_STALE_MS});
+  const r=runTechnicalGuard({db,matches,fence:placementFence,staleMs:FEED_STALE_MS,listOkAt:feed.lastListOkAt});
   if(!r.changed)return;
   for(const x of r.incidents)console.log('technical guard: '+x.kind+' on '+x.mid+', voided '+x.voided.length);
   void flush().then(ok=>{if(ok)r.notices.forEach(pointNotices.add);});

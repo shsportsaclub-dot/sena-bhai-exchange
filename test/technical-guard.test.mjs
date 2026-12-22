@@ -90,3 +90,24 @@ test('void notices rebuild from storage and reach the right player; admins see o
   assert.equal(incidentsFor(db,db.users.root,'m1',own)[0].points,400);
   assert.deepEqual(incidentsFor(db,db.users.alice,'m1',own),[]);
 });
+
+test('a match that drops out of a working live list is not a feed fault: no suspension, no voids, no notice bar',()=>{
+  const {m,db,matches}=setup();
+  const now=T0+STALE_MS*2;
+  const r=runTechnicalGuard({db,matches,now,listOkAt:now-5000});
+  assert.equal(r.changed,false);
+  assert.equal(db.bets.filter(b=>b.st==='void').length,0);
+  assert.equal(technicalAlerts(matches,now).length,0);
+  assert.equal(marketState(m,null,now).status,'OPEN');
+  // The whole list failing is still a fault.
+  assert.equal(runTechnicalGuard({db,matches,now,listOkAt:T0}).changed,true);
+});
+test('an earlier stale episode ends when the match simply leaves the list',()=>{
+  const {m,db,matches}=setup();
+  runTechnicalGuard({db,matches,now:T0+STALE_MS+1});
+  assert.equal(m.tech.stale,true);
+  const now=T0+STALE_MS*3;
+  runTechnicalGuard({db,matches,now,listOkAt:now-1000});
+  assert.equal(m.tech.stale,false);
+  assert.equal(marketState(m,null,now+RECOVER_MS+1).status,'OPEN');
+});

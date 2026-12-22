@@ -8,6 +8,7 @@ import {autoSuspend,noteScoreChange,scoreSnapshot,trackScore} from './market-sta
 const FEED = (process.env.FEED_URL || 'https://scoring-heroes-api.onrender.com').replace(/\/$/, '');
 export const matches = new Map();   // id -> match state
 export let source = 'loading';
+export let lastListOkAt = 0;   // last time the live list answered
 const oversToBalls = o => { const [a, b] = String(o ?? 0).split('.'); return (+a || 0) * 6 + (+b || 0); };
 export const isTestFormat = fmt=>/\btest\b/i.test(fmt??'');
 const formatBalls = t => /odi|50/i.test(t) ? 300 : /t10/i.test(t) ? 60 : isTestFormat(t) ? 0 : 120;
@@ -47,7 +48,7 @@ export async function refreshList() {
     const j = await getJSON(FEED + '/api/live'); if (!Array.isArray(j.matches)) throw new Error('bad list');
     for (const r of j.matches) { const m = fromList(r); if (m) matches.set(m.id, m); }
     for (const [id, m] of matches) if (m.demo) matches.delete(id);
-    source = 'live';
+    source = 'live'; lastListOkAt = Date.now();
   } catch (e) { if (source !== 'live') { source = 'demo'; if (![...matches.values()].some(m => m.demo)) seedDemo(); } }
   // forget old matches nobody needs (kept 2 days after they leave the list)
   for (const [id, m] of matches) if (!m.demo && Date.now() - (m.seenAt || 0) > 2 * 864e5) matches.delete(id);
