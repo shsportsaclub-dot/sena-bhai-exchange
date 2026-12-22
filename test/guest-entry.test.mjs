@@ -896,3 +896,66 @@ test('staff match controls appear together above the score: match visibility lef
  assert.equal((markup.match(/S\.setVisibility/g)||[]).length,1);
  assert.equal((markup.match(/S\.setMatchSuspension/g)||[]).length,1);
 });
+
+test('confirmed deletion removes the exact account immediately, without waiting for refresh', async () => {
+  const {context}=openApp('?demo=1',null,()=>new Promise(()=>{}));
+  vm.runInNewContext(`
+    GUEST=false; ME={role:'admin',id:'admin1'}; st.tab='admin';
+    const gone={id:'gone-user',name:'Remove Me',role:'user'};
+    const keep={id:'keep-user',name:'Keep Me',role:'user'};
+    ADM={users:[gone,keep]}; HISTORY={uid:'gone-user',bets:[{uid:'gone-user'}]};
+    NEWCRED={id:'gone-user',pw:'Temporary1'};
+    globalThis.prompt=()=>gone.id;
+    let lastRender='',notification='';
+    render=()=>{lastRender=ADM.users.map(u=>u.id).join(',')};
+    toast=t=>{notification=t};
+    api=async(path,body)=>{if(path!=='/api/admin/delete-account'||body.id!==gone.id||body.confirmation!==gone.id)throw Error('wrong request');return {deleted:true}};
+    admin=()=>new Promise(()=>{});
+    S.adm.deleteAccount({},gone.id);
+  `,context);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(vm.runInNewContext('lastRender',context),'keep-user');
+  assert.equal(vm.runInNewContext('HISTORY.uid',context),'');
+  assert.equal(vm.runInNewContext('NEWCRED',context),null);
+  assert.equal(vm.runInNewContext('notification',context),'Account deleted');
+});
+
+test('rejected deletion leaves the account visible and reports the reason', async()=>{
+  const {context}=openApp('?demo=1',null,()=>new Promise(()=>{}));
+  await vm.runInNewContext(`
+    GUEST=false; ME={role:'super',id:'owner1'}; st.tab='admin';
+    ADM={users:[{id:'keep-admin',name:'Keep Admin',role:'admin',budget:100}]};
+    globalThis.prompt=()=> 'keep-admin';let notification='';
+    toast=t=>{notification=t};render=()=>{};
+    api=async()=>{throw Error('Return points first')};
+    S.adm.deleteAccount({},'keep-admin')
+  `,context);
+  assert.equal(vm.runInNewContext('ADM.users[0].id',context),'keep-admin');
+  assert.equal(vm.runInNewContext('notification',context),'Return points first');
+});
+
+test('an account list request started before deletion cannot restore a deleted row',async()=>{
+  const {context}=openApp('?demo=1',null,()=>new Promise(()=>{}));
+  await vm.runInNewContext(`(async()=>{
+    GUEST=false; ME={role:'super',id:'owner1'}; st.tab='admin';
+    const removing={id:'remove-admin',name:'Remove Admin',role:'admin',budget:0};
+    ADM={users:[removing]};
+    globalThis.prompt=()=>removing.id;
+    render=()=>{};toast=()=>{};
+    loadWaLogins=async()=>{};loadBot=async()=>{};
+    let resolveOld, requestCount=0;
+    api=async(path)=>{
+      if(path==='/api/admin/delete-account')return {deleted:true};
+      if(path==='/api/admin/users'){
+        if(++requestCount===1)return new Promise(r=>resolveOld=r);
+        return {users:[]};
+      }
+      throw Error('Unexpected route');
+    };
+    const oldRequest=admin();
+    await S.adm.deleteAccount({},removing.id);
+    resolveOld({users:[removing]});
+    await oldRequest;
+  })()`,context);
+  assert.equal(vm.runInNewContext('ADM.users.length',context),0);
+});

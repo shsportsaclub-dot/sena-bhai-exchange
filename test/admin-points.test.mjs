@@ -297,6 +297,14 @@ test('noncash point budgets and account privacy are enforced by the server', asy
     await call('/api/me',newLogin.token,null,401);
     await call('/api/admin/block',a,{id:'unused-user',blocked:false},404);
     assert.ok(!(await call('/api/admin/users',a)).users.some(u=>u.id==='unused-user'));
+    assert.ok(!(await call('/api/admin/users',s)).users.some(u=>u.id==='unused-user'));
+    await create(s,'unused-admin','admin');
+    await create(s,'owner-user','user');
+    for(const id of ['unused-admin','owner-user']){
+      assert.equal((await call('/api/admin/delete-account',s,{id,confirmation:id})).deleted,true);
+      assert.ok(!(await call('/api/admin/users',s)).users.some(u=>u.id===id));
+      await call('/api/login',null,{id,password:'SecurePass123'},401);
+    }
     await stop();
     const saved=JSON.parse(await readFile(file,'utf8'));
     assert.equal(saved.users.admin2.helplineMobile,'+447700900124');

@@ -33,7 +33,7 @@ const isResult = m=>!!(m?.ended||m?.resultKnown);
 const isInPlay = m=>!!(m?.started&&!m.demo&&!isClosed(m));
 const homeFilter = ()=>st.filter ?? (SOURCE==='live'&&!LIST.some(isInPlay)?'upcoming':'inplay');
 const management = () => !GUEST && (ME?.role === 'super' || ME?.role === 'admin');
-let accountsError = '';
+let accountsError = '', accountsRequest = 0;
 let review = { match: null, bets: [], nextBefore: null, busy: false, error: '' }, reviewSeq = 0;
 let reviewFeed = null;
 let oddsRequest = 0, ODDS = {busy:false,data:null,error:false,retryReady:false};
@@ -1697,17 +1697,17 @@ function historyV() {
 async function admin() {
   if (!management()) return;
   if(ME.helplineLocked){render();return;}
-  const epoch = sessionEpoch;
+  const epoch = sessionEpoch, request = ++accountsRequest;
   accountsError = '';
   try {
     const data = await api('/api/admin/users');
-    if (epoch !== sessionEpoch || !management()) return;
+    if (epoch !== sessionEpoch || request !== accountsRequest || !management()) return;
     ADM = data;
     await Promise.all([loadWaLogins(), BOTCFG ? null : loadBot()]);
-    if (st.tab !== 'admin') return;
+    if (request !== accountsRequest || epoch !== sessionEpoch || st.tab !== 'admin') return;
     render();
   } catch (e) {
-    if (epoch !== sessionEpoch || !management()) return;
+    if (epoch !== sessionEpoch || request !== accountsRequest || !management()) return;
     if(e.status===423&&ME.role==='admin'){void loadMe();return;}
     accountsError = e.message;
     if (st.tab === 'admin') render();
@@ -1845,7 +1845,7 @@ function adminV() {
   if (!ADM) return heading + (accountsError ? retry : '<div class="card empty" role="status">Loading accounts…</div>');
   const admins = ADM.users.filter(u => u.role === 'admin');
   const users = ADM.users.filter(u => u.role === 'user');
-  const actions = u => `${(u.role==='admin'?u.budget:u.pts)>0 ? `<button class="mini-btn" onclick="S.adm.returnPoints(this,'${u.id}',${u.role==='admin'?u.budget:u.pts})" title="Return points"><span aria-hidden="true">−</span> Return Points</button> ` : ''}<button class="mini-btn" onclick="S.adm.reset(this,'${u.id}')">Reset Password</button> <button class="mini-btn ${u.blocked ? '' : 'red'}" onclick="S.adm.block('${u.id}',${!u.blocked})" aria-label="${u.blocked?'Unblock account':'Block account'}" title="${u.blocked?'Unblock account':'Block account'}"><span aria-hidden="true">${u.blocked?'✓':'⊘'}</span></button> <button type="button" class="mini-btn red" data-delete-account="${esc(u.id)}" onclick="S.adm.deleteAccount(this,this.dataset.deleteAccount)" aria-label="Delete Account" title="Delete Account"><span aria-hidden="true">🗑</span></button>`;
+  const actions = u => `${(u.role==='admin'?u.budget:u.pts)>0 ? `<button class="mini-btn" onclick="S.adm.returnPoints(this,'${u.id}',${u.role==='admin'?u.budget:u.pts})" title="Return points"><span aria-hidden="true">−</span> Return Points</button> ` : ''}<button class="mini-btn" onclick="S.adm.reset(this,'${u.id}')">Reset Password</button> <button class="mini-btn ${u.blocked ? '' : 'red'}" onclick="S.adm.block('${u.id}',${!u.blocked})" aria-label="${u.blocked?'Unblock account':'Block account'}" title="${u.blocked?'Unblock account':'Block account'}"><span aria-hidden="true">${u.blocked?'✓':'⊘'}</span></button> <button type="button" class="mini-btn red" data-delete-account="${esc(u.id)}" onclick="S.adm.deleteAccount(this,this.dataset.deleteAccount)" aria-label="Delete Account" title="Delete Account"><span aria-hidden="true">🗑</span></button><div class="err" data-account-delete-error role="alert"></div>`;
   const rows = (list, kind) => list.length ? list.map(u => `<div class="form" data-account-search="${esc(u.name+' '+u.id+' '+(u.mobile||''))}" data-account-mobile="${esc(u.mobile||'')}" style="margin:8px 0"><b>${esc(u.name)}</b> <span class="sub">${esc(u.id)}${u.blocked ? ' · BLOCKED' : ''}</span>${u.mobile?`<p class="sub">Mobile: ${esc(u.mobile)}</p>`:''}${owner&&kind==='admin'?`<p class="sub">WhatsApp Helpline: ${u.helplineMobile?esc(u.helplineMobile):'Not configured'}</p>`:''}<p>${kind === 'admin' ? 'Remaining allocation: ' + fmt(u.budget) + ' · Users: ' + fmt(u.userCount||0) : owner ? '' : 'Balance: ' + fmt(u.pts) + ' · ' + fmt(u.placementTotals?.points||0) + ' points placed · ' + fmt(u.placementTotals?.count||0) + ' recorded placements'}</p>
     ${u.blocked ? '' : kind === 'admin' ? `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}',true)"><span aria-hidden="true">+</span> Allocate Points</button> ` : `<button class="mini-btn" onclick="S.adm.grant(this,'${u.id}')"><span aria-hidden="true">+</span> Add Points</button> `}${kind==='user'&&!owner?`<button type="button" class="mini-btn" data-history-player="${esc(u.id)}" onclick="S.adm.openPlayerHistory(this.dataset.historyPlayer)">View Bet History</button> `:''}<button class="mini-btn" type="button" data-mobile-account="${esc(u.id)}" onclick="S.adm.mobile(this,this.dataset.mobileAccount)">${u.mobile?'Edit mobile':'Add mobile'}</button> ${owner&&kind==='admin'?helplineActions(u):''}${actions(u)}</div>`).join('') : '<p class="sub">No accounts yet.</p>';
   const group=(label,list,adminAccount)=>`<section class="account-group" data-account-group><h3>${esc(label)} · ${fmt(list.length)} users</h3>${adminAccount?rows([adminAccount],'admin'):''}${rows(list,'user')}</section>`;
@@ -1894,9 +1894,29 @@ S.adm.deleteAccount=async(button,id)=>{
   const confirmation=prompt('Delete '+id+'? The ID cannot sign in or be reused. Existing records follow the retention policy. Type the exact account ID to confirm.');
   if(confirmation===null)return;
   if(confirmation!==id)return toast('Account ID does not match. Nothing was deleted.');
+  const epoch=sessionEpoch;
+  const error=button.closest?.('[data-account-search]')?.querySelector('[data-account-delete-error]');
+  if(error)error.textContent='';
   button.disabled=true;
-  try{await api('/api/admin/delete-account',{id,confirmation});await admin();toast('Account deleted');}
-  catch(e){toast(e.message);}
+  try{
+    const result=await api('/api/admin/delete-account',{id,confirmation});
+    if(epoch!==sessionEpoch||!management())return;
+    if(result.deleted!==true)throw Error('Account deletion not confirmed');
+    // Invalidate reads started before this confirmed deletion.
+    accountsRequest++;
+    if(ADM){
+      const removed=ADM.users.find(u=>u.id===id);
+      ADM={...ADM,users:ADM.users.filter(u=>u.id!==id).map(u=>
+        removed?.role==='user'&&removed.managerId===u.id&&u.role==='admin'
+          ? {...u,userCount:Math.max(0,(u.userCount||0)-1)} : u)};
+    }
+    if(NEWCRED?.id===id)NEWCRED=null;
+    if(HISTORY.uid===id){
+      historyRequest++;HISTORY={uid:'',bets:[],next:null,loaded:false,busy:false,error:''};
+    }
+    accountsError='';
+    if(st.tab==='admin'){render();toast('Account deleted');await admin();}
+  }catch(e){if(epoch===sessionEpoch&&management()){if(error)error.textContent=e.message;toast(e.message);}}
   finally{button.disabled=false;}
 };
 S.adm.mobile=async(button,id)=>{
