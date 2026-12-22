@@ -74,6 +74,7 @@ export function createSportbexFeed({base,key='',sport='cricket',ahead=sport==='c
   const headers={accept:'application/json',...(key?{'sportbex-api-key':key}:{})};
   let lists={at:-Infinity,events:new Map(),markets:[]}, calls=0;
   const marketOf=new Map(); // event id -> its Match Odds market (or null); market ids never change, so ask once
+  const bookCache=new Map(); // market id -> {at, status, openAt, runners:{selectionId:{back:[[price,size]x3], lay:[...]}}} (last ladders kept while suspended)
   async function get(path,body){
     calls++;const r=await fetchImpl(root+path,{method:body?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(8000),
       headers:body?{...headers,'content-type':'application/json'}:headers,...(body?{body:JSON.stringify(body)}:{})});
@@ -110,6 +111,13 @@ export function createSportbexFeed({base,key='',sport='cricket',ahead=sport==='c
         const ids=lists.markets.slice(i,i+10).map(m=>String(m.marketId)).join(',');
         books.push(...[].concat(await get('/api/betfair/listMarketBook',{marketIds:ids})||[]));
       }
+      const ladder=(list,desc)=>(Array.isArray(list)?list:[]).map(x=>[Number(x?.price),Number(x?.size)]).filter(([p,z])=>Number.isFinite(p)&&p>1&&Number.isFinite(z)&&z>=0)
+        .sort((a,b)=>desc?b[0]-a[0]:a[0]-b[0]).slice(0,3);
+      for(const b of books){const id=String(b?.marketId??'');if(!id)continue;
+        const prev=bookCache.get(id),runners={...(prev?.runners??{})};
+        for(const r of b.runners||[]){const k=String(r?.selectionId),back=ladder(r?.ex?.availableToBack,true),lay=ladder(r?.ex?.availableToLay,false);
+          if(back.length&&lay.length)runners[k]={back,lay};}
+        bookCache.set(id,{at,status:String(b.status??''),openAt:b.status==='OPEN'?at:prev?.openAt??null,runners});}
       const data=sportbexToEvents(lists.events,lists.markets,books,{sportKey:'sportbex_'+sport,at:now()});
       return new Response(JSON.stringify(data),{status:200,headers:{'content-type':'application/json','x-sportbex-calls':String(calls)}});
     }catch(e){return new Response('[]',{status:e?.status||502});}
@@ -149,7 +157,13 @@ export function createSportbexFeed({base,key='',sport='cricket',ahead=sport==='c
     for(const [k,v] of fancyCache)if(at-v.at>60_000)fancyCache.delete(k);
     return answer;
   }
-  return {configured:!!root&&!!sportId,respond,alignTime,fancy,reset(){lists={at:-Infinity,events:new Map(),markets:[]};}};
+  // The exchange ladder for a match: up to 3 Back and 3 Lay prices with volume per team, and the market's own status.
+  function bookFor(names,time){
+    const id=eventFor(names,time);if(!id)return null;const mk=marketOf.get(id),book=mk?bookCache.get(String(mk.marketId)):null;if(!book)return null;
+    const runners=[];for(const r of mk.runners||[]){const n=teamName(r.runnerName);if(n==='Draw')continue;const l=book.runners[String(r.selectionId)];if(l)runners.push({name:n,back:l.back,lay:l.lay});}
+    return {at:book.at,status:book.status,openAt:book.openAt,runners};
+  }
+  return {configured:!!root&&!!sportId,respond,alignTime,fancy,bookFor,reset(){lists={at:-Infinity,events:new Map(),markets:[]};}};
 }
 
 // One Sportbex account for the whole site: a reader per sport, made when first needed.

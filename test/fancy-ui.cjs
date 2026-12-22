@@ -26,7 +26,7 @@ const journal = () => ({ journal: { started: true, ended: false, checkedAt: Date
     ravi: { id: 'ravi', name: 'Ravi', role: 'user', by: 'admin1', salt, hash, pts: 5000, won: 0, lost: 0, n: 0, created } };
   fs.writeFileSync(path.join(dir, 'sb.json'), JSON.stringify({ secret: 'ui-test-only', users, bets: [], sportbex: { base: 'https://trial-api.sportbex.com', key: 'goodtestkey1234567890', savedAt: Date.now() } }));
   const srv = spawn(process.execPath, ['--import', './test/fixtures/sportbex-preload.mjs', 'server.js'], { cwd: path.join(__dirname, '..'), stdio: 'ignore', env: { ...process.env, SENA_WHATSAPP_LOGIN: '0', PORT: String(port), DATA_FILE: path.join(dir, 'sb.json'), DATABASE_URL: '',
-    SENA_TEST_SPORTBEX: JSON.stringify({ home: HOME, away: AWAY, time: TIME + 'Z', code: 'MLR' }),
+    SENA_TEST_SPORTBEX: JSON.stringify({ home: HOME, away: AWAY, time: TIME + 'Z', code: 'MLR' }), SENA_TEST_SPORTBEX_STATE: path.join(dir, 'book-state'),
     FEED_URL: 'http://127.0.0.1:' + up.address().port, SENA_FEED_POLL_MS: '1000', SENA_SPORTS_BASE: 'http://127.0.0.1:1', IPTV_PLAYLISTS: 'https://127.0.0.1:1/none.m3u', WATCH_GUIDE_WAIT_MS: '300' } });
   let browser;
   try {
@@ -68,6 +68,22 @@ const journal = () => ({ journal: { started: true, ended: false, checkedAt: Date
     [st, j] = await api('/api/bet', { mid: MID, mk: 'sbbm', kind: 'back', rate: 45, runner: HOME, stake: '1000' }, token);
     ok(st === 200 && j.bet.type === 'bm' && j.bet.risk === 1000, 'Bookmaker back 45 on Melbourne Renegades placed: ' + st + ' ' + (j.error || ''));
     ok(j.me.pts === 5000 - 1000 - 1100 - 1000, 'points held: 1,000 + 1,100 + 1,000; balance ' + j.me.pts);
+    // Match Odds show three Back and three Lay levels with volume (the exchange sends two here)
+    const mo = await p.$$eval('.mk', l => l.filter(e => /^Match Odds/.test(e.querySelector('.mkh')?.innerText || '')).map(e => e.innerText.replace(/\s+/g, ' ')));
+    ok(/Melbourne Renegades 1\.27 4\.4K 1\.28 10\.7K/.test(mo[0] || '') && (await p.$$eval('.depth-cell', l => l.length)) === 8, 'Match Odds show volume under the best prices, with the deeper levels kept for wider screens: ' + mo[0]);
+    // Ball running on the exchange: prices stay on screen, greyed and locked, with BALL RUNNING over them
+    fs.writeFileSync(path.join(dir, 'book-state'), 'SUSPENDED');
+    let held = false;
+    for (let i = 0; i < 40 && !held; i++) { await p.evaluate(() => S.refreshMatchOdds && S.refreshMatchOdds()).catch(() => {}); await wait(1000);
+      held = await p.$$eval('.mk', l => l.some(e => /^Match Odds/.test(e.querySelector('.mkh')?.innerText || '') && [...e.querySelectorAll('.run')].every(r => r.classList.contains('susp') && r.dataset.suspLabel === 'BALL RUNNING'))).catch(() => false); }
+    ok(held, 'ball running: Match Odds rows are locked with BALL RUNNING over them');
+    const heldText = await p.$$eval('.mk', l => l.filter(e => /^Match Odds/.test(e.querySelector('.mkh')?.innerText || '')).map(e => e.innerText.replace(/\s+/g, ' '))[0] || '');
+    ok(/1\.27/.test(heldText) && /4\.6/.test(heldText), 'the last prices stay on screen during the ball: ' + heldText);
+    [st, j] = await api('/api/bet', { mid: MID, mk: 'mo', kind: 'back', rate: 1.27, runner: HOME, stake: '100' }, token);
+    ok(st === 409, 'no points go on Match Odds during the ball: ' + st);
+    await p.$eval('#sb', e => { e.scrollIntoView({ block: 'start' }); window.scrollBy(0, -70); }); await wait(300);
+    await p.screenshot({ path: OUT + '/13-ball-running.jpg', type: 'jpeg', quality: 72 });
+    fs.writeFileSync(path.join(dir, 'book-state'), 'OPEN');
     // Super Admin declares the 6 over line and voids the 10 over line
     const ownerToken = (await (await fetch(B + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: 'owner1', password }) })).json()).token;
     const own = await browser.newContext({ ...devices['iPhone 13'], hasTouch: true });

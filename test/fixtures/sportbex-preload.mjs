@@ -1,6 +1,6 @@
 // Test helper only: stands in for Sportbex (trial address with a key header, and a paid address with no key).
 // Shapes copied from the real trial answers seen on Dec 22, 2026. Keys starting "bad" are refused. Each call is logged.
-import {appendFileSync} from 'node:fs';
+import {appendFileSync,readFileSync} from 'node:fs';
 const spec=JSON.parse(process.env.SENA_TEST_SPORTBEX||'null'), log=process.env.SENA_TEST_SPORTBEX_LOG;
 const real=globalThis.fetch;
 const json=(b,s=200)=>new Response(JSON.stringify(b),{status:s,headers:{'content-type':'application/json'}});
@@ -19,6 +19,8 @@ globalThis.fetch=async(url,options={})=>{
      runners:[{selectionId:11,runnerName:spec.home,handicap:0,sortPriority:1},{selectionId:22,runnerName:spec.away,handicap:0,sortPriority:2}],marketStartTime:spec.time}]);
   if(p==='/api/betfair/listMarketBook'){
     const ids=JSON.parse(options.body).marketIds;
+    let paused=false;try{paused=!!process.env.SENA_TEST_SPORTBEX_STATE&&readFileSync(process.env.SENA_TEST_SPORTBEX_STATE,'utf8').trim()==='SUSPENDED';}catch{}
+    if(paused&&ids==='1.9')return json({status:true,data:[{marketId:'1.9',status:'SUSPENDED',inplay:true,runners:[{selectionId:11,status:'ACTIVE',ex:{availableToBack:[],availableToLay:[]}},{selectionId:22,status:'ACTIVE',ex:{availableToBack:[],availableToLay:[]}}]}]});
     return json({status:true,data:ids==='1.9'?[{marketId:'1.9',isMarketDataDelayed:false,status:'OPEN',inplay:true,numberOfRunners:2,runners:[
       {selectionId:11,status:'ACTIVE',ex:{availableToBack:[{price:1.27,size:4388},{price:1.26,size:100}],availableToLay:[{price:1.28,size:10706},{price:1.29,size:5}]}},
       {selectionId:22,status:'ACTIVE',ex:{availableToBack:[{price:4.6,size:103},{price:4.5,size:3719}],availableToLay:[{price:4.7,size:81},{price:4.8,size:1130}]}}]}]:[]});

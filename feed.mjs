@@ -1,4 +1,4 @@
-import {observeBallEvents,buildBallTimeline,recentOvers} from './score-ball-events.mjs';
+import {observeBallEvents,buildBallTimeline,recentOvers,overScores} from './score-ball-events.mjs';
 import {firstInningsAt,readChaseSnapshot} from './public/compact-score.mjs';
 import {recordFinalStatus} from './market-close.mjs';
 import {officialDomesticClosure} from './official-domestic-closure.mjs';
@@ -96,6 +96,7 @@ export async function refreshDetail(m) {
     const bw = bowlers.filter(b => b.on || b.current).pop() || (lastBall?.bowler && bowlers.find(b => bname(b) === lastBall.bowler)) || bowlers.slice(-1)[0];
     m.bowler = bw ? { name: bname(bw), o: bw.o, r: bw.r, w: bw.w } : null;
     m.recentOvers = recentOvers(J.balls, ix + 1, 2);
+    m.overScores = overScores(J.balls);
     const target = sc.live?.target;
     m.target = Number.isSafeInteger(target) && target > 0 ? target : null;
     // Metrics are separate from the engine's target/settlement state.

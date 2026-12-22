@@ -126,3 +126,10 @@ export function recentOvers(input,inning,count=2){
   }
   return groups.slice(-Math.max(1,count));
 }
+
+// Every over of every innings: that over's own runs (and wickets) and the team total at its end, for the over strip.
+export function overScores(input){
+  const out=[];
+  for(let inning=1;inning<=4;inning++)for(const g of recentOvers(input,inning,999))out.push({inning,over:g.over,score:g.score,total:g.total});
+  return out.slice(-200);
+}

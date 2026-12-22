@@ -185,19 +185,33 @@ function view(m, full, quote=null, actor=null) {
   const control=controlFor(db,actor,m.id), state=marketState(m,control);
   // Prices stay visible (read-only) while the market is briefly suspended; placement still checks the live state.
   const verified=feed.isTestFormat(m.fmt)?null:freshMatchMarket(state.status==='SUSPENDED'?{...m,susp:0}:m,quote);
-  const mk=verified?[verified]:[];
+  // Exchange ladder (3 Back / 3 Lay with volume). While the exchange suspends the market (ball running), keep the last
+  // prices on screen, greyed and locked, instead of blanking the market; placement still needs a fresh verified rate.
+  const book=closed||feed.isTestFormat(m.fmt)?null:exchangeBookFor(m);
+  const ladderOf=n=>book?.runners.find(r=>exchangeTeamKey(r.name)===exchangeTeamKey(n))??null;
+  const exchangePaused=!!book&&book.status!=='OPEN'&&Date.now()-book.at<30e3;   // the exchange itself suspended Match Odds (ball running)
+  let shownMarket=exchangePaused?null:verified;
+  if(shownMarket&&book)shownMarket={...verified,run:verified.run.map(r=>{const l=ladderOf(r.n);return l?{...r,depth:{b:l.back,l:l.lay}}:r;})};
+  let held=false;
+  if(!shownMarket&&book&&m.started&&Number.isFinite(book.openAt)&&Date.now()-book.openAt<300e3){
+    const rows=(m.teams||[]).map(t=>({t,l:ladderOf(t.n)}));
+    if(rows.length===2&&rows.every(x=>x.l?.back?.length&&x.l?.lay?.length)){held=true;
+      shownMarket={key:'mo',name:'Match Odds',type:'odds',held:true,run:rows.map(({t,l})=>({n:t.n,b:[l.back[0][0]],l:[l.lay[0][0]],depth:{b:l.back,l:l.lay}}))};}
+  }
+  const mk=shownMarket?[shownMarket]:[];
   o.marketState=state;
+  if(held){o.susp=true;o.heldOdds=true;if(state.status!=='SUSPENDED')o.marketState={status:'SUSPENDED',reason:'EXCHANGE_SUSPENDED',label:book.status==='SUSPENDED'?'Ball running':'Rates paused'};}
   if(state.status==='SUSPENDED')o.susp=true;
   if(m.resultSource)o.resultSource=m.resultSource;
   if(feed.isTestFormat(m.fmt))o.testInnings=m.testInnings??[];
   o.oddsSource='exchange';
-  o.oddsAvailable=!!verified;
-  o.pointsMarketEnabled=!!(verified&&actor?.role==='user'&&state.status==='OPEN');
+  o.oddsAvailable=!!verified&&!held;
+  o.pointsMarketEnabled=!!(verified&&!held&&actor?.role==='user'&&state.status==='OPEN');
   if(control.suspended){o.susp=true;o.rateSuspended=true;}
   if(actor?.role==='admin'||actor?.role==='super'){o.rateControl=control;o.visibilityControl=visibilityFor(db,actor,m.id);}
-  if(verified){o.oddsExpiresAt=quote.expiresAt;o.marketOdds=quote;}
+  if(verified&&!held){o.oddsExpiresAt=quote.expiresAt;o.marketOdds=quote;}
   o.mo = mk[0] ?? null;
-  if (full) Object.assign(o, { markets: mk, batters: m.batters || [], bowler: m.bowler, recentOvers: m.recentOvers || [], strip: m.strip || [], ballTimeline:m.ballTimeline||[], scoreEvent: !closed && m.scoreEvent && Date.now()-m.scoreEvent.at<9_000 ? m.scoreEvent : null, scorePhase: !closed && m.scorePhase && Date.now()-m.scorePhase.at<25_000 ? m.scorePhase : null, target: m.target, chase:m.chase??null, comparison:m.comparison??null, shortenedInnings:!!m.shortenedInnings, venue: m.venue, ev: m.evAt && Date.now() - m.evAt < 9000 ? { t: m.ev, at: m.evAt } : null, live: !!m.live, tvVideoId: !m.demo && Object.hasOwn(db.tvStreams ?? {}, m.id) ? db.tvStreams[m.id].videoId : null });
+  if (full) Object.assign(o, { markets: mk, batters: m.batters || [], bowler: m.bowler, recentOvers: m.recentOvers || [], overScores: m.overScores || [], strip: m.strip || [], ballTimeline:m.ballTimeline||[], scoreEvent: !closed && m.scoreEvent && Date.now()-m.scoreEvent.at<9_000 ? m.scoreEvent : null, scorePhase: !closed && m.scorePhase && Date.now()-m.scorePhase.at<25_000 ? m.scorePhase : null, target: m.target, chase:m.chase??null, comparison:m.comparison??null, shortenedInnings:!!m.shortenedInnings, venue: m.venue, ev: m.evAt && Date.now() - m.evAt < 9000 ? { t: m.ev, at: m.evAt } : null, live: !!m.live, tvVideoId: !m.demo && Object.hasOwn(db.tvStreams ?? {}, m.id) ? db.tvStreams[m.id].videoId : null });
   if (full) o.iptvAvailable = !!iptvForMatch(m);
   return o;
 }
@@ -655,6 +669,7 @@ R['POST /api/bet'] = async (req, b) => {
     if(state.status==='SUSPENDED')return suspendedReply(state);
     }
     const exchangeExtra=!sportSel&&typeof b.mk==='string'&&(b.mk==='sbbm'||/^sbf[\w-]*$/.test(b.mk));
+    if(!sportSel&&!exchangeExtra){const bk=exchangeBookFor(m);if(bk&&bk.status!=='OPEN'&&Date.now()-bk.at<30e3)return suspendedReply({status:'SUSPENDED',reason:'EXCHANGE_SUSPENDED',label:'Ball running'});}
     const result=sportSel?{ok:true,selection:sportSel}:exchangeExtra?(marketClosed(m)?{ok:false,error:'Odds closed'}:exchangeSelection(await fancyFor(m),b)):verifiedSelection(db,u,m,cached.get(id),b);
     if(!result.ok&&result.code==='MARKET_SUSPENDED')return suspendedReply();
     if(!result.ok)return [409,{error:result.error,code:result.code}];
@@ -858,6 +873,11 @@ R['POST /api/admin/fancy-result'] = superOnly(async (me, b) => {
   if(!await flush())return [503,{error:'Storage unavailable; result not saved'}];
   return [200,{declared:result,lines:fancyDeclareList(mid)}];
 });
+// The exchange ladder for a cricket match from the Sportbex reader's last read (no new call)
+function exchangeBookFor(m){
+  const hub=sportbex();if(!hub?.configured||!m)return null;
+  try{return hub.feed('cricket')?.bookFor((m.teams||[]).map(t=>t?.n).filter(Boolean),m.time)??null;}catch{return null;}
+}
 // Bookmaker rows named exactly as the match's two teams (rows for other names are left out)
 function bookmakerFor(m,rows){
   const teams=(m.teams||[]).map(t=>t?.n);if(teams.length!==2||!Array.isArray(rows))return [];
