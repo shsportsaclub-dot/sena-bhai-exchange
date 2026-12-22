@@ -1808,8 +1808,8 @@ S.adm.myWhatsApp=async button=>{
 };
 const fmtTime=t=>t?new Date(t).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}):'not yet';
 function cloudV(){
-  if(ME?.role!=='super'||!CLOUD)return '';
-  const c=CLOUD,ready=!!(c.number&&c.hasSecret);
+  if(ME?.role!=='super'||!CLOUD||typeof CLOUD.verifyToken!=='string')return '';
+  const c={...CLOUD,callbackUrl:String(CLOUD.callbackUrl||''),number:CLOUD.number||'',phoneNumberId:CLOUD.phoneNumberId||''},ready=!!(c.number&&c.hasSecret);
   const copy=(id,v,label)=>`<label>${label}</label><div class="two"><input id="${id}" readonly value="${esc(v)}"><button class="mini-btn" type="button" onclick="S.adm.copy('${id}')">Copy</button></div>`;
   return `<details class="form wa-cloud" id="wa-cloud" ${c.enabled?'':'open'}><summary><b>⚡ Automatic WhatsApp approval</b> · ${c.active?'<span class="ok">On</span>':'Off'}</summary>
     <p class="sub">Free, receive-only WhatsApp Cloud API from Meta. People send their login code to the Sena Bhai WhatsApp number and the login opens by itself when the code comes from their registered number. Sena Bhai never sends WhatsApp messages, so Meta charges nothing. Manual approval above keeps working.</p>
